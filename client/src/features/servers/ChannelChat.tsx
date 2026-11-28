@@ -1,11 +1,10 @@
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
-import { Hash, SendHorizontal } from "lucide-react";
+import { Hash } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import { channelHistory, onChannelMessage, sendChannelMessage } from "../../api/channel-messages";
 import { isServerUnavailable } from "../../api/server-access";
-import { Button, ErrorText, IconButton } from "../../components/legacy-ui";
-import { cn } from "../../components/legacy-ui/cn";
+import { Button, ErrorText } from "../../components/legacy-ui";
 import { Markdown } from "../../components/Markdown";
 import type { ChannelMessage } from "../../gen/v1/messages_pb";
 import { formatDay } from "../../lib/time";
@@ -13,6 +12,7 @@ import { useAuth } from "../../stores/auth";
 import { useConnection } from "../../stores/connection";
 import { groupMessages } from "../chat/groupMessages";
 import { DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
+import { Composer } from "../composer/Composer";
 
 export function ChannelChat({
   channelId: id,
@@ -37,7 +37,6 @@ export function ChannelChat({
       connection: ws,
       messages: new Map(current.connection === ws ? current.messages : []).set(message.id, message),
     }));
-  const [draft, setDraft] = useState("");
   const [nonce, setNonce] = useState(newNonce);
   const bottom = useRef<HTMLDivElement>(null);
   const history = useInfiniteQuery({
@@ -74,7 +73,6 @@ export function ChannelChat({
     },
     onSuccess: (message) => {
       receive(message);
-      setDraft("");
       setNonce(newNonce());
     },
   });
@@ -95,9 +93,6 @@ export function ChannelChat({
     if (newest !== undefined) bottom.current?.scrollIntoView({ block: "nearest" });
   }, [newest]);
   const rows = groupMessages(ordered);
-  const submit = () => {
-    if (ws && !send.isPending && draft.trim()) send.mutate(draft);
-  };
 
   if (unavailable)
     return (
@@ -167,53 +162,28 @@ export function ChannelChat({
           )}
         </div>
       </div>
-      <form
-        className="shrink-0 px-4 pb-6"
-        onSubmit={(event) => {
-          event.preventDefault();
-          submit();
-        }}
-      >
-        {send.error && (
-          <div className="rounded-t-panel bg-surface-3 px-4 pt-3 text-xs">
-            <ErrorText error={send.error} />
-          </div>
-        )}
-        <div
-          className={cn(
-            "flex items-end gap-1 bg-surface-3 pl-4 pr-2",
-            send.error ? "rounded-b-panel" : "rounded-panel",
-          )}
-        >
-          <textarea
-            rows={1}
-            aria-label={`Message #${name}`}
-            placeholder={`Message #${name}`}
-            value={draft}
-            maxLength={4000}
-            disabled={send.isPending}
-            onChange={(event) => {
-              setDraft(event.target.value);
-              setNonce(newNonce());
-              if (send.isError) send.reset();
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                submit();
-              }
-            }}
-            className="max-h-60 min-w-0 flex-1 resize-none bg-transparent py-3 text-[15px] leading-relaxed text-fg outline-none placeholder:text-fg-subtle"
-          />
-          <IconButton
-            type="submit"
-            label="Send message"
-            icon={<SendHorizontal size={20} />}
-            disabled={!ws || send.isPending || !draft.trim() || history.isError}
-            className="mb-1.5 hover:text-brand-text"
-          />
+      {send.error && (
+        <div className="px-4 pb-1">
+          <ErrorText error={send.error} />
         </div>
-      </form>
+      )}
+      <Composer
+        draftKey={`channel:${id}`}
+        placeholder={`Message #${name}`}
+        disabled={!ws || history.isError}
+        onType={() => {
+          setNonce(newNonce());
+          if (send.isError) send.reset();
+        }}
+        onSend={async (text) => {
+          try {
+            await send.mutateAsync(text);
+            return true;
+          } catch {
+            return false;
+          }
+        }}
+      />
     </>
   );
 }

@@ -5,3 +5,4 @@ target/
 dist/
 *.md
 design/src/features/emoji/subset.json
+client/src/features/emoji/subset.json

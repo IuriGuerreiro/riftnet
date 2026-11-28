@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { Emoji } from "@/features/emoji/Emoji";
 import { cn } from "@/lib/utils";
 
 import { useChat } from "../../stores/chat";
@@ -51,9 +52,11 @@ export function ReactionChipButton({
           : "border-transparent bg-surface-2 text-muted-foreground hover:border-surface-4 hover:text-foreground",
       )}
     >
-      <span className="text-base leading-none transition-transform group-hover/chip:scale-110">
-        {r.emoji}
-      </span>
+      <Emoji
+        emoji={r.emoji}
+        size={18}
+        className="transition-transform group-hover/chip:scale-110"
+      />
       <span className="text-[13px] font-semibold tabular-nums">{r.count}</span>
     </button>
   );

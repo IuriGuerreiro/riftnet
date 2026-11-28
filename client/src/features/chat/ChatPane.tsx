@@ -1,18 +1,15 @@
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
-import { useTyping } from "../../stores/typing";
 import { useUi } from "../../stores/ui";
-import { Composer } from "../composer/Composer";
 import { MemberList } from "../members/MemberList";
 import { useNameFor } from "../session/useRealtime";
 import { otherMember } from "../sidebar/conversation";
+import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatIntro } from "./ChatIntro";
 import { MessageList } from "./MessageList";
-import { TypingIndicator } from "./TypingIndicator";
 
 export function ChatPane() {
-  const ws = useConnection((state) => state.ws);
   const me = useConnection((state) => state.user);
   const selected = useChat((state) => state.conversations.find((c) => c.id === state.selected));
   const error = useChat((state) => state.error);
@@ -21,7 +18,7 @@ export function ChatPane() {
 
   if (!selected) {
     return (
-      <section className="flex flex-1 items-center justify-center p-8 text-center text-sm text-fg-subtle">
+      <section className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         Select a conversation, or start a direct message or group.
       </section>
     );
@@ -39,7 +36,7 @@ export function ChatPane() {
         {error && (
           <div
             role="alert"
-            className="flex items-center gap-2 bg-danger/15 px-4 py-2 text-sm text-danger"
+            className="flex items-center gap-2 bg-destructive/15 px-4 py-2 text-sm text-destructive"
           >
             <span className="flex-1">{error}</span>
           </div>
@@ -49,14 +46,11 @@ export function ChatPane() {
           myId={me?.id}
           intro={<ChatIntro conversation={selected} />}
         />
-        <Composer
-          conversationId={selected.id}
+        <ChatComposer
+          key={selected.id.toString()}
+          conversation={selected}
           placeholder={placeholder}
-          disabled={!ws}
-          onType={() => ws && useTyping.getState().typed(ws, selected.id)}
-          onSend={(text, ids) => ws && me && useChat.getState().send(ws, me.id, text, ids)}
         />
-        <TypingIndicator conversation={selected} />
       </section>
       {group && membersOpen && <MemberList group={selected} />}
     </div>

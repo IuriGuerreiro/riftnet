@@ -24,21 +24,24 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Attachment } from "@/features/attachments/Attachment";
+import { isOnlyEmoji } from "@/features/emoji/data";
+import { Emoji } from "@/features/emoji/Emoji";
+import { EmojiText } from "@/features/emoji/EmojiText";
+import { Attachments } from "@/features/media/Attachments";
 import { ReactionChipButton } from "@/features/reactions/ReactionChipButton";
 import { ReactionPicker } from "@/features/reactions/ReactionPicker";
 import { useNameFor } from "@/features/session/useRealtime";
+import { formatStamp } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { type ChatMessage, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
-import { QUICK_EMOJIS } from "@/stores/reactions";
 
 import { messageDomId } from "./jumpTo";
 import { MessageEditor } from "./MessageEditor";
 import { MessageFrame, MessageText } from "./MessageFrame";
 import { ReplyQuote } from "./ReplyQuote";
 
-const QUICK = QUICK_EMOJIS.slice(0, 3);
+const QUICK = ["👍", "😂", "🔥"];
 
 interface MenuItem {
   label: string;
@@ -187,7 +190,11 @@ export function MessageRow({
               <MessageText
                 className={cn(m.pending && "opacity-55", m.failed && "text-destructive/90")}
               >
-                <Markdown text={m.text} />
+                {isOnlyEmoji(m.text) ? (
+                  <EmojiText text={m.text} size={44} />
+                ) : (
+                  <Markdown text={m.text} />
+                )}
                 {m.editedAt ? (
                   <span
                     className="ml-1 text-[11px] text-muted-foreground"
@@ -201,11 +208,7 @@ export function MessageRow({
           )}
 
           {m.attachments?.length ? (
-            <div className="max-w-md">
-              {m.attachments.map((a) => (
-                <Attachment key={a.id.toString()} a={a} mine={false} />
-              ))}
-            </div>
+            <Attachments items={m.attachments} authorId={m.authorId} time={formatStamp(time)} />
           ) : null}
 
           {m.failed && (
@@ -257,9 +260,9 @@ export function MessageRow({
                   aria-label={`React ${e}`}
                   aria-pressed={reactions.some((r) => r.emoji === e && r.me)}
                   onClick={() => react(e)}
-                  className="grid size-8 place-items-center rounded-lg text-lg transition-transform hover:scale-110 hover:bg-accent focus-visible:bg-accent"
+                  className="grid size-8 place-items-center rounded-lg transition-transform hover:scale-110 hover:bg-accent focus-visible:bg-accent"
                 >
-                  {e}
+                  <Emoji emoji={e} size={20} />
                 </button>
               ))}
               <span className="mx-0.5 h-5 w-px bg-border" />
