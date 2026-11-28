@@ -1,5 +1,5 @@
 import { useSearch } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { AudioSettings } from "@/call/AudioSettings";
 import { IncomingCall, RemoteScreen } from "@/call/CallBar";
@@ -12,7 +12,9 @@ import { ProfileCardHost } from "@/features/profile/ProfileCard";
 import { ServerSidebar } from "@/features/servers/ServerSidebar";
 import { ServerPanel } from "@/features/servers/ServerView";
 import { useKnownUsers, useNameFor, useRealtime } from "@/features/session/useRealtime";
+import { ConnectionBanner } from "@/features/shell/ConnectionBanner";
 import { HomeSidebar } from "@/features/shell/HomeSidebar";
+import { JumpPalette } from "@/features/shell/JumpPalette";
 import { ServerRail } from "@/features/shell/ServerRail";
 import { TopBar } from "@/features/shell/TopBar";
 import { UserBar } from "@/features/shell/UserBar";
@@ -22,6 +24,8 @@ import {
 } from "@/features/sidebar/NewConversationDialogs";
 import { cn } from "@/lib/utils";
 import { readWorkspaceSearch } from "@/schemas/workspace";
+import { useCalls } from "@/stores/calls";
+import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
@@ -40,6 +44,21 @@ export function HomePage() {
   const [editingAudio, setEditingAudio] = useState(false);
   const [creating, setCreating] = useState<NewConversation | null>(null);
   const [nav, setNav] = useState(false);
+  const [palette, setPalette] = useState(false);
+  const selected = useChat((s) => s.selected);
+  const call = useCalls((s) => s.call);
+  const callTarget = !server && !invite && view === "chat" && ws ? selected : null;
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setPalette((open) => !open);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
 
   return (
     <div className="flex h-full flex-col bg-ink text-foreground">
@@ -66,7 +85,15 @@ export function HomePage() {
       {editingAudio && <AudioSettings onClose={() => setEditingAudio(false)} />}
       {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
 
-      <TopBar navOpen={nav} onToggleNav={() => setNav(!nav)} onSearch={() => setCreating("dm")} />
+      <ConnectionBanner />
+      <TopBar navOpen={nav} onToggleNav={() => setNav(!nav)} onSearch={() => setPalette(true)} />
+      <JumpPalette
+        open={palette}
+        onOpenChange={setPalette}
+        onCall={callTarget !== null && ws ? () => void call(ws, callTarget) : undefined}
+        onCreateGroup={() => setCreating("group")}
+        onSettings={() => setEditingProfile(true)}
+      />
 
       <div className="relative flex min-h-0 flex-1">
         <ServerRail onCreateGroup={() => setCreating("group")} />

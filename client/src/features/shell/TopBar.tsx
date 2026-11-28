@@ -10,6 +10,8 @@ import { isGroup, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
+import { TopBarStatus } from "./TopBarStatus";
+
 function Crumb({ place, here }: { place: string; here: string }) {
   return (
     <span className="truncate text-muted-foreground">
@@ -72,9 +74,12 @@ export function TopBar({
         className="flex h-7 items-center gap-2 rounded-lg border border-white/[0.06] bg-surface-1 px-3 text-xs text-muted-foreground transition-colors hover:border-white/10 hover:text-foreground"
       >
         <Search className="size-3.5" />
-        <span className="min-w-0 flex-1 truncate text-left">Find or start a conversation</span>
+        <span className="min-w-0 flex-1 truncate text-left">Jump to a chat, channel or person</span>
+        <kbd className="shrink-0 rounded bg-surface-3 px-1.5 text-[10px] whitespace-nowrap">
+          Ctrl K
+        </kbd>
       </button>
-      <span />
+      <TopBarStatus />
     </header>
   );
 }
