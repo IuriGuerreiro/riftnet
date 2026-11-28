@@ -1,14 +1,19 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 
-import { Button, Card, ErrorText, Input } from "@/components/form";
-
-import { useLogin, useRegister } from "../api/auth";
-import { AuthLayout } from "../components/AuthLayout";
-import { type Credentials, credentialsSchema } from "../schemas/auth";
-import { readWorkspaceSearch } from "../schemas/workspace";
+import { useLogin, useRegister } from "@/api/auth";
+import { AuthShell } from "@/components/auth/AuthShell";
+import { Field } from "@/components/form/Field";
+import { PasswordInput } from "@/components/form/PasswordInput";
+import { PasswordStrength } from "@/components/form/PasswordStrength";
+import { SubmitButton } from "@/components/form/SubmitButton";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Input } from "@/components/ui/input";
+import { type Credentials, credentialsSchema } from "@/schemas/auth";
+import { readWorkspaceSearch } from "@/schemas/workspace";
 
 export function LoginPage() {
   const [mode, setMode] = useState<"login" | "register">("login");
@@ -18,59 +23,97 @@ export function LoginPage() {
   const navigate = useNavigate();
   const { invite } = useSearch({ from: "__root__", select: readWorkspaceSearch });
 
-  const form = useForm<Credentials>({ resolver: zodResolver(credentialsSchema) });
+  const form = useForm<Credentials>({
+    resolver: zodResolver(credentialsSchema),
+    defaultValues: { email: "", password: "" },
+  });
+  const { errors } = form.formState;
+  const password = useWatch({ control: form.control, name: "password" });
   const onSubmit = form.handleSubmit((values) =>
     action.mutate(values, {
       onSuccess: (s) =>
         void navigate({ to: s.user.username ? "/" : "/username", search: { invite } }),
     }),
   );
+  const switchMode = () => {
+    login.reset();
+    register.reset();
+    form.clearErrors();
+    setMode(mode === "login" ? "register" : "login");
+  };
+  const error = action.error;
 
   return (
-    <AuthLayout>
-      <Card>
-        <h1 className="text-2xl font-bold">
-          {mode === "login" ? "Welcome back" : "Create an account"}
-        </h1>
-        <form onSubmit={onSubmit} className="space-y-3">
+    <AuthShell
+      title={mode === "login" ? "Welcome back" : "Create your account"}
+      subtitle={
+        mode === "login"
+          ? "Log in to your Riftnet account."
+          : "It takes a minute. You'll pick a username next."
+      }
+      footer={
+        <>
+          {mode === "login" ? "New to Riftnet? " : "Already have an account? "}
+          <button
+            type="button"
+            onClick={switchMode}
+            className="font-medium text-brand-text hover:underline"
+          >
+            {mode === "login" ? "Create an account" : "Log in"}
+          </button>
+        </>
+      }
+    >
+      <form onSubmit={onSubmit} noValidate className="grid gap-5">
+        {error && (
+          <Alert
+            variant="destructive"
+            className="animate-in fade-in border-destructive/30 bg-destructive/10"
+          >
+            <CircleAlert />
+            <AlertDescription>
+              {error instanceof Error ? error.message : "Something went wrong."}
+            </AlertDescription>
+          </Alert>
+        )}
+        <Field id="email" label="Email" error={errors.email?.message}>
           <Input
-            label="Email"
-            autoComplete="email"
+            id="email"
             type="email"
+            autoComplete="email"
+            autoFocus
+            placeholder="you@example.com"
+            aria-invalid={!!errors.email}
+            aria-describedby={errors.email ? "email-error" : undefined}
+            className="h-11"
             {...form.register("email")}
-            error={form.formState.errors.email?.message}
           />
-          <Input
-            label="Password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            type="password"
-            {...form.register("password")}
-            error={form.formState.errors.password?.message}
-          />
-          <ErrorText error={action.error} />
-          <Button type="submit" block size="lg" disabled={action.isPending}>
-            {action.isPending
-              ? mode === "login"
-                ? "Logging in…"
-                : "Creating account…"
-              : mode === "login"
-                ? "Log in"
-                : "Create account"}
-          </Button>
-        </form>
-        <button
-          type="button"
-          className="text-sm text-brand-text hover:underline"
-          onClick={() => {
-            login.reset();
-            register.reset();
-            form.clearErrors();
-            setMode(mode === "login" ? "register" : "login");
-          }}
+        </Field>
+        <Field
+          id="password"
+          label="Password"
+          error={errors.password?.message}
+          hint={mode === "register" ? "At least 8 characters." : undefined}
         >
-          {mode === "login" ? "New here? Create an account" : "Already have an account? Log in"}
-        </button>
-      </Card>
-    </AuthLayout>
+          <PasswordInput
+            id="password"
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            aria-invalid={!!errors.password}
+            aria-describedby={errors.password ? "password-error" : undefined}
+            {...form.register("password")}
+          />
+          {mode === "register" && <PasswordStrength password={password} />}
+        </Field>
+        <SubmitButton pending={action.isPending}>
+          {mode === "login"
+            ? action.isPending
+              ? "Logging in"
+              : "Log in"
+            : action.isPending
+              ? "Creating account"
+              : "Create account"}
+        </SubmitButton>
+      </form>
+    </AuthShell>
   );
 }
