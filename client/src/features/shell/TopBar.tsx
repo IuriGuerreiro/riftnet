@@ -35,11 +35,7 @@ function HomeCrumb() {
   const nameFor = useNameFor();
   const c = useChat((s) => s.conversations.find((x) => x.id === s.selected));
   const here =
-    view === "friends" || !c
-      ? "Friends"
-      : isGroup(c)
-        ? c.name
-        : nameFor(otherMember(c, me?.id)?.id);
+    view !== "chat" || !c ? "Welcome" : isGroup(c) ? c.name : nameFor(otherMember(c, me?.id)?.id);
   return <Crumb place="Home" here={here} />;
 }
 

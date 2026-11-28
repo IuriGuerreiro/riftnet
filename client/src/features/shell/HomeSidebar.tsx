@@ -7,6 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { ActivityLine } from "@/features/profile/ActivityLine";
 import { useNameFor } from "@/features/session/useRealtime";
 import { otherMember } from "@/features/sidebar/conversation";
 import type { NewConversation } from "@/features/sidebar/NewConversationDialogs";
@@ -18,6 +19,7 @@ import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { useUi } from "@/stores/ui";
 
+import { FriendsTab, RequestsTab } from "./FriendsTabs";
 import { CountPill, SectionLabel } from "./parts";
 
 const row =
@@ -74,10 +76,12 @@ function DmRow({
         >
           {group ? c.name : nameFor(other?.id)}
         </span>
-        {group && (
+        {group ? (
           <span className="block truncate text-xs text-muted-foreground">
             {c.members.length} members
           </span>
+        ) : (
+          <ActivityLine userId={other?.id} />
         )}
       </span>
       {unread && <CountPill count={c.unreadCount} />}
@@ -85,95 +89,118 @@ function DmRow({
   );
 }
 
+const TABS = ["chats", "friends", "requests"] as const;
+
 export function HomeSidebar({ onNew }: { onNew: (kind: NewConversation) => void }) {
   const { ws, user: me, status } = useConnection();
   const { conversations, selected, select } = useChat();
-  const { view, showChat, showFriends } = useUi();
+  const { view, homeTab, setHomeTab, showChat } = useUi();
   const pending = useFriends((s) => s.list.incoming.length);
   const loading = status === "connecting" && conversations.length === 0;
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-      <button
-        type="button"
-        aria-current={view === "friends" ? "page" : undefined}
-        onClick={showFriends}
-        className={cn(
-          row,
-          "mt-1",
-          view === "friends" ? rowActive : "text-foreground/70 hover:bg-white/[0.04]",
-        )}
-      >
-        <span className="grid size-8 shrink-0 place-items-center rounded-[30%] bg-surface-2">
-          <Users className="size-4" />
-        </span>
-        <span className="flex-1 text-[13.5px] font-medium">Friends</span>
-        {pending > 0 && <CountPill count={pending} />}
-      </button>
-
-      <SectionLabel
-        action={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button
-                type="button"
-                aria-label="New message or group"
-                title="New message or group"
-                className="rounded p-0.5 hover:text-foreground"
-              >
-                <Plus className="size-3.5" />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-44">
-              <DropdownMenuItem onSelect={() => onNew("dm")}>
-                <MessageSquarePlus /> New message
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onNew("group")}>
-                <Users /> Create group
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        }
-      >
-        Messages
-      </SectionLabel>
-
-      {loading &&
-        Array.from({ length: 5 }, (_, i) => (
-          <div key={i} className="flex items-center gap-2.5 px-2 py-1.5">
-            <span className="size-8 animate-pulse rounded-full bg-surface-2" />
-            <span className="h-3 flex-1 animate-pulse rounded bg-surface-2" />
-          </div>
-        ))}
-
-      <ul className="space-y-0.5">
-        {conversations.map((c) => (
-          <li key={c.id.toString()}>
-            <DmRow
-              c={c}
-              myId={me?.id}
-              active={view === "chat" && c.id === selected}
-              onOpen={() => {
-                showChat();
-                if (ws) void select(ws, c.id);
-              }}
-            />
-          </li>
-        ))}
-      </ul>
-
-      {!loading && conversations.length === 0 && (
-        <div className="px-2 py-8 text-center text-sm text-muted-foreground">
-          <p>No chats yet. Add a friend to start talking.</p>
-          <button
-            type="button"
-            onClick={showFriends}
-            className="mt-3 h-8 rounded-lg bg-brand-fill px-3 text-xs font-semibold text-white"
-          >
-            Add a friend
-          </button>
+    <>
+      <div className="px-2 pt-1">
+        <div
+          role="tablist"
+          aria-label="Home"
+          className="flex items-center gap-0.5 rounded-lg bg-surface-1/80 p-0.5 ring-1 ring-white/[0.05] ring-inset"
+        >
+          {TABS.map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={homeTab === t}
+              onClick={() => setHomeTab(t)}
+              className={cn(
+                "flex h-7 flex-auto items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium capitalize transition-colors",
+                homeTab === t
+                  ? "bg-surface-2 text-foreground ring-1 ring-white/[0.07] ring-inset"
+                  : "text-muted-foreground hover:text-foreground",
+              )}
+            >
+              {t}
+              {t === "requests" && pending > 0 && (
+                <span className="grid h-4 min-w-4 place-items-center rounded-full bg-brand/20 px-1 text-[10px] leading-none font-semibold text-brand-text tabular-nums">
+                  {pending}
+                </span>
+              )}
+            </button>
+          ))}
         </div>
-      )}
-    </div>
+      </div>
+      <div className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        {homeTab === "friends" && <FriendsTab />}
+        {homeTab === "requests" && <RequestsTab />}
+        {homeTab === "chats" && (
+          <>
+            <SectionLabel
+              action={
+                <DropdownMenu>
+                  <DropdownMenuTrigger asChild>
+                    <button
+                      type="button"
+                      aria-label="New message or group"
+                      title="New message or group"
+                      className="rounded p-0.5 hover:text-foreground"
+                    >
+                      <Plus className="size-3.5" />
+                    </button>
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" className="w-44">
+                    <DropdownMenuItem onSelect={() => onNew("dm")}>
+                      <MessageSquarePlus /> New message
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onSelect={() => onNew("group")}>
+                      <Users /> Create group
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              }
+            >
+              Messages
+            </SectionLabel>
+
+            {loading &&
+              Array.from({ length: 5 }, (_, i) => (
+                <div key={i} className="flex items-center gap-2.5 px-2 py-1.5">
+                  <span className="size-8 animate-pulse rounded-full bg-surface-2" />
+                  <span className="h-3 flex-1 animate-pulse rounded bg-surface-2" />
+                </div>
+              ))}
+
+            <ul className="space-y-0.5">
+              {conversations.map((c) => (
+                <li key={c.id.toString()}>
+                  <DmRow
+                    c={c}
+                    myId={me?.id}
+                    active={view === "chat" && c.id === selected}
+                    onOpen={() => {
+                      showChat();
+                      if (ws) void select(ws, c.id);
+                    }}
+                  />
+                </li>
+              ))}
+            </ul>
+
+            {!loading && conversations.length === 0 && (
+              <div className="px-2 py-8 text-center text-sm text-muted-foreground">
+                <p>No chats yet. Add a friend to start talking.</p>
+                <button
+                  type="button"
+                  onClick={() => setHomeTab("friends")}
+                  className="mt-3 h-8 rounded-lg bg-brand-fill px-3 text-xs font-semibold text-white"
+                >
+                  Add a friend
+                </button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+    </>
   );
 }

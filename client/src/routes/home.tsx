@@ -7,17 +7,22 @@ import { ControlBanner } from "@/call/SharePlay";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
-import { FriendsPage } from "@/features/friends/FriendsPage";
 import { ProfileCardHost } from "@/features/profile/ProfileCard";
 import { ServerSidebar } from "@/features/servers/ServerSidebar";
 import { ServerPanel } from "@/features/servers/ServerView";
-import { useKnownUsers, useNameFor, useRealtime } from "@/features/session/useRealtime";
+import {
+  useKnownUsers,
+  useNameFor,
+  useOwnPresence,
+  useRealtime,
+} from "@/features/session/useRealtime";
 import { ConnectionBanner } from "@/features/shell/ConnectionBanner";
 import { HomeSidebar } from "@/features/shell/HomeSidebar";
 import { JumpPalette } from "@/features/shell/JumpPalette";
 import { ServerRail } from "@/features/shell/ServerRail";
 import { TopBar } from "@/features/shell/TopBar";
 import { UserBar } from "@/features/shell/UserBar";
+import { Welcome } from "@/features/shell/Welcome";
 import {
   type NewConversation,
   NewConversationDialog,
@@ -36,6 +41,7 @@ export function HomePage() {
   });
   useRealtime();
   useKnownUsers();
+  useOwnPresence();
   useFriendActivityWatch();
   const { ws, user: me } = useConnection();
   const view = useUi((s) => s.view);
@@ -120,10 +126,10 @@ export function HomePage() {
         >
           {(server ?? invite) ? (
             <ServerPanel />
-          ) : view === "friends" ? (
-            <FriendsPage />
-          ) : (
+          ) : view === "chat" && selected !== null ? (
             <ChatPane />
+          ) : (
+            <Welcome onOpenNav={() => setNav(true)} />
           )}
         </main>
       </div>

@@ -1,7 +1,8 @@
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { useUi } from "../../stores/ui";
-import { MemberList } from "../members/MemberList";
+import { DmProfilePanel } from "../people/DmProfilePanel";
+import { PeoplePanel } from "../people/PeoplePanel";
 import { useNameFor } from "../session/useRealtime";
 import { otherMember } from "../sidebar/conversation";
 import { ChatComposer } from "./ChatComposer";
@@ -25,6 +26,7 @@ export function ChatPane() {
   }
 
   const group = isGroup(selected);
+  const other = group ? undefined : otherMember(selected, me?.id);
   const placeholder = group
     ? `Message #${selected.name}`
     : `Message @${nameFor(otherMember(selected, me?.id)?.id)}`;
@@ -52,7 +54,14 @@ export function ChatPane() {
           placeholder={placeholder}
         />
       </section>
-      {group && membersOpen && <MemberList group={selected} />}
+      {membersOpen &&
+        (group ? (
+          <PeoplePanel
+            people={selected.members.map((m) => ({ id: m.id.toString(), name: nameFor(m.id) }))}
+          />
+        ) : (
+          other && <DmProfilePanel userId={other.id.toString()} conversationId={selected.id} />
+        ))}
     </div>
   );
 }

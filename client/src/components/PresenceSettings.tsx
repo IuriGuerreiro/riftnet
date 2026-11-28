@@ -1,26 +1,22 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
-import { z } from "zod";
 
 import { http } from "../api/http";
-import { watchOwnPresence } from "../api/presence-settings";
+import {
+  presenceSettings,
+  presenceSettingsKey,
+  type PresenceSettingsValue as Settings,
+  watchOwnPresence,
+} from "../api/presence-settings";
+import { usePresenceSettings } from "../api/presence-settings-query";
 import { useAuth } from "../stores/auth";
 import { ErrorText, fieldClass } from "./legacy-ui";
-
-const presenceSettings = z.object({
-  presence: z.enum(["online", "idle", "do_not_disturb", "invisible"]),
-});
-type Settings = z.infer<typeof presenceSettings>;
 
 export function PresenceSettings() {
   const userId = useAuth((s) => s.user?.id);
   const queryClient = useQueryClient();
-  const queryKey = ["presence-settings", userId];
-  const query = useQuery({
-    queryKey,
-    refetchOnMount: "always",
-    queryFn: async () => presenceSettings.parse(await http<unknown>("/me/settings/presence")),
-  });
+  const queryKey = presenceSettingsKey(userId);
+  const query = usePresenceSettings(userId);
   useEffect(() => watchOwnPresence(queryClient, userId), [queryClient, userId]);
 
   const update = useMutation({

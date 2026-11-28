@@ -1,11 +1,33 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { MessageSquare, MoreHorizontal, UserMinus, UserPlus } from "lucide-react";
+import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { useBannerUrl, useLoadProfile } from "../../api/profile";
-import { Avatar } from "../../components/Avatar";
-import { Skeleton } from "../../components/legacy-ui";
-import { StatusDot } from "../../components/StatusDot";
-import { useProfileCard } from "../../stores/profileCard";
-import { nameOf, type Profile, useProfile } from "../../stores/profiles";
+import { useBannerUrl, useLoadProfile } from "@/api/profile";
+import type { Friend } from "@/api/types";
+import { Avatar } from "@/components/Avatar";
+import { StatusDot } from "@/components/StatusDot";
+import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { useOpenPlace } from "@/features/shell/useOpen";
+import { useConnection } from "@/stores/connection";
+import { useFriends } from "@/stores/friends";
+import { useProfileCard } from "@/stores/profileCard";
+import { nameOf, type Profile, useProfile } from "@/stores/profiles";
+
+import { ActivityLine } from "./ActivityLine";
+import { bannerStyle } from "./helpers";
 import { placeCard } from "./position";
 import { TRIGGER_ATTR } from "./ProfileTrigger";
 
@@ -54,10 +76,17 @@ function FloatingCard({
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onDown = (e: MouseEvent) => {
       const t = e.target as Element;
-      if (ref.current?.contains(t) || t.closest(`[${TRIGGER_ATTR}]`)) return;
+      if (
+        ref.current?.contains(t) ||
+        t.closest(`[${TRIGGER_ATTR}], [data-radix-popper-content-wrapper], [role="dialog"]`)
+      )
+        return;
       onClose();
     };
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !document.querySelector('[role="menu"], [role="alertdialog"]'))
+        onClose();
+    };
     const onScroll = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
@@ -81,20 +110,23 @@ function FloatingCard({
       aria-label={`Profile of ${nameOf(profile)}`}
       tabIndex={-1}
       style={{ width, top: pos?.top ?? anchor.top, left: pos?.left ?? anchor.right }}
-      className={`fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-panel outline-none ${
+      className={`fixed z-50 max-h-[calc(100vh-16px)] overflow-y-auto rounded-xl outline-none ${
         visible ? "" : "invisible"
       }`}
     >
       {profile ? (
-        <ProfileCardBody profile={profile} />
+        <ProfileCardBody
+          profile={profile}
+          actions={<ProfileActions userId={userId} onDone={onClose} />}
+        />
       ) : (
-        <div className="space-y-3 rounded-panel border border-line bg-surface-1 p-4 shadow-pop">
+        <div className="space-y-3 rounded-xl border border-border bg-popover p-4 shadow-2xl">
           {load.isError ? (
-            <p className="text-sm text-fg-muted">Couldn't load this profile.</p>
+            <p className="text-sm text-muted-foreground">Couldn't load this profile.</p>
           ) : (
             <>
-              <Skeleton className="h-24 w-full" />
-              <Skeleton className="h-4 w-1/2" />
+              <div className="h-20 animate-pulse rounded-lg bg-surface-2" />
+              <div className="h-4 w-1/2 animate-pulse rounded bg-surface-2" />
             </>
           )}
         </div>
@@ -106,56 +138,150 @@ function FloatingCard({
 export function ProfileCardBody({
   profile,
   bannerPreview,
+  actions,
 }: {
   profile: Profile;
   bannerPreview?: string | null;
+  actions?: ReactNode;
 }) {
   const { data: bannerUrl } = useBannerUrl(profile.id, profile.bannerHash);
   const banner = bannerPreview ?? bannerUrl ?? null;
-  const accent = profile.accentColor;
 
   return (
-    <article
-      className="overflow-hidden rounded-panel border bg-surface-1 shadow-pop"
-      style={{ borderColor: accent ?? "var(--color-line)" }}
-    >
-      <div
-        className="aspect-[5/2] w-full bg-surface-3 bg-cover bg-center"
-        style={{
-          backgroundColor: accent ?? undefined,
-          backgroundImage: banner ? `url("${banner}")` : undefined,
-        }}
-      />
-      <div className="relative px-4 pb-4">
-        <span className="relative -mt-12 inline-flex rounded-full bg-surface-1 p-1">
+    <article className="overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/40">
+      <div className="h-20" style={bannerStyle(banner, profile.accentColor)} />
+      <div className="-mt-8 p-4 pt-0">
+        <span className="relative inline-flex rounded-full ring-4 ring-popover [&>*:first-child]:size-16! [&>*:first-child]:text-2xl!">
           <Avatar userId={profile.id} size="lg" />
           <StatusDot
             userId={profile.id}
-            className="absolute bottom-1.5 right-1.5 size-5! border-4 border-surface-1"
+            className="absolute right-0 bottom-0 size-4.5! border-[3px] border-popover"
           />
         </span>
-        <h2 className="mt-1 break-words text-lg font-bold leading-tight text-fg">
+        <h3 className="mt-1.5 text-base leading-tight font-semibold break-words">
           {nameOf(profile)}
-        </h2>
-        <p className="text-sm text-fg-muted">
+        </h3>
+        <p className="text-xs text-muted-foreground">
           {profile.username && <span>@{profile.username}</span>}
           {profile.username && profile.pronouns && <span aria-hidden> · </span>}
           {profile.pronouns && <span>{profile.pronouns}</span>}
         </p>
         {profile.customStatus && (
-          <p className="mt-2 break-words text-sm text-fg">{profile.customStatus}</p>
+          <p className="mt-2.5 inline-block max-w-full truncate rounded-md border border-white/[0.06] bg-surface-2 px-2 py-1 text-xs text-foreground/90">
+            {profile.customStatus}
+          </p>
         )}
         {profile.bio && (
-          <section className="mt-3 border-t border-line pt-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-              About me
-            </h3>
-            <p className="mt-1 whitespace-pre-wrap break-words text-sm text-fg-muted">
-              {profile.bio}
-            </p>
-          </section>
+          <p className="mt-2.5 text-[13px] leading-[1.45] break-words whitespace-pre-wrap text-muted-foreground">
+            {profile.bio}
+          </p>
         )}
+        <ActivityLine userId={profile.id} className="mt-2" />
+        {actions}
       </div>
     </article>
+  );
+}
+
+export function ProfileActions({
+  userId,
+  onDone,
+  message = true,
+  className = "mt-3 flex gap-1.5",
+}: {
+  userId: string;
+  onDone?: () => void;
+  message?: boolean;
+  className?: string;
+}) {
+  const me = useConnection((s) => s.user);
+  const list = useFriends((s) => s.list);
+  const { sendRequest, accept, deleteRequest, removeFriend } = useFriends();
+  const profile = useProfile(userId);
+  const go = useOpenPlace();
+  const [confirm, setConfirm] = useState(false);
+  if (me?.id.toString() === userId) return null;
+  const has = (l: Friend[]) => l.some((f) => f.user.id === userId);
+  const state = has(list.friends)
+    ? "friend"
+    : has(list.outgoing)
+      ? "outgoing"
+      : has(list.incoming)
+        ? "incoming"
+        : "none";
+  const username = profile?.username;
+
+  return (
+    <div className={className}>
+      {message && (
+        <Button
+          size="sm"
+          className="flex-1"
+          disabled={!username}
+          onClick={() => {
+            if (username) go.dm(username);
+            onDone?.();
+          }}
+        >
+          <MessageSquare /> Message
+        </Button>
+      )}
+      {state !== "friend" && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className={message ? undefined : "flex-1"}
+          disabled={!username && state === "none"}
+          onClick={() =>
+            state === "outgoing"
+              ? void deleteRequest(userId)
+              : state === "incoming"
+                ? void accept(userId)
+                : username && void sendRequest(username)
+          }
+        >
+          <UserPlus />
+          {state === "outgoing" ? "Cancel request" : state === "incoming" ? "Accept" : "Add friend"}
+        </Button>
+      )}
+      {state === "friend" && (
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <Button size="icon-sm" variant="secondary" aria-label="More">
+              <MoreHorizontal />
+            </Button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="end" className="w-44">
+            <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
+              <UserMinus /> Remove friend
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      <Dialog open={confirm} onOpenChange={setConfirm}>
+        <DialogContent className="sm:max-w-sm">
+          <DialogHeader>
+            <DialogTitle>Remove {nameOf(profile)}?</DialogTitle>
+            <DialogDescription>
+              They won't be told. You can send a new request later.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="ghost" onClick={() => setConfirm(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                void removeFriend(userId);
+                setConfirm(false);
+              }}
+            >
+              Remove friend
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </div>
   );
 }

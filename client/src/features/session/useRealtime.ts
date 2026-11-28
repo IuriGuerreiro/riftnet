@@ -1,6 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { seedOwnPresence } from "@/api/presence-settings";
+import { usePresenceSettings } from "@/api/presence-settings-query";
+
 import { forgetServer, onServerRemoved, refreshServerAccess } from "../../api/server-access";
 import { useAuth } from "../../stores/auth";
 import { useCalls } from "../../stores/calls";
@@ -76,4 +79,13 @@ export function useNameFor() {
   const profiles = useProfiles((s) => s.byId);
   return (id: bigint | string | undefined) =>
     id === undefined ? "Someone" : nameOf(profiles[id.toString()]);
+}
+
+export function useOwnPresence() {
+  const { ws, user: me } = useConnection();
+  const userId = me?.id.toString();
+  const settings = usePresenceSettings(userId, ws !== null);
+  useEffect(() => {
+    if (userId && settings.data) seedOwnPresence(userId, settings.data);
+  }, [userId, settings.data]);
 }

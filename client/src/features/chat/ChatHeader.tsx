@@ -92,16 +92,24 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
 
       <div className="flex items-center gap-0.5">
         <CallBar ws={ws} conversationId={c.id} />
+        <HeaderButton
+          label={
+            membersOpen
+              ? group
+                ? "Hide members"
+                : "Hide profile"
+              : group
+                ? "Show members"
+                : "Show profile"
+          }
+          active={membersOpen}
+          onClick={toggleMembers}
+          className="max-lg:hidden"
+        >
+          <Users className="size-[18px]" />
+        </HeaderButton>
         {group && (
           <>
-            <HeaderButton
-              label={membersOpen ? "Hide members" : "Show members"}
-              active={membersOpen}
-              onClick={toggleMembers}
-              className="max-lg:hidden"
-            >
-              <Users className="size-[18px]" />
-            </HeaderButton>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <HeaderButton label="Group options">
