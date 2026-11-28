@@ -7,6 +7,8 @@ interface UiState {
   view: MainView;
   homeTab: HomeTab;
   membersOpen: boolean;
+  stageOpen: boolean;
+  setStageOpen: (open: boolean) => void;
   showChat: () => void;
   showHome: () => void;
   showFriends: () => void;
@@ -18,6 +20,8 @@ export const useUi = create<UiState>()((set) => ({
   view: "home",
   homeTab: "chats",
   membersOpen: true,
+  stageOpen: false,
+  setStageOpen: (stageOpen) => set({ stageOpen }),
   showChat: () => set({ view: "chat", homeTab: "chats" }),
   showHome: () => set({ view: "home" }),
   showFriends: () => set({ homeTab: "friends" }),

@@ -1,4 +1,4 @@
-import { LogOut, Pencil, Settings2, UserPlus, Users } from "lucide-react";
+import { LogOut, Pencil, Phone, PhoneCall, Settings2, UserPlus, Users } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
 import {
@@ -10,9 +10,9 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
+import { useCalls } from "@/stores/calls";
 import { useProfile } from "@/stores/profiles";
 
-import { CallBar } from "../../call/CallBar";
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
 import { ConfirmDialog, PromptDialog } from "../../components/legacy-ui";
 import type { Conversation } from "../../gen/v1/conversations_pb";
@@ -52,7 +52,12 @@ function HeaderButton({
 export function ChatHeader({ conversation: c }: { conversation: Conversation }) {
   const { ws, user: me } = useConnection();
   const { addMember, renameGroup, leaveGroup } = useChat();
-  const { membersOpen, toggleMembers } = useUi();
+  const { membersOpen, toggleMembers, stageOpen, setStageOpen } = useUi();
+  const currentCall = useCalls((s) => s.current?.conversationId);
+  const startCall = useCalls((s) => s.call);
+  const callError = useCalls((s) => s.error);
+  const inThisCall = currentCall === c.id;
+  const inOtherCall = currentCall !== undefined && !inThisCall;
   const nameFor = useNameFor();
   const [dialog, setDialog] = useState<"rename" | "add" | "leave" | null>(null);
   const group = isGroup(c);
@@ -91,7 +96,36 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
       </div>
 
       <div className="flex items-center gap-0.5">
-        <CallBar ws={ws} conversationId={c.id} />
+        {callError && !inThisCall && (
+          <span
+            role="alert"
+            className="mr-1 max-w-56 truncate text-xs text-destructive"
+            title={callError}
+          >
+            {callError}
+          </span>
+        )}
+        {inThisCall ? (
+          <HeaderButton
+            label={stageOpen ? "Back to call" : "Open call"}
+            onClick={() => setStageOpen(true)}
+          >
+            <PhoneCall className="size-[18px] text-success" />
+          </HeaderButton>
+        ) : (
+          <HeaderButton
+            label={inOtherCall ? "Already in a call" : "Start voice call"}
+            disabled={!ws || inOtherCall}
+            onClick={() => {
+              if (!ws) return;
+              void startCall(ws, c.id);
+              setStageOpen(true);
+            }}
+            className="disabled:opacity-40"
+          >
+            <Phone className="size-[18px]" />
+          </HeaderButton>
+        )}
         <HeaderButton
           label={
             membersOpen

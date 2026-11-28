@@ -2,7 +2,9 @@ import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
 import { AudioSettings } from "@/call/AudioSettings";
-import { IncomingCall, RemoteScreen } from "@/call/CallBar";
+import { CallCard } from "@/call/CallCard";
+import { IncomingCall } from "@/call/CallPrompts";
+import { CallStage, StreamPip } from "@/call/CallStage";
 import { ControlBanner } from "@/call/SharePlay";
 import { ProfilePanel } from "@/components/ProfilePanel";
 import { useFriendActivityWatch } from "@/features/activity/activity";
@@ -53,6 +55,13 @@ export function HomePage() {
   const [palette, setPalette] = useState(false);
   const selected = useChat((s) => s.selected);
   const call = useCalls((s) => s.call);
+  const stageOpen = useUi((s) => s.stageOpen);
+  const setStageOpen = useUi((s) => s.setStageOpen);
+  const inCall = useCalls((s) => s.current !== null);
+  const showStage = stageOpen && inCall;
+  useEffect(() => {
+    if (!inCall) setStageOpen(false);
+  }, [inCall, setStageOpen]);
   const callTarget = !server && !invite && view === "chat" && ws ? selected : null;
 
   useEffect(() => {
@@ -74,9 +83,11 @@ export function HomePage() {
       >
         Skip to chat
       </a>
-      <RemoteScreen ws={ws} nameFor={(id) => nameFor(id)} />
-      <IncomingCall ws={ws} callerName={(id) => nameFor(id)} />
-      <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
+      <div className="fixed top-14 left-1/2 z-50 flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-3">
+        <IncomingCall ws={ws} callerName={(id) => nameFor(id)} />
+        <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
+      </div>
+      {!showStage && <StreamPip />}
       {editingProfile && me && (
         <ProfilePanel
           myId={me.id.toString()}
@@ -96,7 +107,14 @@ export function HomePage() {
       <JumpPalette
         open={palette}
         onOpenChange={setPalette}
-        onCall={callTarget !== null && ws ? () => void call(ws, callTarget) : undefined}
+        onCall={
+          callTarget !== null && ws
+            ? () => {
+                void call(ws, callTarget);
+                setStageOpen(true);
+              }
+            : undefined
+        }
         onCreateGroup={() => setCreating("group")}
         onSettings={() => setEditingProfile(true)}
       />
@@ -116,6 +134,7 @@ export function HomePage() {
             <HomeSidebar onNew={setCreating} />
           )}
           <div className="mx-2 mb-2 overflow-hidden rounded-xl bg-surface-1 ring-1 ring-white/[0.06] ring-inset">
+            <CallCard />
             <UserBar onEditProfile={() => setEditingProfile(true)} />
           </div>
         </aside>
@@ -124,7 +143,9 @@ export function HomePage() {
           tabIndex={-1}
           className="relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none max-md:ml-0"
         >
-          {(server ?? invite) ? (
+          {showStage ? (
+            <CallStage />
+          ) : (server ?? invite) ? (
             <ServerPanel />
           ) : view === "chat" && selected !== null ? (
             <ChatPane />
