@@ -9,15 +9,15 @@ const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 describe("Markdown messages", () => {
   it("renders inline formatting and escapes", () => {
     const html = render("**bold and *italic*** ~~strike~~ \\*literal\\* `**code**`");
-    expect(html).toContain("<strong>bold and <em>italic</em></strong>");
-    expect(html).toContain("<del>strike</del>");
+    expect(html).toMatch(/<strong[^>]*>bold and <em>italic<\/em><\/strong>/);
+    expect(html).toMatch(/<del[^>]*>strike<\/del>/);
     expect(html).toContain("*literal*");
     expect(html).toContain(">**code**</code>");
   });
 
   it("renders quotes, ordered and unordered lists, and fenced code", () => {
     const html = render("> **quote**\n\n3. first\n4. second\n\n- item\n\n```js\n<b>\n```");
-    expect(html).toMatch(/<blockquote[^>]*><p><strong>quote<\/strong>/);
+    expect(html).toMatch(/<blockquote[^>]*><p><strong[^>]*>quote<\/strong>/);
     expect(html).toMatch(/<ol[^>]*start="3"[^>]*><li>first<\/li><li>second<\/li><\/ol>/);
     expect(html).toMatch(/<ul[^>]*><li>item<\/li><\/ul>/);
     expect(html).toContain("<code>&lt;b&gt;</code>");

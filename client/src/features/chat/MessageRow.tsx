@@ -115,6 +115,14 @@ export function MessageRow({
   const live = !m.pending && m.id !== 0n && !!ws;
   const canChange = mine && live;
   const reactions = m.reactions ?? [];
+  const edited = m.editedAt ? (
+    <span
+      className="ml-1 text-[11px] text-muted-foreground"
+      title={new Date(Number(m.editedAt)).toLocaleString()}
+    >
+      (edited)
+    </span>
+  ) : null;
 
   async function save(draft: string) {
     if (!ws) return;
@@ -191,18 +199,13 @@ export function MessageRow({
                 className={cn(m.pending && "opacity-55", m.failed && "text-destructive/90")}
               >
                 {isOnlyEmoji(m.text) ? (
-                  <EmojiText text={m.text} size={44} />
+                  <>
+                    <EmojiText text={m.text} size={44} />
+                    {edited}
+                  </>
                 ) : (
-                  <Markdown text={m.text} />
+                  <Markdown text={m.text} suffix={edited ?? undefined} />
                 )}
-                {m.editedAt ? (
-                  <span
-                    className="ml-1 text-[11px] text-muted-foreground"
-                    title={new Date(Number(m.editedAt)).toLocaleString()}
-                  >
-                    (edited)
-                  </span>
-                ) : null}
               </MessageText>
             )
           )}
