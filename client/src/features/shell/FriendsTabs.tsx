@@ -99,7 +99,7 @@ function AddFriendSearch() {
   const addFriend = useAddFriend(setInput);
   const results = search.data;
   useEffect(() => {
-    if (results?.length) useProfiles.getState().put(results.map(fromJson));
+    if (results?.length) useProfiles.getState().seed(results.map(fromJson));
   }, [results]);
 
   return (
