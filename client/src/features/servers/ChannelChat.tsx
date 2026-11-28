@@ -2,9 +2,10 @@ import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Hash } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Button, ErrorText } from "@/components/form";
+
 import { channelHistory, onChannelMessage, sendChannelMessage } from "../../api/channel-messages";
 import { isServerUnavailable } from "../../api/server-access";
-import { Button, ErrorText } from "../../components/legacy-ui";
 import { Markdown } from "../../components/Markdown";
 import type { ChannelMessage } from "../../gen/v1/messages_pb";
 import { formatDay } from "../../lib/time";

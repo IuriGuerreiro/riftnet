@@ -1,7 +1,8 @@
 import { Download, RotateCw, X } from "lucide-react";
 import { useEffect } from "react";
 
-import { Button } from "../../components/legacy-ui";
+import { Button } from "@/components/form";
+
 import { desktopUpdatesEnabled, useDesktopUpdates } from "./updates";
 
 export function DesktopUpdateBanner() {

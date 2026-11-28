@@ -1,6 +1,7 @@
 import { useId, useState } from "react";
 
-import { Button, ErrorText, Input, Modal } from "../../components/legacy-ui";
+import { Button, ErrorText, Input, Modal } from "@/components/form";
+
 import { useActivity } from "../../stores/activity";
 import { useConnection } from "../../stores/connection";
 

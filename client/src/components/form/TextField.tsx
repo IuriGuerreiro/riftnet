@@ -1,14 +1,21 @@
-import { type InputHTMLAttributes, type Ref, type TextareaHTMLAttributes, useId } from "react";
+import {
+  type InputHTMLAttributes,
+  type ReactNode,
+  type Ref,
+  type TextareaHTMLAttributes,
+  useId,
+} from "react";
 
-import { cn } from "./cn";
+import { Label } from "@/components/ui/label";
+import { cn } from "@/lib/utils";
 
 export const fieldClass =
-  "w-full min-w-0 rounded-control border border-surface-0 bg-surface-0 px-3 py-2 text-sm text-fg placeholder:text-fg-subtle outline-none transition-colors focus:border-brand disabled:opacity-50";
+  "w-full min-w-0 rounded-lg border border-input bg-surface-1 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-invalid:border-destructive";
 
 interface FieldExtras {
   label?: string;
   error?: string;
-  hint?: string;
+  hint?: ReactNode;
 }
 
 function Field({
@@ -17,21 +24,21 @@ function Field({
   error,
   hint,
   children,
-}: FieldExtras & { id: string; children: React.ReactNode }) {
+}: FieldExtras & { id: string; children: ReactNode }) {
   return (
-    <div className="w-full space-y-1.5">
+    <div className="grid w-full gap-2">
       {label && (
-        <label htmlFor={id} className="block text-xs font-semibold uppercase text-fg-muted">
+        <Label htmlFor={id} className="text-[13px] font-medium text-muted-foreground">
           {label}
-        </label>
+        </Label>
       )}
       {children}
       {error ? (
-        <p id={`${id}-msg`} className="text-xs text-danger">
+        <p id={`${id}-msg`} role="alert" className="text-xs text-destructive">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${id}-msg`} className="text-xs text-fg-subtle">
+        <p id={`${id}-msg`} className="text-xs text-muted-foreground">
           {hint}
         </p>
       ) : null}
@@ -58,7 +65,7 @@ export function Input({
         aria-invalid={!!error || undefined}
         aria-describedby={error || hint ? `${fid}-msg` : undefined}
         {...props}
-        className={cn(fieldClass, error && "border-danger", className)}
+        className={cn(fieldClass, "h-9 py-1", className)}
       />
     </Field>
   );
@@ -83,7 +90,7 @@ export function Textarea({
         aria-invalid={!!error || undefined}
         aria-describedby={error || hint ? `${fid}-msg` : undefined}
         {...props}
-        className={cn(fieldClass, "resize-none", error && "border-danger", className)}
+        className={cn(fieldClass, "resize-none", className)}
       />
     </Field>
   );

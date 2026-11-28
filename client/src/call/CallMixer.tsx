@@ -1,4 +1,5 @@
-import { Button, Modal } from "../components/legacy-ui";
+import { Button, Modal } from "@/components/form";
+
 import { useNameFor } from "../features/session/useRealtime";
 import { myId, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";

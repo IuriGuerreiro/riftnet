@@ -3,9 +3,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 import { useForm } from "react-hook-form";
 
+import { Button, Card, ErrorText, Input } from "@/components/form";
+
 import { useLogin, useRegister } from "../api/auth";
 import { AuthLayout } from "../components/AuthLayout";
-import { Button, Card, ErrorText, Input } from "../components/legacy-ui";
 import { type Credentials, credentialsSchema } from "../schemas/auth";
 import { readWorkspaceSearch } from "../schemas/workspace";
 

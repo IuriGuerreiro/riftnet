@@ -7,6 +7,7 @@ import {
   Mic,
   MicOff,
   Settings,
+  Smile,
   UserPen,
 } from "lucide-react";
 import { useState } from "react";
@@ -22,6 +23,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { ActivityDialog } from "@/features/activity/ActivityDialog";
 import { useNameFor } from "@/features/session/useRealtime";
+import type { SettingsTab } from "@/features/settings/SettingsScreen";
 import { useActivity } from "@/stores/activity";
 import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
@@ -35,7 +37,7 @@ const connectionLabel = {
   offline: "Offline",
 } as const;
 
-export function UserBar({ onEditProfile }: { onEditProfile: () => void }) {
+export function UserBar({ onSettings }: { onSettings: (tab: SettingsTab) => void }) {
   const { status, error, user: me, ws, disconnect, connect } = useConnection();
   const profile = useProfile(me?.id.toString() ?? "");
   const nameFor = useNameFor();
@@ -82,8 +84,11 @@ export function UserBar({ onEditProfile }: { onEditProfile: () => void }) {
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent side="top" align="start" className="w-56">
-          <DropdownMenuItem onSelect={onEditProfile}>
+          <DropdownMenuItem onSelect={() => onSettings("Profile")}>
             <UserPen /> Edit profile
+          </DropdownMenuItem>
+          <DropdownMenuItem onSelect={() => onSettings("Status")}>
+            <Smile /> Set status
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!ws} onSelect={() => setSettingActivity(true)}>
             <Gamepad2 /> {activity ? "Change activity" : "Set activity"}
@@ -124,7 +129,7 @@ export function UserBar({ onEditProfile }: { onEditProfile: () => void }) {
           <Headphones className="size-[18px]" />
         )}
       </IconToggle>
-      <IconToggle label="User settings" onClick={onEditProfile}>
+      <IconToggle label="User settings" onClick={() => onSettings("Profile")}>
         <Settings className="size-[18px]" />
       </IconToggle>
       {settingActivity && <ActivityDialog onClose={() => setSettingActivity(false)} />}

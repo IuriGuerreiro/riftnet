@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
-import { cn } from "../../components/legacy-ui";
+import { cn } from "@/lib/utils";
+
 import { useProfileCard } from "../../stores/profileCard";
 
 export const TRIGGER_ATTR = "data-profile-trigger";

@@ -1,6 +1,7 @@
 import { LogOut, Pencil, Phone, PhoneCall, Settings2, UserPlus, Users } from "lucide-react";
 import { type ComponentProps, useState } from "react";
 
+import { ConfirmDialog, PromptDialog } from "@/components/form";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,7 +15,6 @@ import { useCalls } from "@/stores/calls";
 import { useProfile } from "@/stores/profiles";
 
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
-import { ConfirmDialog, PromptDialog } from "../../components/legacy-ui";
 import type { Conversation } from "../../gen/v1/conversations_pb";
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";

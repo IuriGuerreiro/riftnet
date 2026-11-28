@@ -1,12 +1,10 @@
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { AudioSettings } from "@/call/AudioSettings";
 import { CallCard } from "@/call/CallCard";
 import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
 import { ControlBanner } from "@/call/SharePlay";
-import { ProfilePanel } from "@/components/ProfilePanel";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
 import { ProfileCardHost } from "@/features/profile/ProfileCard";
@@ -18,6 +16,7 @@ import {
   useOwnPresence,
   useRealtime,
 } from "@/features/session/useRealtime";
+import { SettingsScreen, type SettingsTab } from "@/features/settings/SettingsScreen";
 import { ConnectionBanner } from "@/features/shell/ConnectionBanner";
 import { HomeSidebar } from "@/features/shell/HomeSidebar";
 import { JumpPalette } from "@/features/shell/JumpPalette";
@@ -45,11 +44,10 @@ export function HomePage() {
   useKnownUsers();
   useOwnPresence();
   useFriendActivityWatch();
-  const { ws, user: me } = useConnection();
+  const ws = useConnection((s) => s.ws);
   const view = useUi((s) => s.view);
   const nameFor = useNameFor();
-  const [editingProfile, setEditingProfile] = useState(false);
-  const [editingAudio, setEditingAudio] = useState(false);
+  const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [creating, setCreating] = useState<NewConversation | null>(null);
   const [nav, setNav] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -69,6 +67,9 @@ export function HomePage() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setPalette((open) => !open);
+      } else if ((e.ctrlKey || e.metaKey) && e.key === ",") {
+        e.preventDefault();
+        setSettings((open) => (open ? null : "Profile"));
       }
     };
     window.addEventListener("keydown", onKeyDown);
@@ -88,18 +89,10 @@ export function HomePage() {
         <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
       </div>
       {!showStage && <StreamPip />}
-      {editingProfile && me && (
-        <ProfilePanel
-          myId={me.id.toString()}
-          onClose={() => setEditingProfile(false)}
-          onAudio={() => {
-            setEditingProfile(false);
-            setEditingAudio(true);
-          }}
-        />
+      {settings && (
+        <SettingsScreen tab={settings} onTab={setSettings} onClose={() => setSettings(null)} />
       )}
       <ProfileCardHost />
-      {editingAudio && <AudioSettings onClose={() => setEditingAudio(false)} />}
       {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
 
       <ConnectionBanner />
@@ -116,7 +109,7 @@ export function HomePage() {
             : undefined
         }
         onCreateGroup={() => setCreating("group")}
-        onSettings={() => setEditingProfile(true)}
+        onSettings={() => setSettings("Profile")}
       />
 
       <div className="relative flex min-h-0 flex-1">
@@ -135,7 +128,7 @@ export function HomePage() {
           )}
           <div className="mx-2 mb-2 overflow-hidden rounded-xl bg-surface-1 ring-1 ring-white/[0.06] ring-inset">
             <CallCard />
-            <UserBar onEditProfile={() => setEditingProfile(true)} />
+            <UserBar onSettings={setSettings} />
           </div>
         </aside>
         <main

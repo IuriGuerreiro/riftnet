@@ -3,11 +3,11 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Ban, Hash, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
+import { Button, ErrorText } from "@/components/form";
 import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import { joinServer, listServerMembers } from "../../api/servers";
-import { Button, ErrorText } from "../../components/legacy-ui";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
