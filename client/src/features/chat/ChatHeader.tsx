@@ -1,9 +1,20 @@
-import { AtSign, Hash, LogOut, MoreVertical, Pencil, UserPlus, Users } from "lucide-react";
-import { useState } from "react";
+import { LogOut, Pencil, Settings2, UserPlus, Users } from "lucide-react";
+import { type ComponentProps, useState } from "react";
+
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { toneFor } from "@/lib/tone";
+import { cn } from "@/lib/utils";
+import { useProfile } from "@/stores/profiles";
 
 import { CallBar } from "../../call/CallBar";
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
-import { ConfirmDialog, IconButton, Menu, PromptDialog } from "../../components/legacy-ui";
+import { ConfirmDialog, PromptDialog } from "../../components/legacy-ui";
 import type { Conversation } from "../../gen/v1/conversations_pb";
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
@@ -14,6 +25,30 @@ import { otherMember } from "../sidebar/conversation";
 
 const MAX_GROUP = 5;
 
+function HeaderButton({
+  label,
+  active = false,
+  className,
+  ...props
+}: { label: string; active?: boolean } & ComponentProps<"button">) {
+  return (
+    <button
+      type="button"
+      aria-label={label}
+      title={label}
+      aria-pressed={active}
+      {...props}
+      className={cn(
+        "grid size-8 place-items-center rounded-md transition-colors data-[state=open]:bg-accent",
+        active
+          ? "bg-accent text-foreground"
+          : "text-muted-foreground hover:bg-accent hover:text-foreground",
+        className,
+      )}
+    />
+  );
+}
+
 export function ChatHeader({ conversation: c }: { conversation: Conversation }) {
   const { ws, user: me } = useConnection();
   const { addMember, renameGroup, leaveGroup } = useChat();
@@ -22,73 +57,73 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
   const [dialog, setDialog] = useState<"rename" | "add" | "leave" | null>(null);
   const group = isGroup(c);
   const other = otherMember(c, me?.id);
+  const otherProfile = useProfile(other?.id.toString() ?? "");
+  const tone = toneFor(c.id.toString());
   const close = () => setDialog(null);
 
   return (
-    <header className="flex h-12 shrink-0 items-center gap-2 border-b border-surface-0 px-4 shadow-sm">
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
       {group ? (
-        <Hash size={22} className="shrink-0 text-fg-subtle" />
+        <span
+          className="grid size-7 shrink-0 place-items-center rounded-[30%] ring-1 ring-white/[0.09] ring-inset"
+          style={{ background: tone.bg, color: tone.fg }}
+        >
+          <Users className="size-4" />
+        </span>
       ) : (
-        <AtSign size={22} className="shrink-0 text-fg-subtle" />
-      )}
-      <h1 className="truncate font-semibold text-fg">{group ? c.name : nameFor(other?.id)}</h1>
-      {!group && other && (
-        <span className="ml-1 hidden sm:inline-flex">
+        other && (
           <ProfileTrigger userId={other.id} label={nameFor(other.id)} className="rounded-full">
-            <AvatarWithStatus userId={other.id} size="xs" />
+            <AvatarWithStatus userId={other.id} size="xs" ringClass="border-background" />
           </ProfileTrigger>
-        </span>
+        )
       )}
-      {group && (
-        <span className="hidden truncate border-l border-line pl-3 text-sm text-fg-subtle sm:block">
-          {c.members.length} of {MAX_GROUP} members
-        </span>
-      )}
+      <div className="min-w-0 flex-1">
+        <h1 className="truncate text-[15px] leading-tight font-semibold">
+          {group ? c.name : nameFor(other?.id)}
+        </h1>
+        <p className="truncate text-xs text-muted-foreground">
+          {group
+            ? `${c.members.length} of ${MAX_GROUP} members`
+            : otherProfile?.username
+              ? `@${otherProfile.username}`
+              : "Direct message"}
+        </p>
+      </div>
 
-      <div className="ml-auto flex items-center gap-1">
+      <div className="flex items-center gap-0.5">
         <CallBar ws={ws} conversationId={c.id} />
         {group && (
           <>
-            <IconButton
-              label={membersOpen ? "Hide member list" : "Show member list"}
-              icon={<Users size={20} />}
+            <HeaderButton
+              label={membersOpen ? "Hide members" : "Show members"}
               active={membersOpen}
               onClick={toggleMembers}
-              className="hidden lg:inline-flex"
-            />
-            <Menu
-              trigger={({ open, toggle }) => (
-                <IconButton
-                  label="Group settings"
-                  icon={<MoreVertical size={20} />}
-                  active={open}
-                  aria-expanded={open}
-                  onClick={toggle}
-                />
-              )}
-              items={[
-                ...(c.members.length < MAX_GROUP
-                  ? [
-                      {
-                        label: "Add member",
-                        icon: <UserPlus size={16} />,
-                        onSelect: () => setDialog("add"),
-                      },
-                    ]
-                  : []),
-                {
-                  label: "Rename group",
-                  icon: <Pencil size={16} />,
-                  onSelect: () => setDialog("rename"),
-                },
-                {
-                  label: "Leave group",
-                  icon: <LogOut size={16} />,
-                  danger: true,
-                  onSelect: () => setDialog("leave"),
-                },
-              ]}
-            />
+              className="max-lg:hidden"
+            >
+              <Users className="size-[18px]" />
+            </HeaderButton>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <HeaderButton label="Group options">
+                  <Settings2 className="size-[18px]" />
+                </HeaderButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem
+                  disabled={c.members.length >= MAX_GROUP}
+                  onSelect={() => setDialog("add")}
+                >
+                  <UserPlus /> {c.members.length >= MAX_GROUP ? "Group is full" : "Add people"}
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => setDialog("rename")}>
+                  <Pencil /> Rename group
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem variant="destructive" onSelect={() => setDialog("leave")}>
+                  <LogOut /> Leave group
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </>
         )}
       </div>

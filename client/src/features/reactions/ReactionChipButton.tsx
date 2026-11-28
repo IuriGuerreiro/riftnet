@@ -1,5 +1,7 @@
 import { useState } from "react";
 
+import { cn } from "@/lib/utils";
+
 import { useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { fromProto, nameOf, useProfiles } from "../../stores/profiles";
@@ -35,20 +37,24 @@ export function ReactionChipButton({
 
   return (
     <button
+      type="button"
       disabled={disabled}
       onMouseEnter={() => void loadWho()}
       onFocus={() => void loadWho()}
       onClick={() => ws && void toggleReaction(ws, messageId, r.emoji)}
       title={names.length ? `${reactorsText(names, r.count)} reacted with ${r.emoji}` : r.emoji}
       aria-pressed={r.me}
-      className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs ${
+      className={cn(
+        "group/chip flex h-7 items-center gap-1.5 rounded-lg border px-2 transition-all duration-150 active:scale-90 disabled:opacity-60",
         r.me
-          ? "border-brand bg-brand/15 text-fg"
-          : "border-line-strong bg-surface-2/60 text-fg-muted hover:border-fg-subtle"
-      }`}
+          ? "border-brand/45 bg-brand/15 text-foreground"
+          : "border-transparent bg-surface-2 text-muted-foreground hover:border-surface-4 hover:text-foreground",
+      )}
     >
-      <span className="text-sm">{r.emoji}</span>
-      <span>{r.count}</span>
+      <span className="text-base leading-none transition-transform group-hover/chip:scale-110">
+        {r.emoji}
+      </span>
+      <span className="text-[13px] font-semibold tabular-nums">{r.count}</span>
     </button>
   );
 }

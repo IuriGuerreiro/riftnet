@@ -4,16 +4,15 @@ import { useEffect, useRef, useState } from "react";
 
 import { channelHistory, onChannelMessage, sendChannelMessage } from "../../api/channel-messages";
 import { isServerUnavailable } from "../../api/server-access";
-import { Avatar } from "../../components/Avatar";
 import { Button, ErrorText, IconButton } from "../../components/legacy-ui";
 import { cn } from "../../components/legacy-ui/cn";
 import { Markdown } from "../../components/Markdown";
 import type { ChannelMessage } from "../../gen/v1/messages_pb";
-import { formatClock, formatDay, formatStamp } from "../../lib/time";
+import { formatDay } from "../../lib/time";
 import { useAuth } from "../../stores/auth";
 import { useConnection } from "../../stores/connection";
 import { groupMessages } from "../chat/groupMessages";
-import { ProfileTrigger } from "../profile/ProfileTrigger";
+import { DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
 
 export function ChannelChat({
   channelId: id,
@@ -109,7 +108,7 @@ export function ChannelChat({
 
   return (
     <>
-      <div aria-label="Channel messages" className="min-h-0 flex-1 overflow-y-auto pb-6">
+      <div aria-label="Channel messages" className="min-h-0 flex-1 overflow-y-auto pb-4">
         <div className="flex min-h-full flex-col justify-end">
           {!ws && <p className="px-4 pt-4 text-sm text-fg-subtle">Connecting…</p>}
           {ws && history.isPending && (
@@ -137,77 +136,30 @@ export function ChannelChat({
                 </div>
               ) : (
                 history.isSuccess && (
-                  <div className="px-4 pb-2 pt-8">
-                    <span className="mb-3 flex size-16 items-center justify-center rounded-full bg-surface-4 text-fg">
-                      <Hash size={36} />
+                  <div className="space-y-2 px-4 pt-8 pb-2">
+                    <span className="grid size-16 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
+                      <Hash className="size-8" />
                     </span>
-                    <h2 className="text-3xl font-bold text-fg">Welcome to #{name}!</h2>
-                    <p className="mt-1 text-fg-muted">This is the start of the #{name} channel.</p>
+                    <h2 className="font-display text-3xl font-bold">Welcome to #{name}</h2>
+                    <p className="text-muted-foreground">
+                      This is the start of the #{name} channel.
+                    </p>
                   </div>
                 )
               )}
               {rows.map(({ message, time, header, dayDivider }) => (
                 <div key={message.id.toString()}>
-                  {dayDivider && (
-                    <div role="separator" className="mx-4 mb-1 mt-6 flex items-center gap-2">
-                      <span className="h-px flex-1 bg-line" />
-                      <span className="text-xs font-semibold text-fg-subtle">
-                        {formatDay(time)}
-                      </span>
-                      <span className="h-px flex-1 bg-line" />
-                    </div>
-                  )}
-                  <div
-                    className={cn(
-                      "group flex gap-4 px-4 py-0.5 hover:bg-surface-1/40",
-                      header && "mt-4",
-                    )}
+                  {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
+                  <MessageFrame
+                    head={header}
+                    authorId={message.authorId}
+                    authorName={message.authorName}
+                    time={time}
                   >
-                    <div className="w-10 shrink-0">
-                      {header ? (
-                        <span className="mt-0.5 block">
-                          <ProfileTrigger
-                            userId={message.authorId}
-                            label={message.authorName}
-                            className="rounded-full"
-                          >
-                            <Avatar userId={message.authorId} size="md" />
-                          </ProfileTrigger>
-                        </span>
-                      ) : (
-                        <time
-                          dateTime={time.toISOString()}
-                          title={formatStamp(time)}
-                          className="block pt-1 text-right text-[11px] text-fg-subtle opacity-0 group-hover:opacity-100"
-                        >
-                          {formatClock(time)}
-                        </time>
-                      )}
-                    </div>
-                    <div className="min-w-0 flex-1">
-                      {header && (
-                        <p className="flex items-baseline gap-2">
-                          <ProfileTrigger
-                            userId={message.authorId}
-                            className={cn(
-                              "font-medium hover:underline",
-                              message.authorId.toString() === userId
-                                ? "text-brand-text"
-                                : "text-fg",
-                            )}
-                          >
-                            {message.authorName}
-                          </ProfileTrigger>
-                          <time dateTime={time.toISOString()} className="text-xs text-fg-subtle">
-                            {formatStamp(time)}
-                          </time>
-                        </p>
-                      )}
-                      <div className="break-words text-[15px] leading-relaxed text-fg-muted">
-                        <Markdown text={message.text} />
-                      </div>
-                    </div>
-                  </div>
+                    <MessageText>
+                      <Markdown text={message.text} />
+                    </MessageText>
+                  </MessageFrame>
                 </div>
               ))}
               <div ref={bottom} />
