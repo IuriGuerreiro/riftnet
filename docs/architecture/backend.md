@@ -118,3 +118,29 @@ Start the infra first: `docker compose -f infra/docker-compose.yml up -d postgre
 7. Stops the api it started.
 
 Knobs: `LT_STEPS=50,2000`, `LT_MESSAGES=10`, `LT_PORT=7181`.
+
+### k6 load tests
+
+The TypeScript suite in `tools/loadtest/` exercises registration, HTTP reads, and WebSocket chat against an isolated API on port 7200.
+Install k6 on the machine that sends traffic. From the repository root:
+
+```sh
+cp infra/loadtest/.env.example infra/loadtest/.env
+# Set MEDIA_IP to the test host's LAN IP in that file.
+docker compose -p discord2-loadtest -f infra/prod/compose.yml -f infra/loadtest/compose.yml --env-file infra/loadtest/.env up -d --build
+pnpm --filter loadtest build
+pnpm --filter loadtest typecheck
+k6 run tools/loadtest/dist/seed.js
+k6 run tools/loadtest/dist/http.js
+k6 run tools/loadtest/dist/ws.js
+```
+
+Wait for the API's `http://127.0.0.1:7200/health` endpoint to respond before seeding.
+The Compose override pins services to CPU cores 2 and 3; adjust `cpuset` for hosts without those cores.
+The stack disables rate limits and uses separate project volumes. Keep it isolated from production.
+Set k6 variables with `-e`, for example `k6 run -e API=http://test-host:7200 -e USERS=500 tools/loadtest/dist/seed.js`.
+Use the same `API` and `USERS` values in subsequent runs. WebSocket users pair by index, so use an even `SOCKETS` count no greater than `USERS`.
+Other controls are `RPS`, `POOL`, `RAMP`, `HOLD`, `SEND_EVERY_MS`, and `SESSION_MS`; defaults live in the scripts.
+Stop the stack with the same Compose arguments and `down` in place of `up -d --build`.
+
+For a local SFU harness with an existing media service and matching `NATS_URL`, run `cargo run -p media --example fake_call -- 2 10`: two peers for ten seconds. The harness uses loopback UDP candidates.

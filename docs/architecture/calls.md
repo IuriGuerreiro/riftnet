@@ -208,24 +208,9 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
 6. **E2E for calls** (SFrame / insertable streams) not in MVP. Without it, our SFU decrypts SRTP, so it could read the media.
 7. Ring on many devices + glare (both call at once): pick "join the existing call" rule.
 
-## 10. First spike: 1:1 audio through our SFU
+## 10. Completed spikes
 
-✅ Done. Steps 1–8 are now real code (`services/media`, `features/calls`). Step 9 is next.
-
-Goal: two browser tabs talk through our `str0m` SFU, signaling over our WebSocket. The spike folder was deleted once this became real code (see git history: `7e874e8`).
-
-1. New crate `spikes/sfu-audio/sfu`: tokio UDP socket + str0m, based on str0m's `chat.rs` example. One room.
-2. SFU exposes `join(sdp_offer) -> sdp_answer`. For the spike, plain HTTP POST on the SFU (skip NATS).
-3. Forward every audio packet from one peer to the other. No decode.
-4. Static HTML page: `getUserMedia({audio:true})` → offer → POST → set answer → play remote track.
-5. Test: two tabs on one machine, then two machines on the LAN. Listen for echo and delay.
-6. Measure: CPU of SFU, round-trip delay (clap test), packet loss in `chrome://webrtc-internals`.
-7. Swap the HTTP POST for `call_join` over our WebSocket + NATS (proto fields 100+). Still in the spike folder.
-8. Add ring/accept (`call_start`, `call_incoming`, `call_accept`) in the test chat screen.
-9. Second spike (the gate): replace one tab with the Tauri app using LiveKit's `libwebrtc` crate.
-
-Done when: two users hear each other clearly for 10 minutes, delay under 150 ms on LAN, SFU under 5% CPU.
-Then write down: keep str0m, or switch to webrtc-rs `sfu` / LiveKit.
+The audio spike became `services/media` and the API call features; its deleted prototype is in git history at `7e874e8`. The desktop gate prototype is at `e632626`; see the results in [section 8](#8-later-1080p60-screen-share).
 
 ## Sources
 

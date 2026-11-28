@@ -13,7 +13,7 @@ services/         things you run
   api/            accounts, friends, DMs. WebSocket + a little HTTP
   media/          voice/video forwarding (SFU)
 libs/             code that gets imported
-  client-core/    the client's brain (no Tauri/UI code)
+  client-core/    reserved for SDK work; currently a ping encoder
   common/         Snowflake IDs, tracing setup
   protocol/       Rust types generated from proto/
 client/
@@ -22,13 +22,13 @@ client/
 site/             Riftnet marketing website (Cloudflare Worker)
 design/           mock UI reference for the client migration
 tools/
-  mock/           fake API for UI work
+  mock/           retained WebSocket mock and real API smoke tests
   loadtest/       service load tests
   lint/           repository lint rules
   release/        desktop release manifests and signing config
 scripts/          smoke checks and deployment helpers
 .agents/skills/   verification instructions and auth smoke helper
-infra/            docker-compose for local dependencies
+infra/            local dependencies, production, and load-test stacks
 docs/             architecture and product docs
 ```
 
@@ -44,20 +44,21 @@ docs/             architecture and product docs
 pnpm install
 pnpm gen                    # generate TS types from proto/
 
-# UI against the mock API (no backend needed)
-pnpm mock                   # ws://127.0.0.1:7101/ws
-pnpm dev                    # web UI on http://localhost:7104
-pnpm desktop                # same UI in the Tauri window
-
 # Dependencies for the real API (run from the repo root)
 docker compose -f infra/docker-compose.yml up -d --wait
 
 # Real API (once Zitadel writes infra/.secrets/api.pat)
 cargo run -p api            # http://127.0.0.1:7100: /auth/*, /me, /health, /metrics
 
+# In separate terminals, with the real API running
+pnpm dev                    # web UI on http://localhost:7104
+pnpm desktop                # same UI in the Tauri window
+
 # In another terminal
 scripts/smoke-auth.sh       # end-to-end auth checks
 ```
+
+For UI work without the backend, run `pnpm design`. The retained `pnpm mock` server provides WebSocket fixtures on port 7101, but does not provide the HTTP endpoints required by the current client login flow.
 
 Zitadel console: http://localhost:7102/ui/console (first boot takes ~1 min).
 Default admin: `zitadel-admin@zitadel.localhost` / `Password1!` (local dev only).
@@ -76,17 +77,17 @@ Details and how to add logs, spans and metrics: [docs/architecture/observability
 
 ## Local ports
 
-| Service  | Port                   |
-| -------- | ---------------------- |
-| api      | 7100                   |
-| mock     | 7101                   |
-| Zitadel  | 7102                   |
-| Postgres | 55432                  |
-| Scylla   | 9042                   |
-| NATS     | 4222                   |
-| Redis    | 6379                   |
-| Vite dev | 7104                   |
-| SigNoz   | 8080 (UI), 4317 (OTLP) |
+| Service        | Port                   |
+| -------------- | ---------------------- |
+| api            | 7100                   |
+| WebSocket mock | 7101                   |
+| Zitadel        | 7102                   |
+| Postgres       | 55432                  |
+| Scylla         | 9042                   |
+| NATS           | 4222                   |
+| Redis          | 6379                   |
+| Vite dev       | 7104                   |
+| SigNoz         | 8080 (UI), 4317 (OTLP) |
 
 ## Testing from other devices (Tailscale)
 
@@ -140,12 +141,23 @@ After the client covers the approved design:
 
 Choose a journey from the [feature map](docs/features/README.md). Use the [verification skill](.agents/skills/verify-adept/SKILL.md) for the isolated auth check and evidence instructions.
 
-## Checks (same as CI)
+## Checks
 
 ```sh
 cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
-pnpm lint && pnpm build
+pnpm gen
+pnpm format:check
+pnpm lint:comments
+pnpm lint
+pnpm typecheck
+pnpm test
+pnpm build
+pnpm proto:lint
+pnpm audit --prod
 ```
+
+CI also runs dependency audits, container builds, deployment config checks, and protobuf compatibility checks. See [.github/workflows/ci.yml](.github/workflows/ci.yml) for the complete jobs.
+Run the [integration tests](docs/architecture/backend.md#integration-tests) against local dependencies separately.
 
 ## License
 

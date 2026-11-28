@@ -179,8 +179,7 @@ Merge `main` into `prod`. Cloudflare builds and deploys when `site/` changes. To
 Build and deploy manually from the repository root after `wrangler login`:
 
 ```sh
-pnpm --filter design build
-pnpm --filter design exec wrangler deploy
+pnpm --filter design deploy
 ```
 
 No workflow in this repository deploys this Worker. Any external build integration must be checked in Cloudflare before changing its paths or retiring it.
