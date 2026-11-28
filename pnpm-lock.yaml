@@ -246,9 +246,15 @@ importers:
         specifier: ^2.17.0
         version: 2.17.0
     devDependencies:
+      '@types/k6':
+        specifier: ^2.4.1
+        version: 2.4.1
       esbuild:
         specifier: 0.25.12
         version: 0.25.12
+      typescript:
+        specifier: ~5.8.3
+        version: 5.8.3
 
   tools/mock:
     dependencies:
@@ -2305,6 +2311,9 @@ packages:
 
   '@types/json-schema@7.0.15':
     resolution: {integrity: sha512-5+fP8P8MFNC+AyZCDxrB2pkZFPGzqQWUzpSeuuVLvm8VMcorNYavBqoFcxK8bQz4Qsbn4oUEEem4wDLfcysGHA==}
+
+  '@types/k6@2.4.1':
+    resolution: {integrity: sha512-kzF2cGnkZJML9Nk2hIgU0d2gdCvuT5Ux/7pk3bw/rd5i5RaqbO3N28l+eFcF+vHJOwU5HoYC7LP2idtmQhi4SQ==}
 
   '@types/ms@2.1.0':
     resolution: {integrity: sha512-GsCCIZDE/p3i96vtEqx+7dBUGXrc7zeSK3wwPHIaRThS+9OhWIXRqzs4d6k1SVU8g91DrNRWxWUGhp5KXQb2VA==}
@@ -5455,6 +5464,8 @@ snapshots:
       '@types/unist': 3.0.3
 
   '@types/json-schema@7.0.15': {}
+
+  '@types/k6@2.4.1': {}
 
   '@types/ms@2.1.0': {}
 

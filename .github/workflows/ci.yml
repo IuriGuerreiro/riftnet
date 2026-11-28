@@ -80,7 +80,7 @@ jobs:
           node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter design exec tsc --noEmit -p .
+      - run: pnpm --filter design typecheck
       - run: pnpm exec eslint design
       - run: pnpm --filter design run build
 
