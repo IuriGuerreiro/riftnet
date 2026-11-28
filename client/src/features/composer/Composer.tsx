@@ -337,11 +337,13 @@ export function Composer({
                   : undefined;
               if (mark) {
                 e.preventDefault();
-                const { selectionStart: a, selectionEnd: b } = e.currentTarget;
+                const el = e.currentTarget;
+                const { selectionStart: a, selectionEnd: b } = el;
                 onChange(
                   `${text.slice(0, a)}${mark}${text.slice(a, b)}${mark}${text.slice(b)}`,
                   b + mark.length,
                 );
+                requestAnimationFrame(() => el.setSelectionRange(a + mark.length, b + mark.length));
                 return;
               }
               if (e.key === "Enter" && !e.shiftKey) {

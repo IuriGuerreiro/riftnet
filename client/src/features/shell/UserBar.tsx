@@ -60,14 +60,14 @@ export function UserBar({ onSettings }: { onSettings: (tab: SettingsTab) => void
           : connectionLabel.online;
 
   return (
-    <div className="flex items-center gap-1 p-1.5">
+    <div className="flex items-center gap-0.5 p-1.5">
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <button
             type="button"
             disabled={!me}
             aria-label="Your profile and status"
-            className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md p-1 text-left hover:bg-accent"
+            className="flex min-w-0 flex-1 items-center gap-2 rounded-md p-1 text-left hover:bg-accent"
           >
             <AvatarWithStatus userId={me?.id} />
             <span className="min-w-0">
@@ -115,7 +115,7 @@ export function UserBar({ onSettings }: { onSettings: (tab: SettingsTab) => void
         </button>
       )}
       <IconToggle label={muted ? "Unmute" : "Mute"} on={muted} danger onClick={toggleMute}>
-        {muted ? <MicOff className="size-[18px]" /> : <Mic className="size-[18px]" />}
+        {muted ? <MicOff className="size-4" /> : <Mic className="size-4" />}
       </IconToggle>
       <IconToggle
         label={deafened ? "Undeafen" : "Deafen"}
@@ -123,14 +123,10 @@ export function UserBar({ onSettings }: { onSettings: (tab: SettingsTab) => void
         danger
         onClick={toggleDeafen}
       >
-        {deafened ? (
-          <HeadphoneOff className="size-[18px]" />
-        ) : (
-          <Headphones className="size-[18px]" />
-        )}
+        {deafened ? <HeadphoneOff className="size-4" /> : <Headphones className="size-4" />}
       </IconToggle>
       <IconToggle label="User settings" onClick={() => onSettings("Profile")}>
-        <Settings className="size-[18px]" />
+        <Settings className="size-4" />
       </IconToggle>
       {settingActivity && <ActivityDialog onClose={() => setSettingActivity(false)} />}
     </div>

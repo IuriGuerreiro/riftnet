@@ -53,10 +53,11 @@ export function TopBarStatus() {
       >
         <OnlineStack ids={online} />
         <span>
-          <span className="text-foreground">{online.length}</span> online
+          <span className="text-foreground">{online.length}</span>
+          <span className="max-sm:sr-only"> online</span>
         </span>
       </button>
-      <span className="mx-1 h-4 w-px bg-surface-3" />
+      <span className="mx-1 h-4 w-px bg-surface-3 max-sm:hidden" />
       <Popover open={open} onOpenChange={setOpen}>
         <PopoverTrigger asChild>
           <button

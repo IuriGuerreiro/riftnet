@@ -50,8 +50,8 @@ export function TopBar({
 }) {
   const { server, channel } = useSearch({ from: "__root__", select: readWorkspaceSearch });
   return (
-    <header className="grid h-11 shrink-0 grid-cols-[minmax(0,1fr)_minmax(120px,300px)_auto] items-center gap-4 px-3 xl:grid-cols-[1fr_minmax(0,440px)_1fr]">
-      <div className="flex min-w-0 items-center gap-2.5 text-sm">
+    <header className="flex h-11 shrink-0 items-center gap-2 px-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(120px,300px)_auto] md:gap-4 xl:grid-cols-[1fr_minmax(0,440px)_1fr]">
+      <div className="flex min-w-0 flex-1 items-center gap-2.5 text-sm">
         <button
           type="button"
           aria-label="Toggle sidebar"
@@ -66,8 +66,17 @@ export function TopBar({
       </div>
       <button
         type="button"
+        aria-label="Jump to a chat, channel or person"
+        title="Jump to a chat, channel or person"
         onClick={onSearch}
-        className="flex h-7 items-center gap-2 rounded-lg border border-white/[0.06] bg-surface-1 px-3 text-xs text-muted-foreground transition-colors hover:border-white/10 hover:text-foreground"
+        className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-foreground md:hidden"
+      >
+        <Search className="size-4" />
+      </button>
+      <button
+        type="button"
+        onClick={onSearch}
+        className="flex h-7 items-center max-md:hidden gap-2 rounded-lg border border-white/[0.06] bg-surface-1 px-3 text-xs text-muted-foreground transition-colors hover:border-white/10 hover:text-foreground"
       >
         <Search className="size-3.5" />
         <span className="min-w-0 flex-1 truncate text-left">Jump to a chat, channel or person</span>

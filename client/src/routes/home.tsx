@@ -115,7 +115,7 @@ export function HomePage() {
       <div className="relative flex min-h-0 flex-1">
         <ServerRail onCreateGroup={() => setCreating("group")} />
         <aside
-          aria-label="Chats"
+          aria-label={server ? "Server" : "Chats"}
           className={cn(
             "flex w-[248px] shrink-0 flex-col bg-ink max-md:absolute max-md:inset-y-0 max-md:left-[60px] max-md:z-40 max-md:shadow-2xl",
             !nav && "max-md:hidden",

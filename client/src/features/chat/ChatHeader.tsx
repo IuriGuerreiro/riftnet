@@ -1,5 +1,5 @@
 import { LogOut, Pencil, Phone, PhoneCall, Settings2, UserPlus, Users } from "lucide-react";
-import { type ComponentProps, useState } from "react";
+import { type ComponentProps, useEffect, useState } from "react";
 
 import { ConfirmDialog, PromptDialog } from "@/components/form";
 import {
@@ -24,6 +24,7 @@ import { useNameFor } from "../session/useRealtime";
 import { otherMember } from "../sidebar/conversation";
 
 const MAX_GROUP = 5;
+const CALL_ERROR_MS = 8000;
 
 function HeaderButton({
   label,
@@ -56,6 +57,12 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
   const currentCall = useCalls((s) => s.current?.conversationId);
   const startCall = useCalls((s) => s.call);
   const callError = useCalls((s) => s.error);
+  useEffect(() => () => useCalls.setState({ error: null }), [c.id]);
+  useEffect(() => {
+    if (!callError) return;
+    const timer = setTimeout(() => useCalls.setState({ error: null }), CALL_ERROR_MS);
+    return () => clearTimeout(timer);
+  }, [callError]);
   const inThisCall = currentCall === c.id;
   const inOtherCall = currentCall !== undefined && !inThisCall;
   const nameFor = useNameFor();
@@ -102,7 +109,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
             className="mr-1 max-w-56 truncate text-xs text-destructive"
             title={callError}
           >
-            {callError}
+            Couldn't start the call: {callError}
           </span>
         )}
         {inThisCall ? (

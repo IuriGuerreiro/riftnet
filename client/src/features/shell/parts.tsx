@@ -43,7 +43,7 @@ export function IconToggle({
       disabled={disabled}
       onClick={onClick}
       className={cn(
-        "grid size-8 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-40",
+        "grid size-7 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-40",
         danger && on
           ? "bg-destructive/15 text-destructive ring-1 ring-destructive/25 ring-inset hover:bg-destructive/25"
           : on

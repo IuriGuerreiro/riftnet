@@ -1,5 +1,5 @@
 import { Inbox, PhoneCall, UserPlus } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { Friend } from "@/api/types";
 import { Avatar } from "@/components/Avatar";
@@ -97,6 +97,10 @@ function AddFriendSearch() {
   const [input, setInput] = useState("");
   const { query, valid, ready, search } = useUserSearch(input, true);
   const addFriend = useAddFriend(setInput);
+  const results = search.data;
+  useEffect(() => {
+    if (results?.length) useProfiles.getState().put(results.map(fromJson));
+  }, [results]);
 
   return (
     <>
@@ -110,7 +114,10 @@ function AddFriendSearch() {
         <UserPlus className="pointer-events-none absolute top-2.5 left-2.5 size-4 text-muted-foreground" />
         <input
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            if (!addFriend.isIdle) addFriend.reset();
+          }}
           aria-label="Find people by username"
           placeholder="Find people by username"
           className="h-9 w-full rounded-lg border border-border bg-surface-1 pr-2 pl-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand"

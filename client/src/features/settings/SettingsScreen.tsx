@@ -75,13 +75,16 @@ export function SettingsScreen({
         <Dialog.Overlay className="animate-in fade-in fixed inset-0 z-50 bg-black/55 backdrop-blur-md duration-150" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="animate-in fade-in zoom-in-[0.98] fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100vh-3rem))] w-[min(1160px,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-white/[0.06] bg-background shadow-2xl shadow-black/60 outline-none duration-150"
+          className="animate-in fade-in zoom-in-[0.98] fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100vh-3rem))] w-[min(1160px,calc(100vw-2rem))] max-md:flex-col -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-white/[0.06] bg-background shadow-2xl shadow-black/60 outline-none duration-150"
         >
-          <nav aria-label="Settings" className="flex w-44 shrink-0 flex-col bg-ink p-2 md:w-56">
-            <div className="min-h-0 flex-1 overflow-y-auto">
+          <nav
+            aria-label="Settings"
+            className="flex shrink-0 flex-col bg-ink p-2 max-md:border-b max-md:border-white/[0.04] md:w-56"
+          >
+            <div className="min-h-0 flex-1 overflow-y-auto max-md:flex max-md:gap-1 max-md:overflow-x-auto">
               {NAV.map(([title, tabs]) => (
-                <div key={title} className="pt-3">
-                  <p className="px-2.5 pb-1 text-xs text-muted-foreground">{title}</p>
+                <div key={title} className="md:pt-3 max-md:contents">
+                  <p className="px-2.5 pb-1 text-xs text-muted-foreground max-md:hidden">{title}</p>
                   {tabs.map(([t, Icon]) => (
                     <button
                       key={t}
@@ -90,6 +93,7 @@ export function SettingsScreen({
                       onClick={() => onTab(t)}
                       className={cn(
                         item,
+                        "max-md:w-auto max-md:shrink-0",
                         tab === t
                           ? "bg-brand/15 font-medium text-foreground"
                           : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
@@ -102,7 +106,7 @@ export function SettingsScreen({
                 </div>
               ))}
             </div>
-            <div className="flex items-center gap-2 pt-2">
+            <div className="flex items-center gap-2 pt-2 max-md:hidden">
               <button
                 type="button"
                 onClick={() => onTab("Profile")}
