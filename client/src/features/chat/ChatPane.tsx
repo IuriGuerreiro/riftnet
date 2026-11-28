@@ -21,7 +21,7 @@ export function ChatPane() {
 
   if (!selected) {
     return (
-      <section className="flex flex-1 items-center justify-center bg-surface-2 p-8 text-center text-sm text-fg-subtle">
+      <section className="flex flex-1 items-center justify-center p-8 text-center text-sm text-fg-subtle">
         Select a conversation, or start a direct message or group.
       </section>
     );
@@ -33,7 +33,7 @@ export function ChatPane() {
     : `Message @${nameFor(otherMember(selected, me?.id)?.id)}`;
 
   return (
-    <div className="flex min-w-0 flex-1 bg-surface-2">
+    <div className="flex min-w-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col">
         <ChatHeader conversation={selected} />
         {error && (

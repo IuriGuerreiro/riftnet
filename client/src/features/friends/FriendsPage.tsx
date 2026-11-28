@@ -52,7 +52,7 @@ export function FriendsPage() {
   const pendingCount = list.incoming.length + list.outgoing.length;
 
   return (
-    <section className="flex min-w-0 flex-1 flex-col bg-surface-2">
+    <section className="flex min-w-0 flex-1 flex-col">
       <header className="flex h-12 shrink-0 items-center gap-4 border-b border-surface-0 px-4 shadow-sm">
         <span className="flex items-center gap-2 font-semibold text-fg">
           <Users size={20} className="text-fg-subtle" />

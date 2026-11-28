@@ -23,7 +23,7 @@ export function ServerPanel() {
 
 function CenteredCard({ children }: { children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-1 items-center justify-center bg-surface-2 p-6">
+    <section className="flex min-w-0 flex-1 items-center justify-center p-6">
       <div className="w-full max-w-sm space-y-4 rounded-panel bg-surface-1 p-6 text-center shadow-lg">
         {children}
       </div>
@@ -103,7 +103,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
   }
 
   return (
-    <section className="flex min-w-0 flex-1 bg-surface-2">
+    <section className="flex min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-12 shrink-0 items-center gap-2 border-b border-surface-0 px-4 shadow-sm">
           <Hash size={22} className="shrink-0 text-fg-subtle" />

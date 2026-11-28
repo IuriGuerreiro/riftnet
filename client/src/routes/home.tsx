@@ -1,28 +1,35 @@
 import { useSearch } from "@tanstack/react-router";
 import { useState } from "react";
 
-import { AudioSettings } from "../call/AudioSettings";
-import { IncomingCall, RemoteScreen } from "../call/CallBar";
-import { ControlBanner } from "../call/SharePlay";
-import { ProfilePanel } from "../components/ProfilePanel";
-import { useFriendActivityWatch } from "../features/activity/activity";
-import { ChatPane } from "../features/chat/ChatPane";
-import { FriendsPage } from "../features/friends/FriendsPage";
-import { ProfileCardHost } from "../features/profile/ProfileCard";
-import { ServerPanel } from "../features/servers/ServerView";
-import { useKnownUsers, useNameFor, useRealtime } from "../features/session/useRealtime";
+import { AudioSettings } from "@/call/AudioSettings";
+import { IncomingCall, RemoteScreen } from "@/call/CallBar";
+import { ControlBanner } from "@/call/SharePlay";
+import { ProfilePanel } from "@/components/ProfilePanel";
+import { useFriendActivityWatch } from "@/features/activity/activity";
+import { ChatPane } from "@/features/chat/ChatPane";
+import { FriendsPage } from "@/features/friends/FriendsPage";
+import { ProfileCardHost } from "@/features/profile/ProfileCard";
+import { ServerSidebar } from "@/features/servers/ServerSidebar";
+import { ServerPanel } from "@/features/servers/ServerView";
+import { useKnownUsers, useNameFor, useRealtime } from "@/features/session/useRealtime";
+import { HomeSidebar } from "@/features/shell/HomeSidebar";
+import { ServerRail } from "@/features/shell/ServerRail";
+import { TopBar } from "@/features/shell/TopBar";
+import { UserBar } from "@/features/shell/UserBar";
 import {
   type NewConversation,
   NewConversationDialog,
-} from "../features/sidebar/NewConversationDialogs";
-import { ServerRail } from "../features/sidebar/ServerRail";
-import { Sidebar } from "../features/sidebar/Sidebar";
-import { readWorkspaceSearch } from "../schemas/workspace";
-import { useConnection } from "../stores/connection";
-import { useUi } from "../stores/ui";
+} from "@/features/sidebar/NewConversationDialogs";
+import { cn } from "@/lib/utils";
+import { readWorkspaceSearch } from "@/schemas/workspace";
+import { useConnection } from "@/stores/connection";
+import { useUi } from "@/stores/ui";
 
 export function HomePage() {
-  const { server, invite } = useSearch({ from: "__root__", select: readWorkspaceSearch });
+  const { server, channel, invite } = useSearch({
+    from: "__root__",
+    select: readWorkspaceSearch,
+  });
   useRealtime();
   useKnownUsers();
   useFriendActivityWatch();
@@ -32,9 +39,16 @@ export function HomePage() {
   const [editingProfile, setEditingProfile] = useState(false);
   const [editingAudio, setEditingAudio] = useState(false);
   const [creating, setCreating] = useState<NewConversation | null>(null);
+  const [nav, setNav] = useState(false);
 
   return (
-    <div className="flex h-full w-full overflow-hidden bg-surface-0 text-fg">
+    <div className="flex h-full flex-col bg-ink text-foreground">
+      <a
+        href="#chat"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-brand-fill focus:p-2 focus:text-white"
+      >
+        Skip to chat
+      </a>
       <RemoteScreen ws={ws} nameFor={(id) => nameFor(id)} />
       <IncomingCall ws={ws} callerName={(id) => nameFor(id)} />
       <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
@@ -51,9 +65,41 @@ export function HomePage() {
       <ProfileCardHost />
       {editingAudio && <AudioSettings onClose={() => setEditingAudio(false)} />}
       {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
-      <ServerRail onCreateGroup={() => setCreating("group")} />
-      <Sidebar onEditProfile={() => setEditingProfile(true)} onNew={setCreating} />
-      {(server ?? invite) ? <ServerPanel /> : view === "friends" ? <FriendsPage /> : <ChatPane />}
+
+      <TopBar navOpen={nav} onToggleNav={() => setNav(!nav)} onSearch={() => setCreating("dm")} />
+
+      <div className="relative flex min-h-0 flex-1">
+        <ServerRail onCreateGroup={() => setCreating("group")} />
+        <aside
+          aria-label="Chats"
+          className={cn(
+            "flex w-[248px] shrink-0 flex-col bg-ink max-md:absolute max-md:inset-y-0 max-md:left-[60px] max-md:z-40 max-md:shadow-2xl",
+            !nav && "max-md:hidden",
+          )}
+        >
+          {server ? (
+            <ServerSidebar key={server} serverId={server} channelId={channel} />
+          ) : (
+            <HomeSidebar onNew={setCreating} />
+          )}
+          <div className="mx-2 mb-2 overflow-hidden rounded-xl bg-surface-1 ring-1 ring-white/[0.06] ring-inset">
+            <UserBar onEditProfile={() => setEditingProfile(true)} />
+          </div>
+        </aside>
+        <main
+          id="chat"
+          tabIndex={-1}
+          className="relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none max-md:ml-0"
+        >
+          {(server ?? invite) ? (
+            <ServerPanel />
+          ) : view === "friends" ? (
+            <FriendsPage />
+          ) : (
+            <ChatPane />
+          )}
+        </main>
+      </div>
     </div>
   );
 }

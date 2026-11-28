@@ -3,9 +3,16 @@ import { useNavigate } from "@tanstack/react-router";
 import { Ban, ChevronDown, Hash, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import { useState } from "react";
 
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
+import { SectionLabel } from "@/features/shell/parts";
+import { cn } from "@/lib/utils";
+
 import { forgetServer } from "../../api/server-access";
-import { IconButton, Menu, type MenuItem, Skeleton } from "../../components/legacy-ui";
-import { cn } from "../../components/legacy-ui/cn";
 import { useAuth } from "../../stores/auth";
 import { BansDialog, ChannelDialog, InviteDialog, LeaveServerDialog } from "./ServerDialogs";
 import { type ServerChannel, useMyServers, useServerChannels } from "./useMyServers";
@@ -34,78 +41,69 @@ export function ServerSidebar({
   const owner = server?.is_owner ?? false;
   const close = () => setDialog(null);
 
-  const items: MenuItem[] = [
-    ...(owner
-      ? [
-          {
-            label: "Invite people",
-            icon: <UserPlus size={16} />,
-            onSelect: () => setDialog({ kind: "invite" }),
-          },
-          {
-            label: "Create channel",
-            icon: <Plus size={16} />,
-            onSelect: () => setDialog({ kind: "channel" }),
-          },
-          {
-            label: "Banned members",
-            icon: <Ban size={16} />,
-            onSelect: () => setDialog({ kind: "bans" }),
-          },
-        ]
-      : [
-          {
-            label: "Leave server",
-            icon: <LogOut size={16} />,
-            danger: true,
-            onSelect: () => setDialog({ kind: "leave" }),
-          },
-        ]),
-  ];
-
   return (
     <>
-      <Menu
-        align="start"
-        className="flex w-full"
-        trigger={({ open, toggle }) => (
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
           <button
             type="button"
-            aria-expanded={open}
-            onClick={toggle}
-            className="flex h-12 w-full shrink-0 items-center gap-2 border-b border-surface-0 px-4 text-left font-semibold text-fg shadow-sm transition-colors hover:bg-surface-3"
+            className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent/60"
           >
-            <span className="flex-1 truncate">{server?.name ?? "Server"}</span>
-            <ChevronDown size={18} className={cn("transition-transform", open && "rotate-180")} />
+            <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
+              {server?.name ?? "Server"}
+            </span>
+            <ChevronDown className="size-4 text-muted-foreground" />
           </button>
-        )}
-        items={items}
-      />
-
-      <nav aria-label="Channels" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-        <div className="flex items-center justify-between px-2 pb-1">
-          <h2 className="text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-            Text channels
-          </h2>
-          {owner && (
-            <IconButton
-              label="Create channel"
-              size="sm"
-              icon={<Plus size={16} />}
-              onClick={() => setDialog({ kind: "channel" })}
-            />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent className="w-56">
+          {owner ? (
+            <>
+              <DropdownMenuItem onSelect={() => setDialog({ kind: "invite" })}>
+                <UserPlus /> Invite people
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDialog({ kind: "channel" })}>
+                <Plus /> Create channel
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setDialog({ kind: "bans" })}>
+                <Ban /> Banned members
+              </DropdownMenuItem>
+            </>
+          ) : (
+            <DropdownMenuItem variant="destructive" onSelect={() => setDialog({ kind: "leave" })}>
+              <LogOut /> Leave server
+            </DropdownMenuItem>
           )}
-        </div>
+        </DropdownMenuContent>
+      </DropdownMenu>
+
+      <nav aria-label="Channels" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
+        <SectionLabel
+          action={
+            owner && (
+              <button
+                type="button"
+                aria-label="Create channel"
+                title="Create channel"
+                onClick={() => setDialog({ kind: "channel" })}
+                className="rounded p-0.5 hover:text-foreground"
+              >
+                <Plus className="size-3.5" />
+              </button>
+            )
+          }
+        >
+          Text channels
+        </SectionLabel>
         {channels.isPending && (
           <div className="space-y-2 px-2 pt-1">
-            <Skeleton className="h-6 w-3/4" />
-            <Skeleton className="h-6 w-1/2" />
+            <div className="h-6 w-3/4 animate-pulse rounded bg-surface-2" />
+            <div className="h-6 w-1/2 animate-pulse rounded bg-surface-2" />
           </div>
         )}
         {channels.isError && (
           <button
             type="button"
-            className="px-2 text-sm text-danger hover:underline"
+            className="px-2 text-sm text-destructive hover:underline"
             onClick={() => void channels.refetch()}
           >
             Couldn't load channels. Retry
@@ -115,7 +113,7 @@ export function ServerSidebar({
           {channels.data?.map((channel) => {
             const active = channel.id === selected?.id;
             return (
-              <li key={channel.id} className="group relative">
+              <li key={channel.id} className="group/ch relative">
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
@@ -123,26 +121,24 @@ export function ServerSidebar({
                     void navigate({ search: { server: serverId, channel: channel.id } })
                   }
                   className={cn(
-                    "flex h-8 w-full items-center gap-1.5 rounded-control px-2 text-left text-[15px] font-medium transition-colors",
+                    "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors",
                     active
-                      ? "bg-surface-4 text-fg"
-                      : "text-fg-subtle hover:bg-surface-3 hover:text-fg-muted",
+                      ? "bg-accent font-semibold text-foreground"
+                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                   )}
                 >
-                  <Hash size={18} className="shrink-0 opacity-70" />
-                  <span className="truncate">{channel.name}</span>
+                  <Hash className="size-4 shrink-0 opacity-60" />
+                  <span className="min-w-0 flex-1 truncate">{channel.name}</span>
                 </button>
                 {owner && (
                   <button
                     type="button"
                     aria-label={`Edit #${channel.name}`}
+                    title="Edit channel"
                     onClick={() => setDialog({ kind: "channel", channel })}
-                    className={cn(
-                      "absolute right-1.5 top-1/2 -translate-y-1/2 rounded p-0.5 text-fg-subtle hover:text-fg",
-                      active ? "block" : "hidden group-hover:block",
-                    )}
+                    className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-surface-3 text-muted-foreground opacity-0 group-hover/ch:opacity-100 hover:text-foreground focus-visible:opacity-100"
                   >
-                    <Settings size={14} />
+                    <Settings className="size-3.5" />
                   </button>
                 )}
               </li>
