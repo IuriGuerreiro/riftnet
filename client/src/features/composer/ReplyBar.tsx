@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 
-import { IconButton } from "../../components/ui";
+import { IconButton } from "../../components/legacy-ui";
 import { useChat } from "../../stores/chat";
 import { nameOf, useProfiles } from "../../stores/profiles";
 

@@ -3,7 +3,7 @@ import { useState } from "react";
 
 import { CallBar } from "../../call/CallBar";
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
-import { ConfirmDialog, IconButton, Menu, PromptDialog } from "../../components/ui";
+import { ConfirmDialog, IconButton, Menu, PromptDialog } from "../../components/legacy-ui";
 import type { Conversation } from "../../gen/v1/conversations_pb";
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";

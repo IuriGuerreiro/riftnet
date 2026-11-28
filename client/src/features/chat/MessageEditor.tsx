@@ -30,11 +30,15 @@ export function MessageEditor({
       />
       <p className="text-xs text-fg-subtle">
         Escape to{" "}
-        <button type="button" onClick={onCancel} className="text-brand hover:underline">
+        <button type="button" onClick={onCancel} className="text-brand-text hover:underline">
           cancel
         </button>{" "}
         · Enter to{" "}
-        <button type="button" onClick={() => onSave(draft)} className="text-brand hover:underline">
+        <button
+          type="button"
+          onClick={() => onSave(draft)}
+          className="text-brand-text hover:underline"
+        >
           save
         </button>
       </p>

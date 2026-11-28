@@ -1,7 +1,7 @@
 import { SmilePlus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
-import { IconButton } from "../../components/ui";
+import { IconButton } from "../../components/legacy-ui";
 import { useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { QUICK_EMOJIS } from "../../stores/reactions";

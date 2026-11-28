@@ -6,7 +6,7 @@ import { type ReactNode, useCallback, useEffect, useState } from "react";
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import { joinServer, listServerMembers } from "../../api/servers";
 import { Avatar } from "../../components/Avatar";
-import { Button, ErrorText, IconButton, Skeleton } from "../../components/ui";
+import { Button, ErrorText, IconButton, Skeleton } from "../../components/legacy-ui";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";

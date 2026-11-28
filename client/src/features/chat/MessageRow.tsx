@@ -2,9 +2,9 @@ import { RotateCcw } from "lucide-react";
 import { useState } from "react";
 
 import { Avatar } from "../../components/Avatar";
+import { ConfirmDialog } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { Markdown } from "../../components/Markdown";
-import { ConfirmDialog } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
 import { formatClock, formatStamp } from "../../lib/time";
 import { type ChatMessage, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";

@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 
 import { useLogin, useRegister } from "../api/auth";
 import { AuthLayout } from "../components/AuthLayout";
-import { Button, Card, ErrorText, Input } from "../components/ui";
+import { Button, Card, ErrorText, Input } from "../components/legacy-ui";
 import { type Credentials, credentialsSchema } from "../schemas/auth";
 import { readWorkspaceSearch } from "../schemas/workspace";
 
@@ -59,7 +59,7 @@ export function LoginPage() {
         </form>
         <button
           type="button"
-          className="text-sm text-brand hover:underline"
+          className="text-sm text-brand-text hover:underline"
           onClick={() => {
             login.reset();
             register.reset();

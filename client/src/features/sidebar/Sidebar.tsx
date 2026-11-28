@@ -1,8 +1,8 @@
 import { useSearch } from "@tanstack/react-router";
 import { Users } from "lucide-react";
 
-import { Badge } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
+import { Badge } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useFriends } from "../../stores/friends";
 import { useUi } from "../../stores/ui";

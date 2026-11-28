@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button } from "../../components/ui";
+import { Button } from "../../components/legacy-ui";
 import { useFriends } from "../../stores/friends";
 import { useAddFriend, useUserSearch } from "./useUserSearch";
 

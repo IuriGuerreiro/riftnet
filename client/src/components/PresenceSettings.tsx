@@ -5,7 +5,7 @@ import { z } from "zod";
 import { http } from "../api/http";
 import { watchOwnPresence } from "../api/presence-settings";
 import { useAuth } from "../stores/auth";
-import { ErrorText, fieldClass } from "./ui";
+import { ErrorText, fieldClass } from "./legacy-ui";
 
 const presenceSettings = z.object({
   presence: z.enum(["online", "idle", "do_not_disturb", "invisible"]),

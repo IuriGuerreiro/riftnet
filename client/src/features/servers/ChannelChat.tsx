@@ -5,9 +5,9 @@ import { useEffect, useRef, useState } from "react";
 import { channelHistory, onChannelMessage, sendChannelMessage } from "../../api/channel-messages";
 import { isServerUnavailable } from "../../api/server-access";
 import { Avatar } from "../../components/Avatar";
+import { Button, ErrorText, IconButton } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { Markdown } from "../../components/Markdown";
-import { Button, ErrorText, IconButton } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
 import type { ChannelMessage } from "../../gen/v1/messages_pb";
 import { formatClock, formatDay, formatStamp } from "../../lib/time";
 import { useAuth } from "../../stores/auth";
@@ -191,7 +191,9 @@ export function ChannelChat({
                             userId={message.authorId}
                             className={cn(
                               "font-medium hover:underline",
-                              message.authorId.toString() === userId ? "text-brand" : "text-fg",
+                              message.authorId.toString() === userId
+                                ? "text-brand-text"
+                                : "text-fg",
                             )}
                           >
                             {message.authorName}
@@ -256,7 +258,7 @@ export function ChannelChat({
             label="Send message"
             icon={<SendHorizontal size={20} />}
             disabled={!ws || send.isPending || !draft.trim() || history.isError}
-            className="mb-1.5 hover:text-brand"
+            className="mb-1.5 hover:text-brand-text"
           />
         </div>
       </form>

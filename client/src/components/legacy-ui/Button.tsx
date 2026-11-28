@@ -6,7 +6,7 @@ const variants = {
   primary: "bg-brand text-on-brand hover:bg-brand-hover",
   secondary: "bg-surface-3 text-fg hover:bg-surface-4",
   ghost: "text-fg-muted hover:bg-surface-3 hover:text-fg",
-  danger: "bg-danger text-white hover:brightness-110",
+  danger: "bg-danger-fill text-white hover:brightness-110",
 } as const;
 
 const sizes = {

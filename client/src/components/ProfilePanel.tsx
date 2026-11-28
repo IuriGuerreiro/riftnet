@@ -22,8 +22,8 @@ import {
 } from "../schemas/profile";
 import { useProfile } from "../stores/profiles";
 import { Avatar } from "./Avatar";
+import { Button, ErrorText, Input, Modal, Textarea } from "./legacy-ui";
 import { PresenceSettings } from "./PresenceSettings";
-import { Button, ErrorText, Input, Modal, Textarea } from "./ui";
 
 const DEFAULT_ACCENT = "#7c6cf2";
 

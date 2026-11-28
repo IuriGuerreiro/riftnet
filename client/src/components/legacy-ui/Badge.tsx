@@ -4,7 +4,7 @@ import { cn } from "./cn";
 
 const tones = {
   brand: "bg-brand text-on-brand",
-  danger: "bg-danger text-white",
+  danger: "bg-danger-fill text-white",
   neutral: "bg-surface-4 text-fg",
 } as const;
 

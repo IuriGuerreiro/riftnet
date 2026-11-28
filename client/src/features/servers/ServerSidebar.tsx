@@ -4,8 +4,8 @@ import { Ban, ChevronDown, Hash, LogOut, Plus, Settings, UserPlus } from "lucide
 import { useState } from "react";
 
 import { forgetServer } from "../../api/server-access";
-import { IconButton, Menu, type MenuItem, Skeleton } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
+import { IconButton, Menu, type MenuItem, Skeleton } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { useAuth } from "../../stores/auth";
 import { BansDialog, ChannelDialog, InviteDialog, LeaveServerDialog } from "./ServerDialogs";
 import { type ServerChannel, useMyServers, useServerChannels } from "./useMyServers";

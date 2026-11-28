@@ -10,7 +10,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 
 import type { WsClient } from "../api/ws";
-import { Button, IconButton, Modal } from "../components/ui";
+import { Button, IconButton, Modal } from "../components/legacy-ui";
 import { useNameFor } from "../features/session/useRealtime";
 import { CallState, myId, peerConnection, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";

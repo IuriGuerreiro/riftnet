@@ -1,8 +1,8 @@
 import { Hash, MessageSquarePlus, Users } from "lucide-react";
 
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
-import { Badge, countLabel, Menu, Skeleton } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
+import { Badge, countLabel, Menu, Skeleton } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { useUi } from "../../stores/ui";

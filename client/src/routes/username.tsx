@@ -4,7 +4,7 @@ import { useForm } from "react-hook-form";
 
 import { useSetUsername } from "../api/auth";
 import { AuthLayout } from "../components/AuthLayout";
-import { Button, Card, ErrorText, Input } from "../components/ui";
+import { Button, Card, ErrorText, Input } from "../components/legacy-ui";
 import { type UsernameForm, usernameSchema } from "../schemas/auth";
 import { readWorkspaceSearch } from "../schemas/workspace";
 

@@ -16,7 +16,7 @@ import {
   unbanServerMember,
 } from "../../api/servers";
 import { Avatar } from "../../components/Avatar";
-import { Button, ErrorText, Input, Modal } from "../../components/ui";
+import { Button, ErrorText, Input, Modal } from "../../components/legacy-ui";
 import { platform } from "../../platform";
 import { useAuth } from "../../stores/auth";
 import type { ServerChannel, ServerSummary } from "./useMyServers";

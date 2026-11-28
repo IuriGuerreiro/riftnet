@@ -1,6 +1,6 @@
 import { useState } from "react";
 
-import { Button, Input, Modal } from "../../components/ui";
+import { Button, Input, Modal } from "../../components/legacy-ui";
 import { useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { useUi } from "../../stores/ui";

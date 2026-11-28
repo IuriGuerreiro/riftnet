@@ -2,9 +2,10 @@ import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Plus, Users } from "lucide-react";
 import { type ReactNode, useState } from "react";
 
-import { AdeptMark } from "../../components/AdeptLogo";
-import { Tooltip } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
+import { RiftnetMark } from "@/components/brand/RiftnetMark";
+
+import { Tooltip } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useChat } from "../../stores/chat";
 import { useFriends } from "../../stores/friends";
@@ -82,8 +83,8 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
             : "bg-surface-2 text-fg-muted group-hover:bg-brand group-hover:text-on-brand"
         }
       >
-        <AdeptMark tone={home ? "mono" : "brand"} className="size-7 group-hover:hidden" />
-        <AdeptMark tone="mono" className="hidden size-7 group-hover:block" />
+        <RiftnetMark tone={home ? "mono" : "brand"} className="size-7 group-hover:hidden" />
+        <RiftnetMark tone="mono" className="hidden size-7 group-hover:block" />
       </RailItem>
       <span className="h-0.5 w-8 shrink-0 rounded bg-surface-3" />
 

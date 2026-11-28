@@ -1,6 +1,6 @@
 import { Pencil, Reply, Trash2 } from "lucide-react";
 
-import { IconButton } from "../../components/ui";
+import { IconButton } from "../../components/legacy-ui";
 import { ReactionPicker } from "../reactions/ReactionPicker";
 
 export function MessageToolbar({

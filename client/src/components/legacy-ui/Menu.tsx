@@ -62,7 +62,7 @@ export function Menu({
               className={cn(
                 "flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm",
                 item.danger
-                  ? "text-danger hover:bg-danger hover:text-white"
+                  ? "text-danger hover:bg-danger-fill hover:text-white"
                   : "text-fg-muted hover:bg-brand hover:text-on-brand",
               )}
             >

@@ -3,7 +3,7 @@ import { type ReactNode, useState } from "react";
 
 import type { Friend } from "../../api/types";
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
-import { ConfirmDialog, IconButton, Tabs } from "../../components/ui";
+import { ConfirmDialog, IconButton, Tabs } from "../../components/legacy-ui";
 import { useActivity } from "../../stores/activity";
 import { useCalls } from "../../stores/calls";
 import { useChat } from "../../stores/chat";
@@ -71,7 +71,7 @@ export function FriendsPage() {
                 <span className="flex items-center gap-1.5">
                   Pending
                   {list.incoming.length > 0 && (
-                    <span className="rounded-full bg-danger px-1.5 text-[11px] font-bold text-white">
+                    <span className="rounded-full bg-danger-fill px-1.5 text-[11px] font-bold text-white">
                       {list.incoming.length}
                     </span>
                   )}

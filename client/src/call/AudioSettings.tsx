@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Button, ErrorText, Modal } from "../components/ui";
+import { Button, ErrorText, Modal } from "../components/legacy-ui";
 import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,

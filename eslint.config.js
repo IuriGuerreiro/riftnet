@@ -116,7 +116,7 @@ export default tseslint.config(
   },
 
   {
-    files: ["design/src/components/ui/**/*.tsx"],
+    files: ["client/src/components/ui/**/*.tsx", "design/src/components/ui/**/*.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
 

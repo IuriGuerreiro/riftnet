@@ -2,7 +2,7 @@ import { CirclePlus, Paperclip, SendHorizontal, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { formatSize } from "../../api/attachments";
-import { IconButton } from "../../components/ui";
+import { IconButton } from "../../components/legacy-ui";
 import { useChat } from "../../stores/chat";
 import { ReplyBar } from "./ReplyBar";
 import { useAttachmentUpload } from "./useAttachmentUpload";
@@ -135,7 +135,7 @@ export function Composer({
           label="Send message"
           icon={<SendHorizontal size={20} />}
           disabled={disabled || busy || (!text.trim() && !files.length)}
-          className="mb-1.5 hover:text-brand"
+          className="mb-1.5 hover:text-brand-text"
         />
       </div>
     </form>

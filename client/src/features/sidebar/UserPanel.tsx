@@ -4,8 +4,8 @@ import { useState } from "react";
 
 import { useLogout } from "../../api/auth";
 import { Avatar } from "../../components/Avatar";
-import { IconButton } from "../../components/ui";
-import { cn } from "../../components/ui/cn";
+import { IconButton } from "../../components/legacy-ui";
+import { cn } from "../../components/legacy-ui/cn";
 import { useActivity } from "../../stores/activity";
 import { useConnection } from "../../stores/connection";
 import { useProfile } from "../../stores/profiles";
@@ -64,7 +64,7 @@ export function UserPanel({ onEditProfile }: { onEditProfile: () => void }) {
         <button
           type="button"
           onClick={() => void connect()}
-          className="text-xs text-brand hover:underline"
+          className="text-xs text-brand-text hover:underline"
         >
           Retry
         </button>

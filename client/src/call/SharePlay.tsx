@@ -2,7 +2,7 @@ import { Gamepad2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { WsClient } from "../api/ws";
-import { Button } from "../components/ui";
+import { Button } from "../components/legacy-ui";
 import { listMonitors, myId, useCalls } from "../stores/calls";
 import { type MonitorInfo, type Rect, REVOKE_HOTKEY_LABEL } from "./sharePlayWire";
 import { controlView } from "./useControlInput";

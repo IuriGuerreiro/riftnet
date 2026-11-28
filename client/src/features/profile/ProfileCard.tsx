@@ -2,8 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useBannerUrl, useLoadProfile } from "../../api/profile";
 import { Avatar } from "../../components/Avatar";
+import { Skeleton } from "../../components/legacy-ui";
 import { StatusDot } from "../../components/StatusDot";
-import { Skeleton } from "../../components/ui";
 import { useProfileCard } from "../../stores/profileCard";
 import { nameOf, type Profile, useProfile } from "../../stores/profiles";
 import { placeCard } from "./position";
