@@ -38,8 +38,6 @@ export default tseslint.config(
           "./client/tsconfig.node.json",
           "./tools/mock/tsconfig.json",
           "./site/tsconfig.json",
-          "./design/tsconfig.app.json",
-          "./design/tsconfig.node.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },
@@ -82,7 +80,7 @@ export default tseslint.config(
   },
 
   {
-    files: ["client/**/*.{ts,tsx}", "design/**/*.{ts,tsx}"],
+    files: ["client/**/*.{ts,tsx}"],
     extends: [reactX.configs["recommended-type-checked"], reactDom.configs.recommended],
     languageOptions: { globals: globals.browser },
     plugins: { "react-hooks": reactHooks, "react-refresh": reactRefresh },
@@ -116,7 +114,7 @@ export default tseslint.config(
   },
 
   {
-    files: ["client/src/components/ui/**/*.tsx", "design/src/components/ui/**/*.tsx"],
+    files: ["client/src/components/ui/**/*.tsx"],
     rules: { "react-refresh/only-export-components": "off" },
   },
 
