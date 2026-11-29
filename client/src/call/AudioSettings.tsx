@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
-import { Button, ErrorText, Modal } from "../components/ui";
+import { Button, ErrorText, fieldClass } from "@/components/form";
+
 import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,
@@ -10,7 +11,7 @@ import {
 } from "./audioPreferences";
 import { canSelectOutput, captureMicrophone, routeOutput } from "./callAudio";
 
-const selectClass = "w-full rounded-control bg-surface-1 px-3 py-2 text-sm text-fg";
+const selectClass = `${fieldClass} h-9 py-1`;
 
 export function VolumeControl({
   label,
@@ -27,7 +28,7 @@ export function VolumeControl({
     <label className="block text-sm">
       <span className="flex justify-between gap-2">
         {label}
-        <span className="font-mono tabular-nums text-fg-subtle">{value}%</span>
+        <span className="font-mono text-muted-foreground tabular-nums">{value}%</span>
       </span>
       <input
         type="range"
@@ -36,13 +37,13 @@ export function VolumeControl({
         value={value}
         aria-valuetext={`${value}%`}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-        className="mt-1 w-full accent-current"
+        className="mt-1 w-full accent-[var(--rift-violet)]"
       />
     </label>
   );
 }
 
-export function AudioSettings({ onClose }: { onClose: () => void }) {
+export function VoiceSettings() {
   const {
     inputId,
     outputId,
@@ -214,7 +215,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <Modal open title="Voice & Audio" onClose={onClose}>
+    <div className="space-y-6 [&_h3]:text-[15px] [&_h3]:font-semibold">
       <section className="space-y-3">
         <h3 className="font-semibold">Microphone</h3>
         <label className="block space-y-1 text-sm">
@@ -273,11 +274,13 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           />
         </div>
         {test && (
-          <p className="text-xs text-fg-subtle">Use headphones to listen for background noise.</p>
+          <p className="text-xs text-muted-foreground">
+            Use headphones to listen for background noise.
+          </p>
         )}
         <audio ref={monitorRef} />
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Speakers</h3>
         <label className="block space-y-1 text-sm">
           <span>Output device</span>
@@ -291,7 +294,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           </select>
         </label>
         {!sinkSupported && (
-          <p className="text-xs text-fg-subtle">This client uses the system output.</p>
+          <p className="text-xs text-muted-foreground">This client uses the system output.</p>
         )}
         <VolumeControl
           label="Call volume"
@@ -302,7 +305,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           Play test sound
         </Button>
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Input mode</h3>
         <label className="block space-y-1 text-sm">
           <span>When to transmit</span>
@@ -364,18 +367,18 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
                 step={25}
                 value={releaseDelay}
                 onChange={(event) => update({ releaseDelay: event.currentTarget.valueAsNumber })}
-                className="mt-1 w-full accent-current"
+                className="mt-1 w-full accent-[var(--rift-violet)]"
               />
             </label>
             {shortcutStatus && (
-              <p role="status" className="text-xs text-fg-subtle">
+              <p role="status" className="text-xs text-muted-foreground">
                 {shortcutStatus}
               </p>
             )}
           </>
         )}
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Screen sharing</h3>
         <Toggle
           label="Include screen audio when available"
@@ -383,7 +386,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           onChange={(value) => update({ shareAudio: value })}
         />
       </section>
-      <details className="space-y-3 border-t border-surface-3 pt-4">
+      <details className="space-y-3 border-t border-border pt-4">
         <summary className="cursor-pointer font-semibold">Advanced microphone</summary>
         <div className="flex flex-wrap gap-2" aria-label="Microphone presets">
           {Object.entries(presets).map(([label, prefs]) => (
@@ -420,7 +423,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
         <AudioDiagnostics output={devices.find((device) => device.deviceId === outputId)?.label} />
       )}
       {(status ?? activeStatus) && (
-        <p role="status" className="text-sm text-fg-subtle">
+        <p role="status" className="text-sm text-muted-foreground">
           {status ?? activeStatus}
         </p>
       )}
@@ -428,7 +431,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
       <Button size="sm" variant="ghost" onClick={() => update(audioDefaults)}>
         Reset audio defaults
       </Button>
-    </Modal>
+    </div>
   );
 }
 
@@ -541,7 +544,7 @@ function AudioDiagnostics({ output }: { output?: string }) {
   const { input } = activeAudioDevices();
   return (
     <details
-      className="space-y-3 border-t border-surface-3 pt-4"
+      className="space-y-3 border-t border-border pt-4"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="cursor-pointer font-semibold">Call diagnostics</summary>

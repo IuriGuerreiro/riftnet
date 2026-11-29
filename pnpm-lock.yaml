@@ -53,6 +53,12 @@ importers:
       '@bufbuild/protobuf':
         specifier: ^2.17.0
         version: 2.17.0
+      '@fontsource-variable/figtree':
+        specifier: ^5.3.0
+        version: 5.3.0
+      '@fontsource-variable/rubik':
+        specifier: ^5.3.0
+        version: 5.3.0
       '@hookform/resolvers':
         specifier: ^5.9.2
         version: 5.9.2(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.1))(zod@4.6.7)
@@ -74,82 +80,6 @@ importers:
       '@tauri-apps/plugin-updater':
         specifier: ^2.14.1
         version: 2.14.1
-      hash-wasm:
-        specifier: 4.12.0
-        version: 4.12.0
-      highlight.js:
-        specifier: ^11.11.2
-        version: 11.11.2
-      lowlight:
-        specifier: ^3.3.0
-        version: 3.3.0
-      lucide-react:
-        specifier: ^1.75.0
-        version: 1.75.0(@types/react@19.3.0)(react@19.3.1)
-      react:
-        specifier: ^19.1.0
-        version: 19.3.1
-      react-dom:
-        specifier: ^19.1.0
-        version: 19.3.1(react@19.3.1)
-      react-hook-form:
-        specifier: ^7.92.0
-        version: 7.92.0(@types/react@19.3.0)(react@19.3.1)
-      zod:
-        specifier: ^4.6.7
-        version: 4.6.7
-      zustand:
-        specifier: ^5.1.0
-        version: 5.1.0(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
-    devDependencies:
-      '@bufbuild/buf':
-        specifier: ^1.75.0
-        version: 1.75.0
-      '@bufbuild/protoc-gen-es':
-        specifier: ^2.17.0
-        version: 2.17.0(@bufbuild/protobuf@2.17.0)(supports-color@7.2.0)
-      '@tailwindcss/vite':
-        specifier: ^4.3.5
-        version: 4.3.5(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
-      '@tauri-apps/cli':
-        specifier: ^2.12.4
-        version: 2.12.4
-      '@types/react':
-        specifier: ^19.1.2
-        version: 19.3.0
-      '@types/react-dom':
-        specifier: ^19.1.2
-        version: 19.3.0(@types/react@19.3.0)
-      '@vitejs/plugin-react':
-        specifier: ^4.4.1
-        version: 4.7.0(supports-color@10.2.2)(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
-      tailwindcss:
-        specifier: ^4.3.5
-        version: 4.3.5
-      typescript:
-        specifier: ~5.8.3
-        version: 5.8.3
-      vite:
-        specifier: ^6.3.5
-        version: 6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
-      vitest:
-        specifier: ^5.1.0
-        version: 5.1.0(@types/node@26.6.6)(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
-
-  design:
-    dependencies:
-      '@fontsource-variable/figtree':
-        specifier: ^5.3.0
-        version: 5.3.0
-      '@fontsource-variable/rubik':
-        specifier: ^5.3.0
-        version: 5.3.0
-      '@hookform/resolvers':
-        specifier: ^5.9.2
-        version: 5.9.2(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.1))(zod@4.6.7)
-      '@tanstack/react-router':
-        specifier: ^1.170.46
-        version: 1.170.46(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       class-variance-authority:
         specifier: ^0.7.1
         version: 0.7.1
@@ -159,11 +89,14 @@ importers:
       cmdk:
         specifier: ^1.1.1
         version: 1.1.1(@types/react-dom@19.3.0(@types/react@19.3.0))(@types/react@19.3.0)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      hash-wasm:
+        specifier: 4.12.0
+        version: 4.12.0
       highlight.js:
-        specifier: 11.11.2
+        specifier: ^11.11.2
         version: 11.11.2
       lowlight:
-        specifier: 3.3.0
+        specifier: ^3.3.0
         version: 3.3.0
       lucide-react:
         specifier: ^1.75.0
@@ -189,10 +122,22 @@ importers:
       zod:
         specifier: ^4.6.7
         version: 4.6.7
+      zustand:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/react@19.3.0)(react@19.3.1)(use-sync-external-store@1.7.0(react@19.3.1))
     devDependencies:
+      '@bufbuild/buf':
+        specifier: ^1.75.0
+        version: 1.75.0
+      '@bufbuild/protoc-gen-es':
+        specifier: ^2.17.0
+        version: 2.17.0(@bufbuild/protobuf@2.17.0)(supports-color@7.2.0)
       '@tailwindcss/vite':
         specifier: ^4.3.5
         version: 4.3.5(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
+      '@tauri-apps/cli':
+        specifier: ^2.12.4
+        version: 2.12.4
       '@types/node':
         specifier: ^26.6.6
         version: 26.6.6
@@ -214,9 +159,9 @@ importers:
       vite:
         specifier: ^6.3.5
         version: 6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)
-      wrangler:
-        specifier: ^4.166.0
-        version: 4.168.0(@types/node@26.6.6)(vitest@5.1.0(@types/node@26.6.6)(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1)))
+      vitest:
+        specifier: ^5.1.0
+        version: 5.1.0(@types/node@26.6.6)(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(tsx@4.23.15)(yaml@2.9.1))
 
   site:
     dependencies:

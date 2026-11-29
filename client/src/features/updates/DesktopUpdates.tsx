@@ -1,6 +1,8 @@
+import { Download, RotateCw, X } from "lucide-react";
 import { useEffect } from "react";
 
-import { Button } from "../../components/ui";
+import { Button } from "@/components/form";
+
 import { desktopUpdatesEnabled, useDesktopUpdates } from "./updates";
 
 export function DesktopUpdateBanner() {
@@ -15,7 +17,61 @@ function StartupUpdateCheck() {
     void checkForUpdate(true);
   }, [checkForUpdate]);
 
-  return <UpdateDetails className="border-b border-surface-0 bg-surface-2 px-4 py-2" />;
+  return <UpdateBar />;
+}
+
+const barButton = "rounded-md bg-white/20 px-2 py-1 font-semibold";
+
+function UpdateBar() {
+  const { status, checkForUpdate, dismiss, install, restart } = useDesktopUpdates();
+  if (status.kind === "idle" || status.kind === "checking" || status.kind === "current") {
+    return null;
+  }
+  return (
+    <section
+      aria-label="Desktop updates"
+      className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-3 bg-brand-fill px-4 py-1.5 text-xs font-medium text-white"
+    >
+      <Download className="size-4" />
+      <p role="status">
+        {status.kind === "available" &&
+          `Riftnet ${status.update.version} is available. The app may restart during installation.`}
+        {status.kind === "installing" &&
+          (status.percent === null
+            ? "Downloading the update…"
+            : status.percent === 100
+              ? "Verifying and installing the update…"
+              : `Downloading the update… ${status.percent}%`)}
+        {status.kind === "installed" &&
+          (status.restartFailed ? "Close and reopen the app to finish updating." : "Update ready.")}
+        {status.kind === "failed" && status.message}
+      </p>
+      {status.kind === "available" && (
+        <button type="button" className={barButton} onClick={() => void install()}>
+          Update
+        </button>
+      )}
+      {status.kind === "installed" && (
+        <button
+          type="button"
+          className={`${barButton} flex items-center gap-1`}
+          onClick={() => void restart()}
+        >
+          <RotateCw className="size-3" /> Restart
+        </button>
+      )}
+      {status.kind === "failed" && (
+        <button type="button" className={barButton} onClick={() => void checkForUpdate()}>
+          Try again
+        </button>
+      )}
+      {(status.kind === "available" || status.kind === "failed") && (
+        <button type="button" aria-label="Later" title="Later" onClick={dismiss}>
+          <X className="size-4" />
+        </button>
+      )}
+    </section>
+  );
 }
 
 function UpdateDetails({ className = "" }: { className?: string }) {

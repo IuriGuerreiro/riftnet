@@ -6,7 +6,7 @@ const config = JSON.parse(
 const { version } = config;
 const { GITHUB_REPOSITORY: repo, TAURI_UPDATER_PUBLIC_KEY: pubkey, RELEASE_NOTES } = process.env;
 const assetNames = {
-  "windows-x86_64": "adept-windows-x64-setup.exe",
+  "windows-x86_64": "riftnet-windows-x64-setup.exe",
 };
 
 if (!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)) {

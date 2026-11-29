@@ -6,8 +6,6 @@ export interface ReactionChip {
   me: boolean;
 }
 
-export const QUICK_EMOJIS = ["👍", "❤️", "😂", "😮", "😢", "🎉", "🔥", "👀"];
-
 export const fromProto = (rs: Reaction[]): ReactionChip[] =>
   rs.map((r) => ({ emoji: r.emoji, count: r.count, me: r.me }));
 

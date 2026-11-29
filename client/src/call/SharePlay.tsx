@@ -1,8 +1,9 @@
 import { Gamepad2, ShieldAlert } from "lucide-react";
 import { useEffect, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import type { WsClient } from "../api/ws";
-import { Button } from "../components/ui";
 import { listMonitors, myId, useCalls } from "../stores/calls";
 import { type MonitorInfo, type Rect, REVOKE_HOTKEY_LABEL } from "./sharePlayWire";
 import { controlView } from "./useControlInput";
@@ -22,15 +23,15 @@ export function ControlBanner({ ws, nameFor }: { ws: WsClient | null; nameFor: N
   return (
     <div
       role="alert"
-      className="fixed left-1/2 top-4 z-50 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 items-start gap-3 rounded-panel bg-surface-2 px-4 py-3 shadow-pop ring-2 ring-warning"
+      className="flex w-full items-start gap-3 rounded-2xl border-2 border-warning bg-popover p-4 text-sm shadow-2xl"
     >
-      <ShieldAlert size={18} className="shrink-0 text-warning" />
+      <ShieldAlert className="size-5 shrink-0 text-warning" />
       {armedFor !== null ? (
         <>
           <span className="text-sm">
             <b>{nameFor(armedFor)}</b> is controlling your screen · {REVOKE_HOTKEY_LABEL} to stop
           </span>
-          <Button size="sm" variant="danger" onClick={() => void revokeControl(ws)}>
+          <Button size="sm" variant="destructive" onClick={() => void revokeControl(ws)}>
             Stop control
           </Button>
         </>
@@ -87,7 +88,7 @@ function ApproveRequest({
       </p>
       <select
         aria-label="Shared screen"
-        className="rounded bg-surface-3 px-2 py-1"
+        className="h-9 rounded-lg border border-border bg-surface-1 px-2 text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand"
         value={picked ?? ""}
         onChange={(e) => setPicked(e.target.value === "" ? null : Number(e.target.value))}
       >
@@ -101,7 +102,7 @@ function ApproveRequest({
       <label className="flex items-start gap-2">
         <input
           type="checkbox"
-          className="mt-1"
+          className="mt-1 accent-[var(--rift-violet)]"
           checked={acknowledged}
           onChange={(e) => setAcknowledged(e.target.checked)}
         />
@@ -149,7 +150,7 @@ export function ControlButton({
             ? `You're controlling ${nameFor(hostId)}'s screen`
             : "Waiting for approval…"}
         </span>
-        <Button size="sm" variant="danger" onClick={() => void revokeControl(ws)}>
+        <Button size="sm" variant="destructive" onClick={() => void revokeControl(ws)}>
           {view.granted ? "Stop controlling" : "Cancel"}
         </Button>
       </div>
@@ -162,7 +163,7 @@ export function ControlButton({
       disabled={"busy" in view && view.busy}
       onClick={() => void requestControl(ws, hostId)}
     >
-      <Gamepad2 size={16} />
+      <Gamepad2 />
       Request control
     </Button>
   );

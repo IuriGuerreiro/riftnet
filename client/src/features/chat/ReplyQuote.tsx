@@ -1,4 +1,7 @@
+import { CornerUpLeft } from "lucide-react";
 import { useState } from "react";
+
+import { Avatar } from "@/components/Avatar";
 
 import { replyTarget, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
@@ -20,10 +23,13 @@ export function ReplyQuote({
   const profiles = useProfiles((s) => s.byId);
   const [gone, setGone] = useState(false);
   const target = gone ? ({ state: "deleted" } as const) : replyTarget(messages, deleted, replyTo);
-  const muted = "text-fg-muted";
-
   if (target.state === "deleted")
-    return <span className={`mb-1 block text-xs italic ${muted}`}>↪ Original message deleted</span>;
+    return (
+      <div className="mb-0.5 flex items-center gap-1.5 pl-[52px] text-xs text-muted-foreground italic">
+        <CornerUpLeft className="size-3 -scale-x-100" />
+        Original message deleted
+      </div>
+    );
 
   return (
     <button
@@ -33,17 +39,18 @@ export function ReplyQuote({
         if (await loadUntil(ws, conversationId, replyTo)) setTimeout(() => jumpTo(replyTo), 50);
         else setGone(true);
       }}
-      className={`relative mb-1 ml-[-2.25rem] block max-w-full truncate pl-9 text-left text-xs before:absolute before:left-[0.9rem] before:top-1/2 before:h-2.5 before:w-5 before:rounded-tl-md before:border-l-2 before:border-t-2 before:border-line-strong hover:text-fg ${muted}`}
+      className="relative mb-0.5 flex max-w-full items-center gap-1.5 pl-[52px] text-left text-xs text-muted-foreground before:absolute before:top-1/2 before:left-[19px] before:h-2.5 before:w-7 before:rounded-tl-md before:border-t-2 before:border-l-2 before:border-surface-4 hover:text-foreground"
     >
       {target.state === "loaded" ? (
         <>
-          <span className="font-semibold">
+          <Avatar userId={target.message.authorId} size="2xs" />
+          <span className="shrink-0 font-semibold text-foreground/85">
             {nameOf(profiles[target.message.authorId.toString()])}
-          </span>{" "}
-          {target.message.text || "Attachment"}
+          </span>
+          <span className="truncate">{target.message.text || <i>Attachment</i>}</span>
         </>
       ) : (
-        "↪ Earlier message · Click to load"
+        "Earlier message · Click to load"
       )}
     </button>
   );
