@@ -8,5 +8,5 @@ crates=$(cargo tree --locked -p media -e normal,build --target x86_64-unknown-li
 {
   sed -E 's/ \(\/[^)]*\)//; s/ \(\*\)$//' <<< "$crates" | LC_ALL=C sort -u
   git ls-tree -r HEAD -- services/media libs/common libs/protocol proto \
-    Cargo.toml .dockerignore infra/prod/rust.Dockerfile
+    Cargo.toml .cargo/config.toml .dockerignore infra/prod/rust.Dockerfile
 } | sha256sum | cut -d' ' -f1

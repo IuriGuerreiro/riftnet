@@ -11,6 +11,7 @@ export const desktopUpdatesEnabled =
 export type UpdateChannel = "stable" | "nightly";
 
 const CHANNEL_KEY = "riftnet.updateChannel";
+const NO_RELEASE = "no-release";
 
 function savedChannel(): UpdateChannel | null {
   try {
@@ -32,7 +33,8 @@ function saveChannel(channel: UpdateChannel) {
 type UpdateMetadata = ConstructorParameters<typeof Update>[0];
 
 type UpdateStatus =
-  | { kind: "idle" | "checking" | "current" }
+  | { kind: "idle" | "checking" }
+  | { kind: "current"; empty?: boolean }
   | { kind: "available"; update: Update }
   | { kind: "installing"; percent: number | null }
   | { kind: "installed"; restartFailed: boolean }
@@ -102,8 +104,12 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
         return;
       }
       set({ status: update ? { kind: "available", update } : { kind: "current" } });
-    } catch {
+    } catch (error) {
       if (check !== latestCheck) return;
+      if (error === NO_RELEASE) {
+        set({ status: { kind: "current", empty: true } });
+        return;
+      }
       set({
         status: background
           ? { kind: "idle" }
