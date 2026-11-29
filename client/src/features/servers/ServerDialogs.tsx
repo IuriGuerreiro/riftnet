@@ -3,6 +3,8 @@ import { useNavigate } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
 import { type ReactNode, useId, useState } from "react";
 
+import { Button, ErrorText, Input, Modal } from "@/components/form";
+
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import {
   banServerMember,
@@ -16,7 +18,6 @@ import {
   unbanServerMember,
 } from "../../api/servers";
 import { Avatar } from "../../components/Avatar";
-import { Button, ErrorText, Input, Modal } from "../../components/ui";
 import { platform } from "../../platform";
 import { useAuth } from "../../stores/auth";
 import type { ServerChannel, ServerSummary } from "./useMyServers";

@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "../platform";
 import type { Credentials } from "../schemas/auth";
@@ -39,17 +39,6 @@ export function useLogout() {
     onSettled: () => {
       useAuth.getState().clear();
       qc.clear();
-    },
-  });
-}
-
-export function useMe() {
-  return useQuery({
-    queryKey: ["me"],
-    queryFn: async () => {
-      const me = await http<User>("/me");
-      useAuth.getState().setUser(me);
-      return me;
     },
   });
 }

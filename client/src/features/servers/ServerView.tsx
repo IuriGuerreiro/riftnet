@@ -1,16 +1,17 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Ban, Crown, Hash, Users } from "lucide-react";
+import { Ban, Hash, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
+
+import { Button, ErrorText } from "@/components/form";
+import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import { joinServer, listServerMembers } from "../../api/servers";
-import { Avatar } from "../../components/Avatar";
-import { Button, ErrorText, IconButton, Skeleton } from "../../components/ui";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
-import { ProfileTrigger } from "../profile/ProfileTrigger";
+import { PeoplePanel } from "../people/PeoplePanel";
 import { ChannelChat } from "./ChannelChat";
 import { BanMemberDialog } from "./ServerDialogs";
 import { type ServerSummary, useMyServers, useServerChannels } from "./useMyServers";
@@ -23,7 +24,7 @@ export function ServerPanel() {
 
 function CenteredCard({ children }: { children: ReactNode }) {
   return (
-    <section className="flex min-w-0 flex-1 items-center justify-center bg-surface-2 p-6">
+    <section className="flex min-w-0 flex-1 items-center justify-center p-6">
       <div className="w-full max-w-sm space-y-4 rounded-panel bg-surface-1 p-6 text-center shadow-lg">
         {children}
       </div>
@@ -103,20 +104,33 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
   }
 
   return (
-    <section className="flex min-w-0 flex-1 bg-surface-2">
+    <section className="flex min-w-0 flex-1">
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-12 shrink-0 items-center gap-2 border-b border-surface-0 px-4 shadow-sm">
-          <Hash size={22} className="shrink-0 text-fg-subtle" />
-          <h1 className="truncate font-semibold text-fg">{selected?.name ?? "…"}</h1>
-          <div className="ml-auto">
-            <IconButton
-              label={membersOpen ? "Hide member list" : "Show member list"}
-              icon={<Users size={20} />}
-              active={membersOpen}
-              onClick={toggleMembers}
-              className="hidden lg:inline-flex"
-            />
+        <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+          <span className="grid size-7 shrink-0 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
+            <Hash className="size-4" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <h1 className="truncate text-[15px] leading-tight font-semibold">
+              {selected?.name ?? "…"}
+            </h1>
+            {server && <p className="truncate text-xs text-muted-foreground">{server.name}</p>}
           </div>
+          <button
+            type="button"
+            aria-label={membersOpen ? "Hide members" : "Show members"}
+            title={membersOpen ? "Hide members" : "Show members"}
+            aria-pressed={membersOpen}
+            onClick={toggleMembers}
+            className={cn(
+              "grid size-8 place-items-center rounded-md transition-colors max-lg:hidden",
+              membersOpen
+                ? "bg-accent text-foreground"
+                : "text-muted-foreground hover:bg-accent hover:text-foreground",
+            )}
+          >
+            <Users className="size-[18px]" />
+          </button>
         </header>
         {selected && !channels.isError ? (
           <ChannelChat
@@ -172,66 +186,58 @@ function ServerMemberList({
   }, [members.error, onUnavailable]);
   const list = members.data?.pages.flatMap((page) => page.members) ?? [];
 
+  if (members.isPending || members.isError)
+    return (
+      <aside
+        aria-label="Members"
+        className="w-[260px] shrink-0 space-y-3 border-l border-border bg-surface-1 px-4 py-4 max-lg:hidden"
+      >
+        {members.isPending ? (
+          <>
+            <div className="h-8 animate-pulse rounded-lg bg-surface-2" />
+            <div className="h-8 w-4/5 animate-pulse rounded-lg bg-surface-2" />
+          </>
+        ) : (
+          <>
+            <ErrorText error={members.error} />
+            <Button variant="ghost" onClick={() => void members.refetch()}>
+              Retry
+            </Button>
+          </>
+        )}
+      </aside>
+    );
+
   return (
-    <aside
-      aria-label="Members"
-      className="hidden w-60 shrink-0 overflow-y-auto bg-surface-1 px-2 py-4 lg:block"
-    >
-      <h2 className="px-2 pb-2 text-xs font-semibold uppercase tracking-wide text-fg-subtle">
-        Members{members.isSuccess && ` — ${list.length}${members.hasNextPage ? "+" : ""}`}
-      </h2>
-      {members.isPending && (
-        <div className="space-y-3 px-2">
-          <Skeleton className="h-8 w-full" />
-          <Skeleton className="h-8 w-4/5" />
-        </div>
-      )}
-      {members.isError && (
-        <div className="space-y-2 px-2">
-          <ErrorText error={members.error} />
-          <Button variant="ghost" onClick={() => void members.refetch()}>
-            Retry
-          </Button>
-        </div>
-      )}
-      <ul>
-        {list.map((member) => (
-          <li
-            key={member.id}
-            className="group flex items-center gap-3 rounded-control px-2 py-1.5 hover:bg-surface-3"
-          >
-            <ProfileTrigger userId={member.id} className="flex min-w-0 flex-1 items-center gap-3">
-              <Avatar userId={member.id} />
-              <span className="min-w-0 flex-1 truncate text-sm font-medium text-fg-muted">
-                {member.name}
-              </span>
-            </ProfileTrigger>
-            {member.is_owner && (
-              <Crown size={14} className="shrink-0 text-warning" aria-label="Server owner" />
-            )}
-            {isOwner && !member.is_owner && (
-              <IconButton
-                label={`Ban ${member.name}`}
-                size="sm"
-                tone="danger"
-                icon={<Ban size={14} />}
-                className="hidden group-hover:inline-flex"
-                onClick={() => setBanning(member)}
-              />
-            )}
-          </li>
-        ))}
-      </ul>
-      {members.hasNextPage && (
-        <Button
-          variant="ghost"
-          block
-          disabled={members.isFetching}
-          onClick={() => void members.fetchNextPage()}
-        >
-          Load more
-        </Button>
-      )}
+    <>
+      <PeoplePanel
+        people={list.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
+        rowExtra={(p) =>
+          isOwner && !p.owner ? (
+            <button
+              type="button"
+              aria-label={`Ban ${p.name}`}
+              title="Ban"
+              onClick={() => setBanning({ id: p.id, name: p.name })}
+              className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/person:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100"
+            >
+              <Ban className="size-3.5" />
+            </button>
+          ) : null
+        }
+        footer={
+          members.hasNextPage && (
+            <button
+              type="button"
+              disabled={members.isFetching}
+              onClick={() => void members.fetchNextPage()}
+              className="mt-2 h-8 w-full rounded-lg text-xs font-medium text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              Load more
+            </button>
+          )
+        }
+      />
       {banning && (
         <BanMemberDialog
           serverId={serverId}
@@ -240,6 +246,6 @@ function ServerMemberList({
           onClose={() => setBanning(null)}
         />
       )}
-    </aside>
+    </>
   );
 }

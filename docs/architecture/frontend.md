@@ -24,7 +24,8 @@ flowchart TD
     UI -->|app state| S["Zustand store<br/>src/stores/*.ts"]
     UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts"]
     Q --> H["http.ts / ws client"]
-    H --> P["Platform<br/>desktop: Tauri → client-core<br/>web: browser APIs"]
+    H --> API["API over HTTP / WebSocket"]
+    UI --> P["Platform adapters<br/>desktop: Tauri commands<br/>web: browser APIs"]
 ```
 
 **Rules for the team:**
@@ -41,12 +42,17 @@ flowchart TD
 client/src/
   routes/        pages (TanStack Router)
   components/    reusable UI pieces
+  features/      feature-specific components and hooks
+  call/          media transport and call helpers
+  lib/           shared client utilities
   api/           Query hooks + http client
   stores/        Zustand stores
   schemas/       Zod schemas
   platform/      desktop vs web differences
   gen/           generated protobuf types (don't edit)
 ```
+
+`libs/client-core/` is reserved for future SDK work. It currently contains a ping encoder and is not the client's runtime state or transport layer.
 
 ## Auth in the UI
 

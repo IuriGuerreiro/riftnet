@@ -1,18 +1,16 @@
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
-import { useTyping } from "../../stores/typing";
 import { useUi } from "../../stores/ui";
-import { Composer } from "../composer/Composer";
-import { MemberList } from "../members/MemberList";
+import { DmProfilePanel } from "../people/DmProfilePanel";
+import { PeoplePanel } from "../people/PeoplePanel";
 import { useNameFor } from "../session/useRealtime";
 import { otherMember } from "../sidebar/conversation";
+import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatIntro } from "./ChatIntro";
 import { MessageList } from "./MessageList";
-import { TypingIndicator } from "./TypingIndicator";
 
 export function ChatPane() {
-  const ws = useConnection((state) => state.ws);
   const me = useConnection((state) => state.user);
   const selected = useChat((state) => state.conversations.find((c) => c.id === state.selected));
   const error = useChat((state) => state.error);
@@ -21,25 +19,26 @@ export function ChatPane() {
 
   if (!selected) {
     return (
-      <section className="flex flex-1 items-center justify-center bg-surface-2 p-8 text-center text-sm text-fg-subtle">
+      <section className="flex flex-1 items-center justify-center p-8 text-center text-sm text-muted-foreground">
         Select a conversation, or start a direct message or group.
       </section>
     );
   }
 
   const group = isGroup(selected);
+  const other = group ? undefined : otherMember(selected, me?.id);
   const placeholder = group
     ? `Message #${selected.name}`
     : `Message @${nameFor(otherMember(selected, me?.id)?.id)}`;
 
   return (
-    <div className="flex min-w-0 flex-1 bg-surface-2">
+    <div className="flex min-w-0 flex-1">
       <section className="flex min-w-0 flex-1 flex-col">
         <ChatHeader conversation={selected} />
         {error && (
           <div
             role="alert"
-            className="flex items-center gap-2 bg-danger/15 px-4 py-2 text-sm text-danger"
+            className="flex items-center gap-2 bg-destructive/15 px-4 py-2 text-sm text-destructive"
           >
             <span className="flex-1">{error}</span>
           </div>
@@ -49,16 +48,20 @@ export function ChatPane() {
           myId={me?.id}
           intro={<ChatIntro conversation={selected} />}
         />
-        <Composer
-          conversationId={selected.id}
+        <ChatComposer
+          key={selected.id.toString()}
+          conversation={selected}
           placeholder={placeholder}
-          disabled={!ws}
-          onType={() => ws && useTyping.getState().typed(ws, selected.id)}
-          onSend={(text, ids) => ws && me && useChat.getState().send(ws, me.id, text, ids)}
         />
-        <TypingIndicator conversation={selected} />
       </section>
-      {group && membersOpen && <MemberList group={selected} />}
+      {membersOpen &&
+        (group ? (
+          <PeoplePanel
+            people={selected.members.map((m) => ({ id: m.id.toString(), name: nameFor(m.id) }))}
+          />
+        ) : (
+          other && <DmProfilePanel userId={other.id.toString()} conversationId={selected.id} />
+        ))}
     </div>
   );
 }

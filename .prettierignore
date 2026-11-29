@@ -4,3 +4,4 @@ client/src-tauri/
 target/
 dist/
 *.md
+client/src/features/emoji/subset.json

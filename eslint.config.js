@@ -19,7 +19,6 @@ export default tseslint.config(
       "client/src/gen",
       "client/src-tauri",
       "target",
-      "spikes",
       "tools/loadtest",
     ],
   },
@@ -112,6 +111,11 @@ export default tseslint.config(
         },
       ],
     },
+  },
+
+  {
+    files: ["client/src/components/ui/**/*.tsx"],
+    rules: { "react-refresh/only-export-components": "off" },
   },
 
   {

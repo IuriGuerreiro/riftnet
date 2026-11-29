@@ -1,8 +1,8 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "Adept",
-  "version": "0.1.0",
-  "identifier": "gg.adept.desktop",
+  "productName": "Riftnet",
+  "version": "0.0.1",
+  "identifier": "app.riftnet.desktop",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:7104",
@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "Adept",
+        "title": "Riftnet",
         "width": 800,
         "height": 600,
         "resizable": true,

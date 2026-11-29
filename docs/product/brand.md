@@ -2,9 +2,9 @@
 
 ## Name
 
-**Adept** (`adept.gg`).
+**Riftnet** (`riftnet.app`) is the public brand. **Adept** remains the internal codename.
 
-Means someone skilled at their craft. Built for gamers, game coaches, and squads who want fast comms and 60fps screen sharing without a bloated client.
+The Adept codename means someone skilled at their craft. Built for gamers, game coaches, and squads who want fast comms and 60fps screen sharing without a bloated client.
 
 ## Tone
 

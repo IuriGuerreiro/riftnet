@@ -55,6 +55,7 @@ export function nameOf(p: Pick<Profile, "displayName" | "username" | "id"> | und
 interface ProfilesStore {
   byId: Record<string, Profile>;
   put: (profiles: Profile[]) => void;
+  seed: (profiles: Profile[]) => void;
   attach: (ws: WsClient) => void;
 }
 
@@ -70,6 +71,12 @@ export const useProfiles = create<ProfilesStore>()((set, get) => ({
     const next = { ...byId };
     for (const p of changed) next[p.id] = p;
     set({ byId: next });
+  },
+
+  seed: (profiles) => {
+    const byId = get().byId;
+    const missing = profiles.filter((p) => !byId[p.id]);
+    if (missing.length) get().put(missing);
   },
 
   attach: (ws) => {

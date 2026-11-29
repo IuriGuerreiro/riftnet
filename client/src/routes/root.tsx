@@ -4,11 +4,11 @@ import { DesktopUpdateBanner } from "../features/updates/DesktopUpdates";
 
 export function RootLayout() {
   return (
-    <main className="flex h-full flex-col bg-surface-0 text-fg">
+    <div className="flex h-full flex-col bg-background text-foreground">
       <DesktopUpdateBanner />
       <div className="min-h-0 flex-1">
         <Outlet />
       </div>
-    </main>
+    </div>
   );
 }

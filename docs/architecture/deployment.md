@@ -129,30 +129,59 @@ The Release app workflow builds a Windows x64 installer and publishes it to this
 
 ### Build and publish
 
-1. Bump `version` in `client/src-tauri/tauri.conf.json` for each release. Promote the commit to `prod`.
-2. Run **Release app** from `prod` with `create_draft` selected. Enter the release notes to show in the app. Leave `create_draft` clear to generate signed workflow artifacts only.
+1. Bump `version` in `client/src-tauri/tauri.conf.json` for each release. The first release is v0.0.1. Promote the commit to `prod`.
+2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft`. Enter the release notes to show in the app. Leave `create_draft` clear to generate signed workflow artifacts only.
 3. Verify the draft includes the installer, its signature, and `latest.json`. Publish it as the latest stable release when verification passes.
-4. For the first rollout, share the installer with existing users for a manual upgrade. Later releases appear in **Check for updates**.
+4. Installed apps find later releases with **Check for updates**.
 
-### Old update feed (`adept-releases`)
+### Nightly builds
 
-v0.1.0 was published to the separate repository `IuriGuerreiro/adept-releases`, and that version checks it for updates. After each release here, copy its `latest.json` there so those installs still find the update. The download URLs inside it point to this repository:
+The **Nightly** workflow builds a signed Windows installer from `main` and publishes it as a GitHub pre-release. Stable releases are unchanged.
 
-```sh
-gh release download "v$VERSION" -R IuriGuerreiro/riftnet -p latest.json -D /tmp/feed
-gh release create "v$VERSION" /tmp/feed/latest.json -R IuriGuerreiro/adept-releases \
-  --title "Riftnet v$VERSION" --notes "Moved to https://github.com/IuriGuerreiro/riftnet/releases"
-```
-
-Archive `adept-releases` once no one runs v0.1.0.
+- **When:** only when you start it with **Actions → Nightly → Run workflow** on `main`. There is no schedule.
+- **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.0.2-nightly.20261129.12`. Each nightly gets its own tag and is never marked as the latest release.
+- **Assets:** the installer, its updater signature, and GitHub's source archives for the tag.
+- **Updates:** nightly installs read `nightly.json` from the `update-feed` pre-release, which each nightly overwrites. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
+- **Switching channel:** **Settings → About → Updates** has a Stable / Nightly choice, saved on the device. A build starts on the channel it was built for, and the app works out the other feed from its own feed URL. Switching from Nightly to Stable can install an older version on purpose. The next stable release then updates normally.
+- **Signing:** it uses the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variables `TAURI_UPDATER_PUBLIC_KEY`, `PROD_API_HTTP` and `PROD_API_WS`. The installer has no Windows code signing, so SmartScreen warns on install.
 
 For an end-to-end test, run the workflow from a public fork with its own signing key. Install the lower version, then expose the higher version on the test feed. Verify **Later**, the install and restart, settings persistence, and rejection of a mismatched signature. If a published build needs to be reverted, ship the previous working code with a higher version.
+
+## 6. Landing site (riftnet.app)
+
+`site/` is a static page on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
+
+### Set up (once)
+
+In Cloudflare: **Workers & Pages → Create → Import a repository**, pick `IuriGuerreiro/riftnet`, then set:
+
+| Setting | Value |
+| --- | --- |
+| Project name | `riftnet-site` (must match `name` in `wrangler.jsonc`) |
+| Production branch | `prod` |
+| Root directory | leave empty (repository root) |
+| Build command | `pnpm install --frozen-lockfile --filter site && pnpm --filter site build` |
+| Deploy command | `pnpm --filter site exec wrangler deploy` |
+| Build watch paths | include `site/*` and `pnpm-lock.yaml` |
+
+Run everything from the repository root with `--filter site`. Running `pnpm build` at the root builds every package, and `wrangler deploy` refuses to run in a workspace root.
+
+Turn off non-production branch builds, or keep them for preview URLs.
+
+### Deploy
+
+Merge `main` into `prod`. Cloudflare builds and deploys when `site/` changes. To deploy from a laptop: `pnpm --filter site deploy` after `wrangler login`.
+
+### Design preview (retired)
+
+The `design/` mock app was removed after its screens moved into `client/`. Its Cloudflare Worker, `adept-design`, was deployed by hand and may still exist. Check whether anyone still uses its preview, then delete it in the Cloudflare dashboard or with `wrangler delete --name adept-design`.
 
 ## Update / redeploy
 
 - **API and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
 - **Web**: not automated. On the server: `up -d --build --no-deps web`.
 - **Desktop app**: see section 5.
+- **Landing site**: merge `main` into `prod`. Cloudflare Workers Builds does the rest.
 - Changing the domain: rebuild `web` and the desktop app (URLs baked in).
 
 Always pass `--no-deps <service>`. A plain `up -d --build` would replace the

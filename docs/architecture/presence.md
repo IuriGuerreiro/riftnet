@@ -72,7 +72,8 @@ sequenceDiagram
 - Unit: `cargo test -p api presence` (service with in-memory fakes).
 - Redis script: `cargo test -p api --lib presence -- --ignored` (needs Redis running).
 - End to end: `API_HTTP=http://127.0.0.1:7100 pnpm --filter mock smoke:presence` (registers 3 users).
-- UI: `pnpm --filter mock start`: user 2 flips online/idle every 20s.
+- WebSocket fixtures: `pnpm --filter mock start` retains a simulated user that flips online/idle every 20s. This server does not implement the HTTP login flow.
+- UI: run the real API and client with two accounts, change one account's presence, and observe it from the other account.
 
 ## Gaming activity
 

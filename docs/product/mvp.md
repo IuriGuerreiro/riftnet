@@ -33,10 +33,6 @@ P2P comes after, one feature at a time (calls 1-on-1 → group calls → files),
 
 **How to work in parallel:** agree the protobuf schemas first. José builds against fake data while G builds the real backend.
 
-## First spikes (before full build)
+## Prototype history
 
-Small throwaway prototypes to remove the biggest risks:
-
-1. **Native video rendering in Tauri:** get decoded 60fps frames from Rust onto the screen.
-2. **Zitadel:** run in Docker, log in from the Tauri app, hub issues our token.
-3. **Call through our SFU:** libwebrtc client → `str0m` SFU → client, carrying our hardware-encoded 60fps screen. This is the go/no-go gate for the media stack.
+The initial audio and desktop media prototypes are complete. See the [call architecture](../architecture/calls.md#10-completed-spikes) for results and the commits containing the retired prototypes.

@@ -71,7 +71,11 @@ export default function () {
 
   ws.onopen = () => send(authenticate(session!.accessToken));
 
-  ws.onmessage = (ev: { data: ArrayBuffer }) => {
+  ws.onmessage = (ev) => {
+    if (!(ev?.data instanceof ArrayBuffer)) {
+      errors.add(1, { code: "message_type" });
+      return;
+    }
     const env = decode(ev.data);
     const p = env.payload;
     switch (p.case) {
