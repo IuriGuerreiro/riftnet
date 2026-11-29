@@ -1,11 +1,35 @@
+import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { check, type Update } from "@tauri-apps/plugin-updater";
+import { Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
 import { platform } from "../../platform";
 
 export const desktopUpdatesEnabled =
   platform.kind === "desktop" && import.meta.env.VITE_DESKTOP_UPDATES === "1";
+
+export type UpdateChannel = "stable" | "nightly";
+
+const CHANNEL_KEY = "riftnet.updateChannel";
+
+function savedChannel(): UpdateChannel | null {
+  try {
+    const value = localStorage.getItem(CHANNEL_KEY);
+    return value === "stable" || value === "nightly" ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveChannel(channel: UpdateChannel) {
+  try {
+    localStorage.setItem(CHANNEL_KEY, channel);
+  } catch {
+    return;
+  }
+}
+
+type UpdateMetadata = ConstructorParameters<typeof Update>[0];
 
 type UpdateStatus =
   | { kind: "idle" | "checking" | "current" }
@@ -16,11 +40,18 @@ type UpdateStatus =
 
 interface DesktopUpdates {
   status: UpdateStatus;
+  buildChannel: UpdateChannel | null;
+  channel: UpdateChannel | null;
+  loadChannel: () => Promise<UpdateChannel>;
+  setChannel: (channel: UpdateChannel) => void;
   checkForUpdate: (background?: boolean) => Promise<void>;
   dismiss: () => void;
   install: () => Promise<void>;
   restart: () => Promise<void>;
 }
+
+// WARN: a channel switch starts a new check, so answers from older checks are dropped.
+let latestCheck = 0;
 
 function releaseResource(update: Update) {
   void update.close().catch(() => {});
@@ -28,16 +59,51 @@ function releaseResource(update: Update) {
 
 export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   status: { kind: "idle" },
+  buildChannel: null,
+  channel: null,
+
+  async loadChannel() {
+    const { channel } = get();
+    if (channel) return channel;
+    const buildChannel = await invoke<UpdateChannel>("update_channel");
+    const chosen = get().channel ?? savedChannel() ?? buildChannel;
+    set({ buildChannel, channel: chosen });
+    return chosen;
+  },
+
+  setChannel(channel) {
+    if (channel === get().channel) return;
+    saveChannel(channel);
+    const { status } = get();
+    if (status.kind === "installing" || status.kind === "installed") {
+      set({ channel });
+      return;
+    }
+    if (status.kind === "available") releaseResource(status.update);
+    set({ channel, status: { kind: "idle" } });
+    void get().checkForUpdate();
+  },
 
   async checkForUpdate(background = false) {
     const { kind } = get().status;
     if (kind !== "idle" && kind !== "current" && kind !== "failed") return;
 
+    const check = ++latestCheck;
     set({ status: { kind: "checking" } });
     try {
-      const update = await check({ timeout: 15_000 });
+      const channel = await get().loadChannel();
+      const metadata = await invoke<UpdateMetadata | null>("check_update", {
+        channel,
+        timeoutMs: 15_000,
+      });
+      const update = metadata && new Update(metadata);
+      if (check !== latestCheck) {
+        if (update) releaseResource(update);
+        return;
+      }
       set({ status: update ? { kind: "available", update } : { kind: "current" } });
     } catch {
+      if (check !== latestCheck) return;
       set({
         status: background
           ? { kind: "idle" }

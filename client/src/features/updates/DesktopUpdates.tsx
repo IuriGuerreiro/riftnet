@@ -2,8 +2,9 @@ import { Download, RotateCw, X } from "lucide-react";
 import { useEffect } from "react";
 
 import { Button } from "@/components/form";
+import { cn } from "@/lib/utils";
 
-import { desktopUpdatesEnabled, useDesktopUpdates } from "./updates";
+import { desktopUpdatesEnabled, type UpdateChannel, useDesktopUpdates } from "./updates";
 
 export function DesktopUpdateBanner() {
   if (!desktopUpdatesEnabled) return null;
@@ -148,24 +149,74 @@ function UpdateDetails({ className = "" }: { className?: string }) {
 export function DesktopUpdateSettings() {
   const { status, checkForUpdate } = useDesktopUpdates();
   if (!desktopUpdatesEnabled) return null;
-  if (status.kind !== "idle" && status.kind !== "checking" && status.kind !== "current") {
-    return <UpdateDetails />;
-  }
+  const busy = status.kind !== "idle" && status.kind !== "checking" && status.kind !== "current";
 
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={status.kind === "checking"}
-        onClick={() => void checkForUpdate()}
-      >
-        Check for updates
-      </Button>
-      <span role="status" className="text-xs text-fg-muted">
-        {status.kind === "checking" && "Checking…"}
-        {status.kind === "current" && "You’re up to date."}
-      </span>
+    <div className="space-y-3">
+      <UpdateChannelPicker />
+      {busy ? (
+        <UpdateDetails />
+      ) : (
+        <div className="flex flex-wrap items-center gap-2">
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={status.kind === "checking"}
+            onClick={() => void checkForUpdate()}
+          >
+            Check for updates
+          </Button>
+          <span role="status" className="text-xs text-fg-muted">
+            {status.kind === "checking" && "Checking…"}
+            {status.kind === "current" && "You’re up to date."}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const CHANNELS: { value: UpdateChannel; label: string; hint: string }[] = [
+  { value: "stable", label: "Stable", hint: "Tested releases." },
+  { value: "nightly", label: "Nightly", hint: "The latest build from main. May be broken." },
+];
+
+function UpdateChannelPicker() {
+  const { channel, buildChannel, status, loadChannel, setChannel } = useDesktopUpdates();
+
+  useEffect(() => {
+    void loadChannel().catch(() => {});
+  }, [loadChannel]);
+
+  const locked = !channel || status.kind === "installing" || status.kind === "installed";
+  return (
+    <div className="space-y-1.5">
+      <div role="radiogroup" aria-label="Update channel" className="grid gap-1.5 sm:grid-cols-2">
+        {CHANNELS.map((o) => (
+          <button
+            key={o.value}
+            type="button"
+            role="radio"
+            aria-checked={channel === o.value}
+            disabled={locked}
+            onClick={() => setChannel(o.value)}
+            className={cn(
+              "rounded-lg px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-60",
+              channel === o.value
+                ? "bg-brand/15 ring-1 ring-brand/30 ring-inset"
+                : "hover:bg-white/[0.04]",
+            )}
+          >
+            <span className="block font-medium">{o.label}</span>
+            <span className="block text-xs text-muted-foreground">{o.hint}</span>
+          </button>
+        ))}
+      </div>
+      {buildChannel === "nightly" && channel === "stable" && (
+        <p className="text-xs text-muted-foreground">
+          The latest stable release may be older than this nightly. Installing it moves you back.
+        </p>
+      )}
     </div>
   );
 }

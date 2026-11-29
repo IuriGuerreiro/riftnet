@@ -1,4 +1,5 @@
 mod share_play;
+mod updates;
 mod voice_shortcut;
 
 use tauri::Manager;
@@ -39,6 +40,8 @@ pub fn run() {
             share_play::share_play_arm,
             share_play::share_play_revoke,
             share_play::share_play_input,
+            updates::update_channel,
+            updates::check_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

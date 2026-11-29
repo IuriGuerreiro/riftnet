@@ -1,31 +1,56 @@
-import { check, Update } from "@tauri-apps/plugin-updater";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { invoke } from "@tauri-apps/api/core";
+import { Update } from "@tauri-apps/plugin-updater";
+import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
 import { useDesktopUpdates } from "./updates";
 
 vi.mock("../../platform", () => ({ platform: { kind: "desktop" } }));
-vi.mock("@tauri-apps/plugin-updater", { spy: true });
+vi.mock("@tauri-apps/api/core", { spy: true });
 
-function offerUpdate() {
-  const update = new Update({ rid: 1, currentVersion: "0.1.0", version: "0.1.1", rawJson: {} });
-  const download = vi.spyOn(update, "downloadAndInstall").mockResolvedValue();
-  const close = vi.spyOn(update, "close").mockResolvedValue();
-  vi.mocked(check).mockResolvedValueOnce(update);
-  return { download, close };
+const metadata = { rid: 1, currentVersion: "0.1.0", version: "0.1.1", rawJson: {} };
+
+function feeds(offers: Record<string, boolean>, buildChannel = "stable") {
+  vi.mocked(invoke).mockImplementation((command, args) => {
+    if (command === "update_channel") return Promise.resolve(buildChannel);
+    if (command === "check_update") {
+      const { channel } = args as { channel: string };
+      return Promise.resolve(offers[channel] ? metadata : null);
+    }
+    return Promise.reject(new Error(`Unexpected command ${command}`));
+  });
+}
+
+function checks() {
+  return vi.mocked(invoke).mock.calls.filter(([command]) => command === "check_update");
 }
 
 describe("desktop updates", () => {
+  let download: MockInstance<Update["downloadAndInstall"]>;
+  let close: MockInstance<Update["close"]>;
+
   beforeEach(() => {
     vi.clearAllMocks();
-    useDesktopUpdates.setState({ status: { kind: "idle" } });
+    const stored = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (key: string) => stored.get(key) ?? null,
+      setItem: (key: string, value: string) => stored.set(key, value),
+    });
+    download = vi.spyOn(Update.prototype, "downloadAndInstall").mockResolvedValue();
+    close = vi.spyOn(Update.prototype, "close").mockResolvedValue();
+    useDesktopUpdates.setState({ status: { kind: "idle" }, channel: null, buildChannel: null });
+    feeds({ stable: true });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
   });
 
   it("does not download after a check or after choosing Later", async () => {
-    const { download, close } = offerUpdate();
     const { checkForUpdate, dismiss, install } = useDesktopUpdates.getState();
 
     await Promise.all([checkForUpdate(true), checkForUpdate(true)]);
-    expect(check).toHaveBeenCalledTimes(1);
+    expect(checks()).toHaveLength(1);
     expect(useDesktopUpdates.getState().status.kind).toBe("available");
     expect(download).not.toHaveBeenCalled();
 
@@ -36,7 +61,6 @@ describe("desktop updates", () => {
   });
 
   it("installs once after consent and reports that restart is ready", async () => {
-    const { download, close } = offerUpdate();
     const { checkForUpdate, install } = useDesktopUpdates.getState();
 
     await checkForUpdate();
@@ -48,17 +72,57 @@ describe("desktop updates", () => {
   });
 
   it("lets the user check again after an install fails", async () => {
-    const first = offerUpdate();
-    first.download.mockRejectedValueOnce(new Error("invalid signature"));
+    download.mockRejectedValueOnce(new Error("invalid signature"));
     const { checkForUpdate, install } = useDesktopUpdates.getState();
 
     await checkForUpdate();
     await install();
-    expect(first.close).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
     expect(useDesktopUpdates.getState().status.kind).toBe("failed");
 
-    offerUpdate();
     await checkForUpdate();
     expect(useDesktopUpdates.getState().status.kind).toBe("available");
+  });
+
+  it("checks the build's channel until the user picks another, then remembers it", async () => {
+    feeds({ nightly: true }, "nightly");
+    await useDesktopUpdates.getState().checkForUpdate();
+    expect(checks().at(-1)?.[1]).toMatchObject({ channel: "nightly" });
+    expect(useDesktopUpdates.getState().status.kind).toBe("available");
+
+    useDesktopUpdates.getState().setChannel("stable");
+    await vi.waitFor(() => {
+      expect(useDesktopUpdates.getState().status.kind).toBe("current");
+    });
+    expect(checks().at(-1)?.[1]).toMatchObject({ channel: "stable" });
+    expect(close).toHaveBeenCalledOnce();
+
+    useDesktopUpdates.setState({ status: { kind: "idle" }, channel: null });
+    await useDesktopUpdates.getState().checkForUpdate();
+    expect(checks().at(-1)?.[1]).toMatchObject({ channel: "stable" });
+  });
+
+  it("drops the answer of a check that a channel switch replaced", async () => {
+    let answerStable: (value: typeof metadata) => void = () => {};
+    vi.mocked(invoke).mockImplementation((command, args) => {
+      if (command === "update_channel") return Promise.resolve("stable");
+      const { channel } = args as { channel: string };
+      if (channel === "stable") return new Promise((resolve) => (answerStable = resolve));
+      return Promise.resolve(null);
+    });
+
+    const first = useDesktopUpdates.getState().checkForUpdate();
+    await vi.waitFor(() => {
+      expect(checks()).toHaveLength(1);
+    });
+    useDesktopUpdates.getState().setChannel("nightly");
+    await vi.waitFor(() => {
+      expect(useDesktopUpdates.getState().status.kind).toBe("current");
+    });
+
+    answerStable(metadata);
+    await first;
+    expect(useDesktopUpdates.getState().status.kind).toBe("current");
+    expect(close).toHaveBeenCalledOnce();
   });
 });
