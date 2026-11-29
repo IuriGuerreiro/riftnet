@@ -68,6 +68,7 @@ interface ChatState {
   select: (ws: WsClient, conversationId: bigint) => Promise<void>;
   send: (ws: WsClient, myId: bigint, text: string, attachmentIds?: bigint[]) => Promise<void>;
   retry: (ws: WsClient, nonce: string) => Promise<void>;
+  retryAll: (ws: WsClient) => Promise<void>;
   dismiss: (nonce: string) => void;
   edit: (ws: WsClient, messageId: bigint, text: string) => Promise<boolean>;
   remove: (ws: WsClient, messageId: bigint) => Promise<boolean>;
@@ -497,6 +498,18 @@ export const useChat = create<ChatState>()((set, get) => {
         after: get().lastSeq[key(conversationId)] ?? 0n,
         order: ++sendCounter,
       });
+    },
+
+    retryAll: async (ws) => {
+      const conversationId = get().selected;
+      if (!conversationId) return;
+      const failed = (get().messages[key(conversationId)] ?? []).filter((m) => m.failed);
+      for (const m of failed) {
+        if (!m.nonce) continue;
+        await get().retry(ws, m.nonce);
+        const now = get().messages[key(conversationId)]?.find((x) => x.nonce === m.nonce);
+        if (now?.failed) return;
+      }
     },
 
     dismiss: (nonce) => {

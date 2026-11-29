@@ -139,3 +139,52 @@ describe("failed sends keep their place in time", () => {
     expect(texts()).toEqual(["a"]);
   });
 });
+
+describe("retryAll", () => {
+  it("resends failed messages oldest first and stops at the first new failure", async () => {
+    let fail = true;
+    let next = 2n;
+    const sent: string[] = [];
+    const ws = {
+      onPush: () => {},
+      request: (p: Payload) => {
+        const content = p.case === "sendMessage" ? p.value.content : new Uint8Array();
+        const text = new TextDecoder().decode(content);
+        sent.push(text);
+        if (fail || text === "y") return Promise.reject(new Error("rate limited"));
+        const seq = next++;
+        return Promise.resolve<Payload>({
+          case: "messageAck",
+          value: create(MessageAckSchema, {
+            message: create(MessageSchema, {
+              id: seq * 10n,
+              seq,
+              conversationId: 7n,
+              content,
+            }),
+          }),
+        });
+      },
+    } as unknown as WsClient;
+    useChat.setState({
+      selected: 7n,
+      replyingTo: null,
+      messages: { "7": [msg(1n, "a")] },
+      lastSeq: { "7": 1n },
+    });
+    for (const t of ["x", "y", "z"]) await useChat.getState().send(ws, 1n, t);
+    fail = false;
+    sent.length = 0;
+
+    await useChat.getState().retryAll(ws);
+
+    expect(sent).toEqual(["x", "y"]);
+    const list = useChat.getState().messages["7"] ?? [];
+    expect(list.map((m) => [m.text, m.failed === true])).toEqual([
+      ["a", false],
+      ["z", true],
+      ["x", false],
+      ["y", true],
+    ]);
+  });
+});
