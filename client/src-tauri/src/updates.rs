@@ -3,6 +3,7 @@ use tauri::{Manager, Runtime, Webview};
 
 const STABLE_FEED: &str = "/latest/download/latest.json";
 const NIGHTLY_FEED: &str = "/download/update-feed/nightly.json";
+const NO_RELEASE: &str = "no-release";
 
 #[derive(Serialize, Clone, Copy, PartialEq, Eq, Debug)]
 #[serde(rename_all = "lowercase")]
@@ -99,7 +100,10 @@ pub async fn check_update<R: Runtime>(
         .map_err(|e| e.to_string())?
         .check()
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| match e {
+            tauri_plugin_updater::Error::ReleaseNotFound => NO_RELEASE.to_owned(),
+            e => e.to_string(),
+        })?;
 
     Ok(update.map(|update| UpdateMetadata {
         current_version: update.current_version.clone(),

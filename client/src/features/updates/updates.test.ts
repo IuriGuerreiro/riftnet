@@ -125,4 +125,15 @@ describe("desktop updates", () => {
     expect(useDesktopUpdates.getState().status.kind).toBe("current");
     expect(close).toHaveBeenCalledOnce();
   });
+
+  it("reports an empty channel instead of failing", async () => {
+    vi.mocked(invoke).mockImplementation((command) => {
+      if (command === "update_channel") return Promise.resolve("nightly");
+      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
+      return Promise.reject("no-release");
+    });
+
+    await useDesktopUpdates.getState().checkForUpdate();
+    expect(useDesktopUpdates.getState().status).toEqual({ kind: "current", empty: true });
+  });
 });
