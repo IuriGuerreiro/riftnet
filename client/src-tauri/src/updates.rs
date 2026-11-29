@@ -1,6 +1,3 @@
-//! Update channels. A build ships with one feed, stable or nightly; the user may switch.
-//! The JS `Update` class wraps the stored resource, so the plugin still downloads and installs.
-
 use serde::Serialize;
 use tauri::{Manager, Runtime, Webview};
 
@@ -31,7 +28,6 @@ impl Channel {
     }
 }
 
-/// The build's own feed, split into the releases base URL and its channel.
 fn configured_feed(endpoint: &str) -> Option<(&str, Channel)> {
     [Channel::Stable, Channel::Nightly]
         .into_iter()
@@ -51,7 +47,7 @@ fn configured<R: Runtime>(webview: &Webview<R>) -> Result<(String, Channel), Str
     Ok((base.to_owned(), channel))
 }
 
-/// Switching channel may move to a lower version, such as nightly 0.0.3-nightly.x to stable 0.0.2.
+// WARN: switching channel may install a lower version, such as nightly 0.0.3-nightly.x to stable 0.0.2.
 fn should_install(current_is_nightly: bool, channel: Channel, newer: bool, same: bool) -> bool {
     let switching = current_is_nightly != (channel == Channel::Nightly);
     if switching { !same } else { newer }
@@ -67,7 +63,6 @@ pub struct UpdateMetadata {
     raw_json: serde_json::Value,
 }
 
-/// The channel this build was released on.
 #[tauri::command]
 pub fn update_channel<R: Runtime>(webview: Webview<R>) -> Result<Channel, String> {
     configured(&webview).map(|(_, channel)| channel)
@@ -145,11 +140,9 @@ mod tests {
 
     #[test]
     fn installs_newer_on_the_same_channel_and_any_other_version_when_switching() {
-        // Same channel: only newer.
         assert!(should_install(false, Channel::Stable, true, false));
         assert!(!should_install(false, Channel::Stable, false, false));
         assert!(!should_install(true, Channel::Nightly, false, false));
-        // Switching: older is fine, the same version is not.
         assert!(should_install(true, Channel::Stable, false, false));
         assert!(should_install(false, Channel::Nightly, true, false));
         assert!(!should_install(true, Channel::Stable, false, true));
