@@ -9,6 +9,8 @@ all-features = true
 unmaintained = "workspace"
 yanked = "deny"
 ignore = [
+  # https://github.com/dalek-cryptography/curve25519-dalek/issues/934
+  { id = "RUSTSEC-2026-0620", reason = "AVX-512 backend disabled by .cargo/config.toml; serial backend is unaffected. Remove when ed25519-dalek supports a patched curve25519-dalek." },
   # chrono: unmaintained, not vulnerable. sqlx and scylla depend on it, so it cannot be dropped yet.
   { id = "RUSTSEC-2026-0543", reason = "transitive via sqlx and scylla; unmaintained only" },
 ]
