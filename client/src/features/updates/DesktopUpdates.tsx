@@ -147,7 +147,7 @@ function UpdateDetails({ className = "" }: { className?: string }) {
 }
 
 export function DesktopUpdateSettings() {
-  const { status, checkForUpdate } = useDesktopUpdates();
+  const { status, channel, checkForUpdate } = useDesktopUpdates();
   if (!desktopUpdatesEnabled) return null;
   const busy = status.kind !== "idle" && status.kind !== "checking" && status.kind !== "current";
 
@@ -168,7 +168,10 @@ export function DesktopUpdateSettings() {
           </Button>
           <span role="status" className="text-xs text-fg-muted">
             {status.kind === "checking" && "Checking…"}
-            {status.kind === "current" && "You’re up to date."}
+            {status.kind === "current" &&
+              (status.empty
+                ? `No ${channel === "nightly" ? "nightly" : "stable"} release yet.`
+                : "You’re up to date.")}
           </span>
         </div>
       )}
