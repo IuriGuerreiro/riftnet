@@ -28,6 +28,7 @@ import { isOnlyEmoji } from "@/features/emoji/data";
 import { Emoji } from "@/features/emoji/Emoji";
 import { EmojiText } from "@/features/emoji/EmojiText";
 import { Attachments } from "@/features/media/Attachments";
+import { YouTubeEmbeds } from "@/features/media/YouTubeEmbeds";
 import { ReactionChipButton } from "@/features/reactions/ReactionChipButton";
 import { ReactionPicker } from "@/features/reactions/ReactionPicker";
 import { useNameFor } from "@/features/session/useRealtime";
@@ -107,7 +108,7 @@ export function MessageRow({
   onDelete: (m: ChatMessage) => void;
 }) {
   const ws = useConnection((s) => s.ws);
-  const { edit, setReplyingTo, toggleReaction } = useChat();
+  const { edit, setReplyingTo, toggleReaction, retry, dismiss } = useChat();
   const nameFor = useNameFor();
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<"toolbar" | "row" | null>(null);
@@ -210,6 +211,8 @@ export function MessageRow({
             )
           )}
 
+          {m.text && !editing && !m.pending && !m.failed && <YouTubeEmbeds text={m.text} />}
+
           {m.attachments?.length ? (
             <Attachments items={m.attachments} authorId={m.authorId} time={formatStamp(time)} />
           ) : null}
@@ -217,6 +220,25 @@ export function MessageRow({
           {m.failed && (
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-destructive">
               <CircleAlert className="size-3.5" /> Message failed to send.
+              {m.nonce && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!ws}
+                    onClick={() => ws && m.nonce && void retry(ws, m.nonce)}
+                    className="font-medium underline-offset-2 hover:underline disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => m.nonce && dismiss(m.nonce)}
+                    className="text-muted-foreground underline-offset-2 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </>
+              )}
             </p>
           )}
 
