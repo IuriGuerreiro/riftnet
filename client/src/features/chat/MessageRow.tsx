@@ -108,7 +108,7 @@ export function MessageRow({
   onDelete: (m: ChatMessage) => void;
 }) {
   const ws = useConnection((s) => s.ws);
-  const { edit, setReplyingTo, toggleReaction } = useChat();
+  const { edit, setReplyingTo, toggleReaction, retry, dismiss } = useChat();
   const nameFor = useNameFor();
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<"toolbar" | "row" | null>(null);
@@ -220,6 +220,25 @@ export function MessageRow({
           {m.failed && (
             <p className="mt-0.5 flex items-center gap-1.5 text-xs text-destructive">
               <CircleAlert className="size-3.5" /> Message failed to send.
+              {m.nonce && (
+                <>
+                  <button
+                    type="button"
+                    disabled={!ws}
+                    onClick={() => ws && m.nonce && void retry(ws, m.nonce)}
+                    className="font-medium underline-offset-2 hover:underline disabled:opacity-50"
+                  >
+                    Retry
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => m.nonce && dismiss(m.nonce)}
+                    className="text-muted-foreground underline-offset-2 hover:underline"
+                  >
+                    Dismiss
+                  </button>
+                </>
+              )}
             </p>
           )}
 

@@ -9,6 +9,7 @@ import { ChatComposer } from "./ChatComposer";
 import { ChatHeader } from "./ChatHeader";
 import { ChatIntro } from "./ChatIntro";
 import { MessageList } from "./MessageList";
+import { RetryAllBar } from "./RetryAllBar";
 
 export function ChatPane() {
   const me = useConnection((state) => state.user);
@@ -48,6 +49,7 @@ export function ChatPane() {
           myId={me?.id}
           intro={<ChatIntro conversation={selected} />}
         />
+        <RetryAllBar conversationId={selected.id} />
         <ChatComposer
           key={selected.id.toString()}
           conversation={selected}
