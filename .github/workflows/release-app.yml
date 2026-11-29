@@ -21,7 +21,18 @@ env:
   RELEASE_NOTES: ${{ inputs.notes }}
 
 jobs:
+  branch:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require the prod branch
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/prod ]]; then
+            echo "Stable releases run from prod only. Use the Nightly workflow for main." >&2
+            exit 1
+          fi
+
   ci:
+    needs: branch
     uses: ./.github/workflows/ci.yml
 
   build:
@@ -133,10 +144,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          if [[ "$GITHUB_REF" != refs/heads/prod ]]; then
-            echo "Dispatch draft releases from the prod branch." >&2
-            exit 1
-          fi
           # Installed apps download updates anonymously, so the repository must be public.
           if [[ "$(gh repo view --json visibility --jq .visibility)" != PUBLIC ]]; then
             echo "Make this repository public before publishing desktop releases." >&2
