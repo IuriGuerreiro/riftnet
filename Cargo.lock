@@ -93,7 +93,7 @@ checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
 name = "api"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -1071,7 +1071,7 @@ dependencies = [
 
 [[package]]
 name = "client-core"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "protocol",
 ]
@@ -1113,7 +1113,7 @@ dependencies = [
 
 [[package]]
 name = "common"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -1553,7 +1553,7 @@ dependencies = [
 
 [[package]]
 name = "desktop"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "client-core",
  "enigo",
@@ -3313,7 +3313,7 @@ checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
 name = "loadtest"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "api",
@@ -3458,7 +3458,7 @@ dependencies = [
 
 [[package]]
 name = "media"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "anyhow",
  "async-nats",
@@ -4664,7 +4664,7 @@ dependencies = [
 
 [[package]]
 name = "protocol"
-version = "0.1.0"
+version = "0.0.1"
 dependencies = [
  "prost 0.13.5",
  "prost-build",
