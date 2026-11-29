@@ -134,6 +134,16 @@ The Release app workflow builds a Windows x64 installer and publishes it to this
 3. Verify the draft includes the installer, its signature, and `latest.json`. Publish it as the latest stable release when verification passes.
 4. For the first rollout, share the installer with existing users for a manual upgrade. Later releases appear in **Check for updates**.
 
+### Nightly builds
+
+The **Nightly** workflow builds a signed Windows installer from `main` and publishes it as a GitHub pre-release. Stable releases are unchanged.
+
+- **When:** every night at 03:07 UTC, only if `main` changed since the last nightly, or on demand with **Run workflow** on `main`. Set the Actions variable `PAUSE_NIGHTLY` to `true` to stop the scheduled runs.
+- **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.1.1-nightly.20261129.12`. Each nightly gets its own tag and is never marked as the latest release.
+- **Assets:** the installer, its updater signature, and GitHub's source archives for the tag.
+- **Updates:** nightly installs read `nightly.json` from the `update-feed` pre-release, which each nightly overwrites. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
+- **Signing:** it uses the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variables `TAURI_UPDATER_PUBLIC_KEY`, `PROD_API_HTTP` and `PROD_API_WS`. The installer has no Windows code signing, so SmartScreen warns on install.
+
 ### Old update feed (`adept-releases`)
 
 v0.1.0 was published to the separate repository `IuriGuerreiro/adept-releases`, and that version checks it for updates. After each release here, copy its `latest.json` there so those installs still find the update. The download URLs inside it point to this repository:

@@ -1,0 +1,161 @@
+name: Nightly
+
+on:
+  schedule:
+    - cron: "7 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-nightly
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      release: ${{ steps.decide.outputs.release }}
+      version: ${{ steps.decide.outputs.version }}
+      tag: ${{ steps.decide.outputs.tag }}
+      asset: ${{ steps.decide.outputs.asset }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Decide whether to build
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PAUSE_NIGHTLY: ${{ vars.PAUSE_NIGHTLY }}
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Nightly builds run from main only." >&2
+            exit 1
+          fi
+          release=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            if [[ "$PAUSE_NIGHTLY" == true ]]; then
+              echo "PAUSE_NIGHTLY is set. Skipping."
+              release=false
+            fi
+            last=$(gh release list --exclude-drafts --limit 100 --json tagName,publishedAt \
+              --jq '[.[] | select(.tagName | test("-nightly\\."))] | sort_by(.publishedAt) | last | .tagName // empty')
+            if [[ -n "$last" && "$(git rev-list -n 1 "$last")" == "$GITHUB_SHA" ]]; then
+              echo "main has not changed since $last. Skipping."
+              release=false
+            fi
+          fi
+          version=$(node tools/release/nightly.mjs version)
+          {
+            echo "release=$release"
+            echo "version=$version"
+            echo "tag=v$version"
+            echo "asset=$(node tools/release/nightly.mjs asset)"
+          } >> "$GITHUB_OUTPUT"
+          echo "Nightly $version, release=$release"
+
+  ci:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [gate, ci]
+    runs-on: windows-2025
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
+      VITE_API_WS: ${{ vars.PROD_API_WS }}
+      VITE_DESKTOP_UPDATES: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - name: Configure the nightly updater
+        env:
+          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
+        run: node tools/release/nightly.mjs config "${{ needs.gate.outputs.version }}" "${{ runner.temp }}/nightly.json"
+      - name: Build and sign the installer
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: pnpm --filter client tauri build --config "${{ runner.temp }}/nightly.json" --bundles nsis -- --locked
+      - name: Stage the installer and signature
+        shell: bash
+        env:
+          ASSET: ${{ needs.gate.outputs.asset }}
+        run: |
+          shopt -s nullglob
+          bundles=(target/release/bundle/nsis/*-setup.exe)
+          if (( ${#bundles[@]} != 1 )) || [[ ! -s "${bundles[0]}.sig" ]]; then
+            echo "Expected one installer and its signature" >&2
+            exit 1
+          fi
+          mkdir nightly-assets
+          cp "${bundles[0]}" "nightly-assets/$ASSET"
+          cp "${bundles[0]}.sig" "nightly-assets/$ASSET.sig"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-windows
+          path: nightly-assets/*
+          if-no-files-found: error
+
+  release:
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.gate.outputs.version }}
+      TAG: ${{ needs.gate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: nightly-windows
+          path: nightly-assets
+      - name: Write the update feed
+        working-directory: nightly-assets
+        run: node ../tools/release/nightly.mjs manifest "$VERSION" "$TAG"
+      - name: Publish the nightly pre-release
+        working-directory: nightly-assets
+        run: |
+          gh release create "$TAG" ./*.exe ./*.sig \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --latest=false \
+            --title "Nightly $VERSION" \
+            --notes "Automatic nightly build of ${GITHUB_SHA::12} from main. Nightly installs update to the next nightly."
+      - name: Point the update feed at this nightly
+        working-directory: nightly-assets
+        run: |
+          if ! gh release view update-feed > /dev/null 2>&1; then
+            gh release create update-feed \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --latest=false \
+              --title "Nightly update feed" \
+              --notes "Holds nightly.json for nightly installs. Do not delete."
+          fi
+          gh release upload update-feed nightly.json --clobber
