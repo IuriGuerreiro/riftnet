@@ -42,6 +42,9 @@ export interface ChatMessage {
   reactions?: ReactionChip[];
   pending?: boolean;
   failed?: boolean;
+  after?: bigint;
+  order?: number;
+  attachmentIds?: bigint[];
 }
 
 interface ChatState {
@@ -64,6 +67,8 @@ interface ChatState {
   openDm: (ws: WsClient, username: string) => Promise<void>;
   select: (ws: WsClient, conversationId: bigint) => Promise<void>;
   send: (ws: WsClient, myId: bigint, text: string, attachmentIds?: bigint[]) => Promise<void>;
+  retry: (ws: WsClient, nonce: string) => Promise<void>;
+  dismiss: (nonce: string) => void;
   edit: (ws: WsClient, messageId: bigint, text: string) => Promise<boolean>;
   remove: (ws: WsClient, messageId: bigint) => Promise<boolean>;
   toggleReaction: (ws: WsClient, messageId: bigint, emoji: string) => Promise<void>;
@@ -101,6 +106,25 @@ export function replyTarget(
 
 const MAX_JUMP_PAGES = 20;
 
+let sendCounter = 0;
+
+// INVARIANT: failed sends sit after the newest message seen when sent; in-flight ones stay last.
+function timelineKey(m: ChatMessage): [bigint | null, number, number] {
+  if (m.id !== 0n) return [m.seq, 0, 0];
+  return [m.failed ? (m.after ?? 0n) : null, 1, m.order ?? 0];
+}
+
+export function byTimeline(a: ChatMessage, b: ChatMessage): number {
+  const [pa, ra, oa] = timelineKey(a);
+  const [pb, rb, ob] = timelineKey(b);
+  if (pa !== pb) {
+    if (pa === null) return 1;
+    if (pb === null) return -1;
+    return pa < pb ? -1 : 1;
+  }
+  return ra - rb || oa - ob;
+}
+
 export const isGroup = (c: Conversation) => c.kind === ConversationKind.GROUP;
 
 export const useChat = create<ChatState>()((set, get) => {
@@ -116,11 +140,42 @@ export const useChat = create<ChatState>()((set, get) => {
       }) as ChatMessage;
       list = [...list.filter((x) => !same(x)), merged];
     }
-    list.sort((a, b) => (a.pending ? 1 : 0) - (b.pending ? 1 : 0) || Number(a.seq - b.seq));
+    list.sort(byTimeline);
     const seen = incoming
       .filter((m) => !m.pending)
       .reduce((max, m) => (m.seq > max ? m.seq : max), get().lastSeq[k] ?? 0n);
     set((s) => ({ messages: { ...s.messages, [k]: list }, lastSeq: { ...s.lastSeq, [k]: seen } }));
+  }
+
+  async function deliver(ws: WsClient, conversationId: bigint, local: ChatMessage) {
+    const { nonce, text, replyTo, attachmentIds = [] } = local;
+    addMessages(conversationId, [{ ...local, pending: true, failed: false }]);
+    try {
+      const reply = await ws.request({
+        case: "sendMessage",
+        value: createProto(SendMessageSchema, {
+          conversationId,
+          content: enc.encode(text),
+          nonce,
+          attachmentIds,
+          replyTo: replyTo ?? 0n,
+        }),
+      });
+      if (reply.case === "messageAck" && reply.value.message) {
+        addMessages(conversationId, [
+          { ...toChat(reply.value.message), nonce, pending: false, failed: false },
+        ]);
+      }
+    } catch (e) {
+      const order = local.order ?? 0;
+      const sentBefore = (get().messages[key(conversationId)] ?? [])
+        .filter((m) => m.id !== 0n && m.order !== undefined && m.order < order)
+        .reduce((max, m) => (m.seq > max ? m.seq : max), local.after ?? 0n);
+      addMessages(conversationId, [
+        { ...local, id: 0n, seq: 0n, after: sentBefore, pending: true, failed: true },
+      ]);
+      set({ error: (e as Error).message });
+    }
   }
 
   function setReactions(
@@ -417,32 +472,43 @@ export const useChat = create<ChatState>()((set, get) => {
     send: async (ws, myId, text, attachmentIds = []) => {
       const conversationId = get().selected;
       if (!conversationId || (!text.trim() && !attachmentIds.length)) return;
-      const nonce = crypto.randomUUID();
       const replyTo = get().replyingTo ?? undefined;
       set({ replyingTo: null });
-      addMessages(conversationId, [
-        { id: 0n, nonce, seq: 0n, authorId: myId, text, replyTo, pending: true },
-      ]);
-      try {
-        const reply = await ws.request({
-          case: "sendMessage",
-          value: createProto(SendMessageSchema, {
-            conversationId,
-            content: enc.encode(text),
-            nonce,
-            attachmentIds,
-            replyTo: replyTo ?? 0n,
-          }),
-        });
-        if (reply.case === "messageAck" && reply.value.message) {
-          addMessages(conversationId, [{ ...toChat(reply.value.message), nonce, pending: false }]);
-        }
-      } catch (e) {
-        addMessages(conversationId, [
-          { id: 0n, nonce, seq: 0n, authorId: myId, text, replyTo, pending: true, failed: true },
-        ]);
-        set({ error: (e as Error).message });
-      }
+      await deliver(ws, conversationId, {
+        id: 0n,
+        nonce: crypto.randomUUID(),
+        seq: 0n,
+        authorId: myId,
+        text,
+        replyTo,
+        attachmentIds,
+        after: get().lastSeq[key(conversationId)] ?? 0n,
+        order: ++sendCounter,
+      });
+    },
+
+    retry: async (ws, nonce) => {
+      const conversationId = get().selected;
+      if (!conversationId) return;
+      const m = get().messages[key(conversationId)]?.find((x) => x.nonce === nonce);
+      if (!m?.failed) return;
+      await deliver(ws, conversationId, {
+        ...m,
+        after: get().lastSeq[key(conversationId)] ?? 0n,
+        order: ++sendCounter,
+      });
+    },
+
+    dismiss: (nonce) => {
+      const conversationId = get().selected;
+      if (!conversationId) return;
+      const k = key(conversationId);
+      set((s) => ({
+        messages: {
+          ...s.messages,
+          [k]: (s.messages[k] ?? []).filter((m) => !(m.failed && m.nonce === nonce)),
+        },
+      }));
     },
 
     edit: async (ws, messageId, text) => {
