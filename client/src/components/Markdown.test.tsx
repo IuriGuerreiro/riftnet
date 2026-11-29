@@ -41,6 +41,21 @@ describe("Markdown messages", () => {
     expect(html).toContain(">Copy</button>");
   });
 
+  it("renders # to ### headings with inline formatting", () => {
+    const html = render("# Title\n## Sub **bold**\n### Small #\ntext after");
+    expect(html).toMatch(/<h1[^>]*>Title<\/h1>/);
+    expect(html).toMatch(/<h2[^>]*>Sub <strong[^>]*>bold<\/strong><\/h2>/);
+    expect(html).toMatch(/<h3[^>]*>Small<\/h3>/);
+    expect(html).toContain("<p>text after</p>");
+  });
+
+  it.each(["#### four", "#hashtag", "C# rocks", "\\# escaped", "# "])(
+    "keeps non-headings as text (%s)",
+    (text) => {
+      expect(render(text)).not.toMatch(/<h[1-6]/);
+    },
+  );
+
   it("hides spoilers behind an accessible button", () => {
     const html = render("||secret https://example.com||");
     expect(html).toContain('aria-expanded="false"');
