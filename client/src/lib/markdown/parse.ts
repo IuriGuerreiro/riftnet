@@ -42,6 +42,10 @@ function bareUrlText(text: string) {
   return trimmed.slice(0, trimmed.length - Math.min(trailing, Math.max(0, closes - opens)));
 }
 
+function isWordChar(char: string) {
+  return /[\p{L}\p{N}]/u.test(char);
+}
+
 interface FormatFrame {
   delimiter: string;
   kind: Format;
@@ -84,8 +88,13 @@ function parseInline(text: string): Inline[] {
         if (
           frame &&
           delimiter.startsWith(frame.delimiter) &&
+          frame.children.length > 0 &&
           offset > 0 &&
-          !/\s/.test(text.charAt(offset - 1))
+          !/\s/.test(text.charAt(offset - 1)) &&
+          !(
+            frame.delimiter.startsWith("_") &&
+            isWordChar(text.charAt(offset + frame.delimiter.length))
+          )
         ) {
           const closed = frame;
           frame = closed.parent;
@@ -98,7 +107,8 @@ function parseInline(text: string): Inline[] {
         const kind = formats.get(marker);
         const next = text.charAt(offset + marker.length);
         const depth = (frame?.depth ?? 0) + 1;
-        if (!kind || !next || /\s/.test(next) || depth > maxDepth) {
+        const intraword = marker.startsWith("_") && isWordChar(text.charAt(offset - 1));
+        if (!kind || !next || /\s/.test(next) || intraword || depth > maxDepth) {
           current().push(delimiter);
           break;
         }

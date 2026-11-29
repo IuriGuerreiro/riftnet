@@ -15,6 +15,23 @@ describe("Markdown messages", () => {
     expect(html).toContain(">**code**</code>");
   });
 
+  it.each([
+    ["snake_case_word", "<p>snake_case_word</p>"],
+    ["my_file.txt and other_file.txt", "<p>my_file.txt and other_file.txt</p>"],
+    ["x__y__z", "<p>x__y__z</p>"],
+    ["_foo_bar", "<p>_foo_bar</p>"],
+    ["****", "<p>****</p>"],
+  ])("keeps underscores inside words and empty markers as text (%s)", (text, expected) => {
+    expect(render(text)).toContain(expected);
+  });
+
+  it("still formats underscores at word edges", () => {
+    const html = render("_italic_, __bold__ and (_wrapped_)");
+    expect(html).toMatch(/<em>italic<\/em>,/);
+    expect(html).toMatch(/<strong[^>]*>bold<\/strong>/);
+    expect(html).toContain("(<em>wrapped</em>)");
+  });
+
   it("renders quotes, ordered and unordered lists, and fenced code", () => {
     const html = render("> **quote**\n\n3. first\n4. second\n\n- item\n\n```js\n<b>\n```");
     expect(html).toMatch(/<blockquote[^>]*><p><strong[^>]*>quote<\/strong>/);
