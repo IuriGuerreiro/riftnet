@@ -142,11 +142,28 @@ function renderInline(nodes: Inline[]): ReactNode {
   });
 }
 
+const headings = {
+  1: { Tag: "h1", className: "mt-2 mb-1 text-2xl" },
+  2: { Tag: "h2", className: "mt-2 mb-1 text-xl" },
+  3: { Tag: "h3", className: "mt-1.5 mb-0.5 text-base" },
+} as const;
+
 function renderBlocks(blocks: Block[]): ReactNode {
   return blocks.map((block, index) => {
     switch (block.kind) {
       case "paragraph":
         return <p key={index}>{renderInline(block.children)}</p>;
+      case "heading": {
+        const { Tag, className } = headings[block.level];
+        return (
+          <Tag
+            key={index}
+            className={`${className} font-display leading-snug font-bold text-foreground`}
+          >
+            {renderInline(block.children)}
+          </Tag>
+        );
+      }
       case "code":
         return <CodeBlock key={index} language={block.language} text={block.text} />;
       case "quote":

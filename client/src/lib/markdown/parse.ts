@@ -8,6 +8,7 @@ export type Inline =
 
 export type Block =
   | { kind: "paragraph"; children: Inline[] }
+  | { kind: "heading"; level: 1 | 2 | 3; children: Inline[] }
   | { kind: "quote"; children: Block[] }
   | { kind: "code"; language: string; text: string }
   | { kind: "list"; start: number | null; items: Inline[][] };
@@ -40,6 +41,10 @@ function bareUrlText(text: string) {
   const closes = trimmed.split(")").length;
   const trailing = /\)+$/.exec(trimmed)?.[0].length ?? 0;
   return trimmed.slice(0, trimmed.length - Math.min(trailing, Math.max(0, closes - opens)));
+}
+
+function isWordChar(char: string) {
+  return /[\p{L}\p{N}]/u.test(char);
 }
 
 interface FormatFrame {
@@ -84,8 +89,13 @@ function parseInline(text: string): Inline[] {
         if (
           frame &&
           delimiter.startsWith(frame.delimiter) &&
+          frame.children.length > 0 &&
           offset > 0 &&
-          !/\s/.test(text.charAt(offset - 1))
+          !/\s/.test(text.charAt(offset - 1)) &&
+          !(
+            frame.delimiter.startsWith("_") &&
+            isWordChar(text.charAt(offset + frame.delimiter.length))
+          )
         ) {
           const closed = frame;
           frame = closed.parent;
@@ -98,7 +108,8 @@ function parseInline(text: string): Inline[] {
         const kind = formats.get(marker);
         const next = text.charAt(offset + marker.length);
         const depth = (frame?.depth ?? 0) + 1;
-        if (!kind || !next || /\s/.test(next) || depth > maxDepth) {
+        const intraword = marker.startsWith("_") && isWordChar(text.charAt(offset - 1));
+        if (!kind || !next || /\s/.test(next) || intraword || depth > maxDepth) {
           current().push(delimiter);
           break;
         }
@@ -120,6 +131,7 @@ function parseInline(text: string): Inline[] {
 const fence = /^ {0,3}(`{3,}|~{3,})[ \t]*([\w+#.-]*)[ \t]*$/;
 const quote = /^ {0,3}>[ \t]?/;
 const listItem = /^ {0,3}(?:([0-9]{1,9})\.|[-*+])[ \t]+(.*)$/;
+const heading = /^ {0,3}(#{1,3})[ \t]+(.*?)(?:[ \t]+#+)?[ \t]*$/;
 
 function parseBlocks(lines: string[], depth: number): Block[] {
   if (depth >= maxDepth) return [{ kind: "paragraph", children: [lines.join("\n")] }];
@@ -131,6 +143,7 @@ function parseBlocks(lines: string[], depth: number): Block[] {
     const opening = fence.exec(line);
     const marker = opening?.[1];
     const item = listItem.exec(line);
+    const title = heading.exec(line);
     if (!line.trim()) {
       blocks.push({ kind: "paragraph", children: ["\n"] });
       index++;
@@ -147,6 +160,13 @@ function parseBlocks(lines: string[], depth: number): Block[] {
         language: opening[2]?.toLowerCase() ?? "",
         text: code.join("\n"),
       });
+    } else if (title?.[2]) {
+      blocks.push({
+        kind: "heading",
+        level: title[1]?.length === 1 ? 1 : title[1]?.length === 2 ? 2 : 3,
+        children: parseInline(title[2]),
+      });
+      index++;
     } else if (quote.test(line)) {
       const quoted: string[] = [];
       while (quote.test(lines[index] ?? "")) {
@@ -168,7 +188,9 @@ function parseBlocks(lines: string[], depth: number): Block[] {
       const paragraph = [line];
       index++;
       for (let next = lines[index]; next?.trim(); next = lines[++index]) {
-        if (fence.test(next) || quote.test(next) || listItem.test(next)) break;
+        if (fence.test(next) || quote.test(next) || listItem.test(next) || heading.test(next)) {
+          break;
+        }
         paragraph.push(next);
       }
       blocks.push({ kind: "paragraph", children: parseInline(paragraph.join("\n")) });
