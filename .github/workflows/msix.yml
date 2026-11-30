@@ -1,0 +1,57 @@
+name: Build MSIX
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - .github/workflows/msix.yml
+      - tools/release/msix.ps1
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
+      VITE_API_WS: ${{ vars.PROD_API_WS }}
+      VITE_DESKTOP_UPDATES: "0"
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '--cfg=curve25519_dalek_backend="serial" -C target-feature=+crt-static'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check production API URLs
+        shell: bash
+        run: |
+          node <<'JS'
+          for (const [name, protocol] of [['VITE_API_HTTP', 'https:'], ['VITE_API_WS', 'wss:']]) {
+            if (URL.parse(process.env[name])?.protocol !== protocol) {
+              throw new Error(`Set the production URL for ${name}.`);
+            }
+          }
+          JS
+      - run: pnpm install --frozen-lockfile
+      - name: Build the Windows app without the standalone updater
+        run: pnpm --filter client tauri build --no-bundle --target x86_64-pc-windows-msvc -- --locked
+      - name: Package and validate MSIX
+        env:
+          STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}
+          STORE_PUBLISHER: ${{ vars.STORE_PUBLISHER }}
+          STORE_PUBLISHER_DISPLAY_NAME: ${{ vars.STORE_PUBLISHER_DISPLAY_NAME }}
+        run: ./tools/release/msix.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftnet-windows-x64-msix
+          path: target/release/msix/*
+          if-no-files-found: error
