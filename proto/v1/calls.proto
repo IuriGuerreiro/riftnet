@@ -19,6 +19,36 @@ message Call {
   repeated uint64 controllable_user_ids = 7;
   // Share Play: at most one controller per call. Unset = nobody.
   CallControlState control = 8;
+  // Watch Together: the YouTube video everyone in the call is watching.
+  // Unset = nothing playing. Never set while someone shares their screen.
+  WatchState watch = 9;
+}
+
+enum WatchAction {
+  WATCH_ACTION_UNSPECIFIED = 0;
+  WATCH_ACTION_LOAD = 1; // start a video (or switch to another one)
+  WATCH_ACTION_PLAY = 2;
+  WATCH_ACTION_PAUSE = 3;
+  WATCH_ACTION_SEEK = 4;
+  WATCH_ACTION_STOP = 5; // close the player for everyone
+}
+
+message WatchState {
+  // New for every action. A client applies play/pause/seek only when it changes.
+  uint64 id = 1;
+  // An 11-character YouTube video id, never a raw URL.
+  string video_id = 2;
+  bool playing = 3;
+  // Playback position at updated_at_ms. While playing, the live position is
+  // position_ms + (server_now_ms - updated_at_ms) + time since this arrived.
+  uint64 position_ms = 4;
+  uint64 updated_at_ms = 5;
+  // Server clock when this message was built, so clients need no clock sync.
+  uint64 server_now_ms = 6;
+  uint64 started_by = 7;
+  // Who sent the last action, and what it was ("Ana paused").
+  uint64 actor_id = 8;
+  WatchAction last_action = 9;
 }
 
 message CallControlState {
@@ -71,6 +101,17 @@ message CallControl {
   uint64 user_id = 3;
   // GRANT/DENY: CallControlState.request_id being answered.
   uint64 request_id = 4;
+}
+
+// Watch Together. Any participant can send any action. Reply: CallResult.
+// Everyone gets CallUpdated.
+message CallWatch {
+  uint64 call_id = 1;
+  WatchAction action = 2;
+  // LOAD only.
+  string video_id = 3;
+  // LOAD/PLAY/PAUSE/SEEK: the sender's player position.
+  uint64 position_ms = 4;
 }
 
 message CallResult {

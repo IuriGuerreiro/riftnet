@@ -124,6 +124,14 @@ pub async fn dispatch(
                 .await,
         ),
         Payload::CallControl(req) => call_control(state, session, req).await,
+        Payload::CallWatch(req) => {
+            state.limiter.check(
+                &format!("call_watch:user:{}", session.user_id),
+                90,
+                Duration::from_secs(60),
+            )?;
+            call_watch(state, session, req).await
+        }
         Payload::CallLeave(req) => call_result(
             state
                 .calls
@@ -462,6 +470,40 @@ async fn call_control(
         state
             .calls
             .control(
+                session.user_id,
+                session.connection_id,
+                req.call_id as i64,
+                action,
+            )
+            .await,
+    )
+}
+
+async fn call_watch(
+    state: &AppState,
+    session: &Session,
+    req: v1::CallWatch,
+) -> Result<Payload, ApiError> {
+    use crate::features::calls::models::WatchAction;
+    use v1::WatchAction as A;
+    let position_ms = req.position_ms;
+    let action = match A::try_from(req.action).unwrap_or(A::Unspecified) {
+        A::Load => WatchAction::Load {
+            video_id: req.video_id,
+            position_ms,
+        },
+        A::Play => WatchAction::Play { position_ms },
+        A::Pause => WatchAction::Pause { position_ms },
+        A::Seek => WatchAction::Seek { position_ms },
+        A::Stop => WatchAction::Stop,
+        A::Unspecified => {
+            return Err(ApiError::bad_request("bad_request", "unknown watch action"));
+        }
+    };
+    call_result(
+        state
+            .calls
+            .watch(
                 session.user_id,
                 session.connection_id,
                 req.call_id as i64,

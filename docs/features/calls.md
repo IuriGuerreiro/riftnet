@@ -12,3 +12,16 @@ In a direct message, choose **Call**. The recipient can accept or decline the in
 4. Choose **Hang up**. Confirm both sessions leave the call and audio stops.
 
 The [voice smoke](../../scripts/smoke-calls.sh) checks audio flow through the running stack. The journey above also checks the rendered controls and screen sharing.
+
+## Watch together (YouTube)
+
+During a call, choose **Watch together** (the clapperboard) and paste a YouTube link. Everyone in the call watches the same video, in sync, in the place where a shared screen would show.
+
+- Anyone in the call can play, pause, seek, switch the video, or **Stop for everyone**. A short notice says who did it, like "Ana paused".
+- Each person streams from YouTube themselves. Riftnet only syncs the state (`CallWatch` → `Call.watch`), and the server stores only the 11-character video id.
+- The volume slider on the video only changes your own volume.
+- You can't share your screen and watch together at the same time.
+- Players more than 1.5 s off are moved back in sync. Ads and buffering are per person, so you catch up afterwards.
+- The player keeps playing in a small window when you leave the call view. Hiding that window keeps the sound.
+
+To check it, join a call from two sessions, start a video, then pause, seek, and switch videos from each side.

@@ -28,6 +28,7 @@ import { useUi } from "@/stores/ui";
 import { ControlButton as ShareControl } from "./SharePlay";
 import { useCallInfo } from "./useCallInfo";
 import { controlView, useControlInput } from "./useControlInput";
+import { WatchButton, WatchSlot } from "./WatchTogether";
 
 function useHostId() {
   const current = useCalls((s) => s.current);
@@ -251,7 +252,8 @@ export function CallStage() {
   const { call, ringing, joined } = info;
   const me = myId();
   const someoneElseSharing = call.sharingUserIds.some((id) => id !== me);
-  const hasScreen = remoteScreen !== null || sharing;
+  const watching = call.watch !== undefined;
+  const hasScreen = remoteScreen !== null || sharing || watching;
 
   const person = (id: bigint, small?: boolean) => (
     <PersonTile
@@ -299,7 +301,9 @@ export function CallStage() {
         {hasScreen ? (
           <div className="flex h-full flex-col gap-3">
             <div className="flex min-h-0 flex-1 items-center justify-center overflow-hidden">
-              {remoteScreen ? (
+              {watching ? (
+                <WatchSlot />
+              ) : remoteScreen ? (
                 <ScreenTile ws={ws} />
               ) : (
                 <MyShareTile onStop={() => ws && void toggleShare(ws)} />
@@ -333,11 +337,12 @@ export function CallStage() {
           <StageButton
             label={sharing ? "Stop sharing" : "Share screen"}
             active={sharing}
-            disabled={!ws || !joined || (!sharing && someoneElseSharing)}
+            disabled={!ws || !joined || (!sharing && (someoneElseSharing || watching))}
             onClick={() => ws && void toggleShare(ws)}
           >
             <MonitorUp className="size-5" />
           </StageButton>
+          <WatchButton disabled={!ws || !joined || call.sharingUserIds.length > 0} />
           <span className="mx-1 h-8 w-px bg-white/10" />
           <StageButton
             label={ringing ? "Cancel call" : "Leave call"}
