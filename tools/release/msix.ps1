@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Executable = "$PSScriptRoot/../../target/x86_64-pc-windows-msvc/release/desktop.exe",
+    [string]$Executable = "$PSScriptRoot/../../target/x86_64-pc-windows-msvc/release/Riftnet.exe",
     [string]$OutputDirectory = "$PSScriptRoot/../../target/release/msix",
     [string]$IdentityName = $env:STORE_IDENTITY_NAME,
     [string]$Publisher = $env:STORE_PUBLISHER,
