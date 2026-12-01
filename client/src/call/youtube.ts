@@ -48,6 +48,8 @@ export function formatTime(ms: number): string {
   return h > 0 ? `${h}:${String(m).padStart(2, "0")}:${s}` : `${m}:${s}`;
 }
 
+export const LOAD_FAILED = -1;
+
 export const YTState = {
   UNSTARTED: -1,
   ENDED: 0,
@@ -72,57 +74,10 @@ export interface YTPlayer {
   destroy(): void;
 }
 
-interface YTPlayerOptions {
-  width: string;
-  height: string;
-  videoId: string;
-  playerVars: Record<string, string | number>;
-  events: {
-    onReady: () => void;
-    onStateChange: (e: { data: number }) => void;
-    onError: (e: { data: number }) => void;
-  };
-}
-
-export interface YTNamespace {
-  Player: new (el: HTMLElement, opts: YTPlayerOptions) => YTPlayer;
-}
-
-declare global {
-  interface Window {
-    YT?: YTNamespace;
-    onYouTubeIframeAPIReady?: () => void;
-  }
-}
-
-let loading: Promise<YTNamespace> | null = null;
-
-export function loadYouTubeApi(): Promise<YTNamespace> {
-  loading ??= new Promise<YTNamespace>((resolve, reject) => {
-    if (window.YT?.Player) {
-      resolve(window.YT);
-      return;
-    }
-    const previous = window.onYouTubeIframeAPIReady;
-    window.onYouTubeIframeAPIReady = () => {
-      previous?.();
-      if (window.YT) resolve(window.YT);
-    };
-    const script = document.createElement("script");
-    script.src = "https://www.youtube.com/iframe_api";
-    script.async = true;
-    script.onerror = () => {
-      loading = null;
-      script.remove();
-      reject(new Error("Couldn't load the YouTube player. Check your connection."));
-    };
-    document.head.append(script);
-  });
-  return loading;
-}
-
 export function playerErrorText(code: number): string {
   switch (code) {
+    case LOAD_FAILED:
+      return "Couldn't load the YouTube player. Check your connection.";
     case 2:
       return "That video link isn't valid.";
     case 100:

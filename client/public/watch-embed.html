@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <title>Riftnet player</title>
+    <style>
+      html,
+      body,
+      #player {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="player"></div>
+    <script>
+      // Hosts the YouTube player on an https origin so YouTube gets a referrer.
+      // The desktop app loads from tauri://, which YouTube rejects (error 153).
+      // Protocol v1. The desktop app and this page ship separately, so keep it stable.
+      (() => {
+        const TAG = "riftnetWatch";
+        const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
+        const parent = window.parent;
+        const videoId = new URLSearchParams(location.search).get("v") ?? "";
+        let player = null;
+
+        // Only state goes out, and anyone embedding this page sees just their own player.
+        const post = (msg) => parent.postMessage({ [TAG]: 1, ...msg }, "*");
+        const snapshot = () => ({
+          type: "time",
+          time: player.getCurrentTime(),
+          duration: player.getDuration(),
+          state: player.getPlayerState(),
+        });
+
+        if (parent === window || !VIDEO_ID.test(videoId)) {
+          post({ type: "error", code: 2 });
+          return;
+        }
+
+        window.addEventListener("message", (e) => {
+          const m = e.data;
+          if (e.source !== parent || !player || !m || m[TAG] !== 1) return;
+          switch (m.cmd) {
+            case "play":
+              player.playVideo();
+              break;
+            case "pause":
+              player.pauseVideo();
+              break;
+            case "seek":
+              player.seekTo(Number(m.seconds) || 0, true);
+              break;
+            case "load":
+            case "cue":
+              if (!VIDEO_ID.test(m.videoId)) return;
+              player[m.cmd === "load" ? "loadVideoById" : "cueVideoById"]({
+                videoId: m.videoId,
+                startSeconds: Number(m.seconds) || 0,
+              });
+              break;
+            case "volume":
+              player.setVolume(Number(m.volume) || 0);
+              break;
+            case "mute":
+              player.mute();
+              break;
+            case "unmute":
+              player.unMute();
+              break;
+            default:
+              return;
+          }
+          post(snapshot());
+        });
+
+        window.onYouTubeIframeAPIReady = () => {
+          const created = new YT.Player("player", {
+            width: "100%",
+            height: "100%",
+            videoId,
+            playerVars: { autoplay: 0, controls: 1, rel: 0, playsinline: 1 },
+            events: {
+              onReady: () => {
+                player = created;
+                post({ type: "ready" });
+                post(snapshot());
+                setInterval(() => post(snapshot()), 250);
+              },
+              onStateChange: (e) => {
+                post(snapshot());
+                post({ type: "state", state: e.data });
+              },
+              onError: (e) => post({ type: "error", code: e.data }),
+            },
+          });
+        };
+
+        const script = document.createElement("script");
+        script.src = "https://www.youtube.com/iframe_api";
+        script.onerror = () => post({ type: "error", code: -1 });
+        document.head.append(script);
+      })();
+    </script>
+  </body>
+</html>

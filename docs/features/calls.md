@@ -23,5 +23,6 @@ During a call, choose **Watch together** (the clapperboard) and paste a YouTube 
 - You can't share your screen and watch together at the same time.
 - Players more than 1.5 s off are moved back in sync. Ads and buffering are per person, so you catch up afterwards.
 - The player keeps playing in a small window when you leave the call view. Hiding that window keeps the sound.
+- The YouTube player runs inside `watch-embed.html` on the web app's origin (`platform.webUrl`), and the app controls it with `postMessage`. YouTube rejects embeds without an http(s) referrer (error 153), and the desktop app loads from `tauri://localhost`. The bridge ships with the web app, so its message format must stay compatible with older desktop builds.
 
 To check it, join a call from two sessions, start a video, then pause, seek, and switch videos from each side.

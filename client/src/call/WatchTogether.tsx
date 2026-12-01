@@ -19,6 +19,7 @@ import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 import { sendWatch, useWatch, WatchAction, type WatchNotice } from "@/stores/watch";
 
+import { BridgePlayer } from "./watchBridge";
 import {
   type Anchor,
   APPLY_SEEK_MS,
@@ -28,14 +29,7 @@ import {
   RESYNC_COOLDOWN_MS,
   targetMs,
 } from "./watchSync";
-import {
-  formatTime,
-  loadYouTubeApi,
-  parseYouTube,
-  playerErrorText,
-  type YTPlayer,
-  YTState,
-} from "./youtube";
+import { formatTime, parseYouTube, playerErrorText, type YTPlayer, YTState } from "./youtube";
 
 const TICK_MS = 500;
 const ECHO_WAIT_MS = 2500;
@@ -214,46 +208,31 @@ function PlayerShell({ stage }: { stage: boolean }) {
     if (!host || !first) return;
     const mount = document.createElement("div");
     host.append(mount);
-    let player: YTPlayer | null = null;
     let cancelled = false;
     let timer = 0;
     const fail = (text: string) =>
       setFailure({ videoId: useWatch.getState().anchor?.videoId ?? first.videoId, text });
-    loadYouTubeApi()
-      .then((YT) => {
+    const player: BridgePlayer = new BridgePlayer(mount, first.videoId, {
+      onReady: () => {
         if (cancelled) return;
-        const created = new YT.Player(mount, {
-          width: "100%",
-          height: "100%",
-          videoId: first.videoId,
-          playerVars: { autoplay: 0, controls: 1, rel: 0, playsinline: 1 },
-          events: {
-            onReady: () => {
-              if (cancelled) return;
-              playerRef.current = created;
-              const syncer = new Syncer(created, first.videoId, sendFromPlayer, setBlocked);
-              syncRef.current = syncer;
-              applyVolume(created);
-              const a = useWatch.getState().anchor;
-              if (a) syncer.apply(a);
-              timer = window.setInterval(() => syncer.tick(), TICK_MS);
-            },
-            onStateChange: (e) => syncRef.current?.onState(e.data),
-            onError: (e) => fail(playerErrorText(e.data)),
-          },
-        });
-        player = created;
-      })
-      .catch((e: unknown) => {
-        if (!cancelled) fail(e instanceof Error ? e.message : String(e));
-      });
+        playerRef.current = player;
+        const syncer = new Syncer(player, first.videoId, sendFromPlayer, setBlocked);
+        syncRef.current = syncer;
+        applyVolume(player);
+        const a = useWatch.getState().anchor;
+        if (a) syncer.apply(a);
+        timer = window.setInterval(() => syncer.tick(), TICK_MS);
+      },
+      onStateChange: (state) => syncRef.current?.onState(state),
+      onError: (code) => fail(playerErrorText(code)),
+    });
     return () => {
       cancelled = true;
       window.clearInterval(timer);
       syncRef.current?.dispose();
       syncRef.current = null;
       playerRef.current = null;
-      player?.destroy();
+      player.destroy();
       host.replaceChildren();
     };
   }, []);
@@ -312,16 +291,9 @@ function PlayerShell({ stage }: { stage: boolean }) {
         <div ref={hostRef} className="absolute inset-0 [&>iframe]:size-full" />
         <NoticePill />
         {blocked && !shownFailure && (
-          <button
-            type="button"
-            onClick={() => {
-              playerRef.current?.playVideo();
-              setBlocked(false);
-            }}
-            className="absolute inset-0 grid place-items-center bg-black/70 text-sm font-semibold text-white"
-          >
-            <span className="rounded-xl bg-brand-fill px-4 py-2">Click to join playback</span>
-          </button>
+          <span className="pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 rounded-xl bg-brand-fill px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-lg">
+            Press play to join
+          </span>
         )}
         {shownFailure && (
           <div className="absolute inset-0 grid place-items-center bg-black/85 p-4 text-center text-sm text-white">
