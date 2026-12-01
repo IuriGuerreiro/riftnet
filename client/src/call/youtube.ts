@@ -1,5 +1,6 @@
+import { parseEmbedUrl } from "@/features/media/embeds/providers";
+
 const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
-const ID_IN_PATH = new Set(["shorts", "embed", "live", "v"]);
 
 export interface YouTubeLink {
   videoId: string;
@@ -9,35 +10,10 @@ export interface YouTubeLink {
 export function parseYouTube(input: string): YouTubeLink | null {
   const text = input.trim();
   if (VIDEO_ID.test(text)) return { videoId: text, startMs: 0 };
-  let url: URL;
-  try {
-    url = new URL(/^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== "https:" && url.protocol !== "http:") return null;
-  const host = url.hostname.toLowerCase().replace(/^(www|m|music)\./, "");
-  const [, first = "", second = ""] = url.pathname.split("/");
-  let id: string | null = null;
-  if (host === "youtu.be") id = first;
-  else if (host === "youtube.com" || host === "youtube-nocookie.com") {
-    if (first === "watch") id = url.searchParams.get("v");
-    else if (ID_IN_PATH.has(first)) id = second;
-  }
-  if (!id || !VIDEO_ID.test(id)) return null;
-  return {
-    videoId: id,
-    startMs: parseStart(url.searchParams.get("t") ?? url.searchParams.get("start")),
-  };
-}
-
-export function parseStart(raw: string | null): number {
-  if (!raw) return 0;
-  if (/^\d+s?$/.test(raw)) return Number.parseInt(raw, 10) * 1000;
-  const m = /^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/.exec(raw);
-  if (!m) return 0;
-  const [, h = "0", min = "0", s = "0"] = m;
-  return ((Number(h) * 60 + Number(min)) * 60 + Number(s)) * 1000;
+  const href = /^[a-z][a-z0-9+.-]*:/i.test(text) ? text : `https://${text}`;
+  const embed = parseEmbedUrl(href);
+  if (embed?.provider !== "youtube" || !embed.id) return null;
+  return { videoId: embed.id, startMs: (embed.start ?? 0) * 1000 };
 }
 
 export function formatTime(ms: number): string {

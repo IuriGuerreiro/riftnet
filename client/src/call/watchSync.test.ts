@@ -10,7 +10,7 @@ import {
   targetMs,
   type WatchTiming,
 } from "./watchSync";
-import { formatTime, parseStart, parseYouTube } from "./youtube";
+import { formatTime, parseYouTube } from "./youtube";
 
 describe("parseYouTube", () => {
   it.each([
@@ -40,11 +40,10 @@ describe("parseYouTube", () => {
     expect(parseYouTube(url)).toBeNull();
   });
 
-  it("parses start times", () => {
-    expect(parseStart("75")).toBe(75_000);
-    expect(parseStart("75s")).toBe(75_000);
-    expect(parseStart("1h2m3s")).toBe(3_723_000);
-    expect(parseStart("junk")).toBe(0);
+  it("reads start times", () => {
+    expect(parseYouTube("https://youtu.be/dQw4w9WgXcQ?t=75s")?.startMs).toBe(75_000);
+    expect(parseYouTube("https://youtu.be/dQw4w9WgXcQ?t=1h2m3s")?.startMs).toBe(3_723_000);
+    expect(parseYouTube("https://youtu.be/dQw4w9WgXcQ?t=junk")?.startMs).toBe(0);
   });
 
   it("formats times", () => {
