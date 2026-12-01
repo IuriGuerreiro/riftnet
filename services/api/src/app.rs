@@ -30,6 +30,7 @@ use crate::features::conversations::repository::{
     ConversationRepo, ReadStateRepo, ScyllaConversationRepo,
 };
 use crate::features::conversations::service::ConversationService;
+use crate::features::embeds::{self, CachedPreviewSource, EmbedService, HttpPreviewSource};
 use crate::features::friends::repository::PgFriendRepo;
 use crate::features::friends::service::FriendService;
 use crate::features::messages::repository::{ScyllaMessageRepo, ScyllaReactionRepo};
@@ -49,6 +50,7 @@ use crate::features::{attachments, auth, bots, friends, gateway, health, servers
 #[derive(Clone)]
 pub struct AppState {
     pub settings: Arc<SettingsService>,
+    pub embeds: Arc<EmbedService>,
     pub bots: Arc<BotService>,
     pub servers: Arc<ServerService>,
     pub channel_messages: Arc<ChannelMessageService>,
@@ -111,6 +113,10 @@ pub async fn build(
         crate::features::gateway::PRESENCE_TTL,
         config.rate_limits,
     );
+    let embed_source = Arc::new(CachedPreviewSource::new(
+        Arc::new(HttpPreviewSource::new()?),
+        redis.clone(),
+    ));
     let presence_store = Arc::new(RedisPresenceStore::new(
         redis,
         crate::features::gateway::PRESENCE_TTL,
@@ -161,6 +167,7 @@ pub async fn build(
     }
 
     let state = AppState {
+        embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
             pool.clone(),
             conversation_repo.clone(),
@@ -269,6 +276,7 @@ pub async fn build(
         .merge(friends::routes())
         .merge(servers::routes())
         .merge(attachments::routes())
+        .merge(embeds::routes())
         .merge(gateway::routes())
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(middleware::from_fn(http_metrics::track))

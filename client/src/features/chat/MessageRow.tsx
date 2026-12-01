@@ -28,7 +28,7 @@ import { isOnlyEmoji } from "@/features/emoji/data";
 import { Emoji } from "@/features/emoji/Emoji";
 import { EmojiText } from "@/features/emoji/EmojiText";
 import { Attachments } from "@/features/media/Attachments";
-import { YouTubeEmbeds } from "@/features/media/YouTubeEmbeds";
+import { LinkEmbeds } from "@/features/media/embeds/LinkEmbeds";
 import { ReactionChipButton } from "@/features/reactions/ReactionChipButton";
 import { ReactionPicker } from "@/features/reactions/ReactionPicker";
 import { useNameFor } from "@/features/session/useRealtime";
@@ -211,7 +211,7 @@ export function MessageRow({
             )
           )}
 
-          {m.text && !editing && !m.pending && !m.failed && <YouTubeEmbeds text={m.text} />}
+          {m.text && !editing && !m.pending && !m.failed && <LinkEmbeds text={m.text} />}
 
           {m.attachments?.length ? (
             <Attachments items={m.attachments} authorId={m.authorId} time={formatStamp(time)} />

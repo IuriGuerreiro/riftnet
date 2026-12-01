@@ -3,6 +3,7 @@ pub mod auth;
 pub mod bots;
 pub mod calls;
 pub mod conversations;
+pub mod embeds;
 pub mod friends;
 pub mod gateway;
 pub mod health;
