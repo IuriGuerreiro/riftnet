@@ -12,6 +12,7 @@ impl From<&Call> for v1::Call {
     fn from(c: &Call) -> Self {
         Self {
             id: c.id as u64,
+            revision: c.revision,
             conversation_id: c.conversation_id as u64,
             caller_id: c.caller_id as u64,
             state: c.state as i32,

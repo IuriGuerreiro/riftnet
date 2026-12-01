@@ -7,6 +7,7 @@ import { CallWatchSchema, WatchAction } from "../gen/v1/calls_pb";
 import { myId, useCalls } from "./calls";
 
 const VOLUME_KEY = "riftnet.watch.volume";
+const DEFAULT_VOLUME = 60;
 
 export interface WatchNotice {
   key: bigint;
@@ -34,9 +35,9 @@ interface WatchUi {
 function readVolume(): number {
   try {
     const v = Number(localStorage.getItem(VOLUME_KEY));
-    return Number.isFinite(v) && v > 0 && v <= 100 ? v : 60;
+    return Number.isFinite(v) && v > 0 && v <= 100 ? v : DEFAULT_VOLUME;
   } catch {
-    return 60;
+    return DEFAULT_VOLUME;
   }
 }
 
@@ -60,7 +61,11 @@ export const useWatch = create<WatchUi>()((set, get) => ({
       /* WARN: storage can be blocked; the volume just won't persist */
     }
   },
-  toggleMute: () => set((s) => ({ muted: !s.muted })),
+  toggleMute: () => {
+    const { muted, volume } = get();
+    if (volume === 0) get().setVolume(DEFAULT_VOLUME);
+    else set({ muted: !muted });
+  },
   setPipHidden: (pipHidden) => set({ pipHidden }),
   clearError: () => set({ error: null }),
 }));
@@ -69,7 +74,14 @@ useCalls.subscribe((s, prev) => {
   const w = s.current?.watch;
   if (w === prev.current?.watch) return;
   if (!w) {
-    if (useWatch.getState().anchor) useWatch.setState({ anchor: null, notice: null, error: null });
+    if (useWatch.getState().anchor)
+      useWatch.setState({
+        anchor: null,
+        notice: null,
+        error: null,
+        startedBy: null,
+        pipHidden: false,
+      });
     return;
   }
   const seen = useWatch.getState().anchor;

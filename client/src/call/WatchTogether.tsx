@@ -60,6 +60,9 @@ class Syncer {
   apply(a: Anchor) {
     const now = performance.now();
     const target = targetMs(a, now);
+    if (a.videoId === this.videoId && a.id === this.appliedId) return;
+    window.clearTimeout(this.pauseTimer);
+    if (!a.playing || a.videoId !== this.videoId) this.onBlocked(false);
     if (a.videoId !== this.videoId) {
       this.videoId = a.videoId;
       this.hasPlayed = false;
@@ -69,8 +72,7 @@ class Syncer {
       else this.player.cueVideoById(opts);
       this.rebase(target);
       this.quietUntil = now + QUIET_AFTER_SEEK_MS;
-    } else if (a.id !== this.appliedId) {
-      window.clearTimeout(this.pauseTimer);
+    } else {
       if (!a.playing && !this.hasPlayed) {
         this.player.cueVideoById({ videoId: a.videoId, startSeconds: target / 1000 });
         this.rebase(target);
@@ -80,7 +82,7 @@ class Syncer {
         if (a.playing) this.player.playVideo();
         else this.player.pauseVideo();
       }
-    } else return;
+    }
     this.appliedId = a.id;
     this.appliedAt = now;
     this.pendingUntil = 0;
@@ -129,6 +131,7 @@ class Syncer {
       : !this.playerPlaying && this.hasPlayed && Math.abs(cur - target) > DRIFT_MS;
     if (drifting) {
       this.seek(target);
+      if (!a.playing) this.player.pauseVideo();
       this.lastResync = now;
     }
   }
@@ -159,7 +162,10 @@ class Syncer {
     const cur = this.position();
     if (!isUserSeek(this.baselineMs, this.baselineAt, this.playerPlaying, cur, now)) return false;
     this.rebase(cur);
-    if (this.anchor()) this.local(WatchAction.SEEK, cur);
+    const a = this.anchor();
+    // INVARIANT: landing where the group already is (a slow programmatic seek) is not a user seek.
+    if (!a || Math.abs(cur - targetMs(a, now)) <= DRIFT_MS) return false;
+    this.local(WatchAction.SEEK, cur);
     return true;
   }
 
@@ -199,7 +205,8 @@ function PlayerShell({ stage }: { stage: boolean }) {
   const playerRef = useRef<YTPlayer | null>(null);
   const syncRef = useRef<Syncer | null>(null);
   const [blocked, setBlocked] = useState(false);
-  const [failure, setFailure] = useState<{ videoId: string; text: string } | null>(null);
+  const [failure, setFailure] = useState<{ videoId: string | null; text: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
   const mode = stage && slot ? "stage" : pipHidden ? "hidden" : "pip";
 
   useEffect(() => {
@@ -209,12 +216,19 @@ function PlayerShell({ stage }: { stage: boolean }) {
     const mount = document.createElement("div");
     host.append(mount);
     let cancelled = false;
+    let ready = false;
     let timer = 0;
-    const fail = (text: string) =>
-      setFailure({ videoId: useWatch.getState().anchor?.videoId ?? first.videoId, text });
+    const fail = (code: number) => {
+      if (cancelled) return;
+      // INVARIANT: an error before ready means no player at all, so it shows for every video.
+      const videoId = ready ? (useWatch.getState().anchor?.videoId ?? first.videoId) : null;
+      setFailure({ videoId, text: playerErrorText(code) });
+    };
     const player: BridgePlayer = new BridgePlayer(mount, first.videoId, {
       onReady: () => {
         if (cancelled) return;
+        ready = true;
+        setFailure(null);
         playerRef.current = player;
         const syncer = new Syncer(player, first.videoId, sendFromPlayer, setBlocked);
         syncRef.current = syncer;
@@ -223,8 +237,11 @@ function PlayerShell({ stage }: { stage: boolean }) {
         if (a) syncer.apply(a);
         timer = window.setInterval(() => syncer.tick(), TICK_MS);
       },
-      onStateChange: (state) => syncRef.current?.onState(state),
-      onError: (code) => fail(playerErrorText(code)),
+      onStateChange: (state) => {
+        if (state === YTState.PLAYING) setFailure(null);
+        syncRef.current?.onState(state);
+      },
+      onError: fail,
     });
     return () => {
       cancelled = true;
@@ -235,7 +252,7 @@ function PlayerShell({ stage }: { stage: boolean }) {
       player.destroy();
       host.replaceChildren();
     };
-  }, []);
+  }, [attempt]);
 
   useEffect(() => {
     if (anchor) syncRef.current?.apply(anchor);
@@ -271,12 +288,15 @@ function PlayerShell({ stage }: { stage: boolean }) {
     };
   }, [mode, slot]);
 
-  const shownFailure = failure && failure.videoId === anchor?.videoId ? failure.text : null;
+  const fatal = failure?.videoId === null;
+  const shownFailure =
+    failure && (fatal || failure.videoId === anchor?.videoId) ? failure.text : null;
 
   return (
     <div
       ref={boxRef}
       aria-hidden={mode === "hidden"}
+      inert={mode === "hidden"}
       aria-label="Watch together"
       role="region"
       className={cn(
@@ -299,7 +319,22 @@ function PlayerShell({ stage }: { stage: boolean }) {
           <div className="absolute inset-0 grid place-items-center bg-black/85 p-4 text-center text-sm text-white">
             <div>
               <p>{shownFailure}</p>
-              {mode === "stage" && <StopButton className="mt-3" />}
+              <div className="mt-3 flex justify-center gap-2">
+                {fatal && (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    className="h-7 px-2 text-xs"
+                    onClick={() => {
+                      setFailure(null);
+                      setAttempt((n) => n + 1);
+                    }}
+                  >
+                    Retry
+                  </Button>
+                )}
+                {mode === "stage" && <StopButton />}
+              </div>
             </div>
           </div>
         )}

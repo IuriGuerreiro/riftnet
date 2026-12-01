@@ -83,6 +83,7 @@ export class BridgePlayer implements YTPlayer {
         this.events.onReady();
         break;
       case "error":
+        window.clearTimeout(this.timeout);
         this.events.onError(Number(m.code));
         break;
       default:

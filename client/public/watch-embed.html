@@ -19,17 +19,21 @@
   <body>
     <div id="player"></div>
     <script>
-      // Hosts the YouTube player on an https origin so YouTube gets a referrer.
-      // The desktop app loads from tauri://, which YouTube rejects (error 153).
-      // Protocol v1. The desktop app and this page ship separately, so keep it stable.
+      // WARN: tauri:// sends no referrer (YouTube error 153), so the player lives here.
+      // INVARIANT: protocol v1; desktop builds and this page ship separately.
       (() => {
         const TAG = "riftnetWatch";
         const VIDEO_ID = /^[A-Za-z0-9_-]{11}$/;
         const parent = window.parent;
         const videoId = new URLSearchParams(location.search).get("v") ?? "";
         let player = null;
+        const finite = (v, min, max) => {
+          const n = Number(v);
+          return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : min;
+        };
+        const MAX_SECONDS = 48 * 3600;
 
-        // Only state goes out, and anyone embedding this page sees just their own player.
+        // SAFETY: only playback state goes out, and any embedder sees only its own player.
         const post = (msg) => parent.postMessage({ [TAG]: 1, ...msg }, "*");
         const snapshot = () => ({
           type: "time",
@@ -54,18 +58,18 @@
               player.pauseVideo();
               break;
             case "seek":
-              player.seekTo(Number(m.seconds) || 0, true);
+              player.seekTo(finite(m.seconds, 0, MAX_SECONDS), true);
               break;
             case "load":
             case "cue":
-              if (!VIDEO_ID.test(m.videoId)) return;
+              if (typeof m.videoId !== "string" || !VIDEO_ID.test(m.videoId)) return;
               player[m.cmd === "load" ? "loadVideoById" : "cueVideoById"]({
                 videoId: m.videoId,
-                startSeconds: Number(m.seconds) || 0,
+                startSeconds: finite(m.seconds, 0, MAX_SECONDS),
               });
               break;
             case "volume":
-              player.setVolume(Number(m.volume) || 0);
+              player.setVolume(finite(m.volume, 0, 100));
               break;
             case "mute":
               player.mute();

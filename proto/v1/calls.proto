@@ -22,6 +22,8 @@ message Call {
   // Watch Together: the YouTube video everyone in the call is watching.
   // Unset = nothing playing. Never set while someone shares their screen.
   WatchState watch = 9;
+  // Rises with every change to the call. Clients drop updates older than the one they have.
+  uint64 revision = 10;
 }
 
 enum WatchAction {
