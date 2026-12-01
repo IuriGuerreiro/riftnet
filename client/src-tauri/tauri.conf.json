@@ -35,6 +35,18 @@
     ],
     "android": {
       "debugApplicationIdSuffix": ".debug"
+    },
+    "publisher": "Riftnet",
+    "shortDescription": "Voice, video, and communities on Riftnet.",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico",
+        "startMenuFolder": "Riftnet",
+        "headerImage": "icons/installer-header.bmp",
+        "uninstallerHeaderImage": "icons/installer-header.bmp"
+      }
     }
-  }
+  },
+  "mainBinaryName": "Riftnet"
 }

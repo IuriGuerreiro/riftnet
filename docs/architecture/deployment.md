@@ -147,6 +147,32 @@ The **Nightly** workflow builds a signed Windows installer from `main` and publi
 
 For an end-to-end test, run the workflow from a public fork with its own signing key. Install the lower version, then expose the higher version on the test feed. Verify **Later**, the install and restart, settings persistence, and rejection of a mismatched signature. If a published build needs to be reverted, ship the previous working code with a higher version.
 
+### Build an MSIX for Microsoft Store
+
+The **Build MSIX** workflow produces a Windows x64 package as the `riftnet-windows-x64-msix` Actions artifact. It runs when its workflow or packaging script changes and can also be started manually after it reaches the default branch. It does not publish to the Store.
+
+1. Reserve Riftnet in [Partner Center](https://partner.microsoft.com/dashboard) and open **Product management → Product identity**.
+2. Set the repository Actions variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER`, and `STORE_PUBLISHER_DISPLAY_NAME` to the exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `Package/Properties/PublisherDisplayName` values. Without all three values, the workflow builds with a temporary development identity. A partially configured identity fails the build.
+3. Run **Build MSIX**. The package adds one to the app's major version and appends `.0`, so app `0.0.2` becomes package `1.0.2.0`. This preserves version order and meets the Store's requirement for a nonzero major version. Increase the app version before submitting subsequent Store updates.
+4. Download the artifact. Check `BUILD.txt`, the extracted `AppxManifest.xml`, and the `.sha256` checksum. A temporary identity must be replaced by rebuilding before submission.
+5. Upload the unsigned `.msix` to the Store submission. Microsoft signs MSIX packages after certification. This unsigned artifact is not a standalone installer.
+
+The initial MSIX targets Windows 11, which includes the Evergreen WebView2 Runtime. The build statically links the C runtime and disables Riftnet's GitHub updater. Store installations receive Store updates.
+
+On Windows with the Windows SDK installed, reproduce the build from the repository root:
+
+```powershell
+$env:VITE_API_HTTP = 'https://api.riftnet.app'
+$env:VITE_API_WS = 'wss://api.riftnet.app/ws'
+$env:VITE_DESKTOP_UPDATES = '0'
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '--cfg=curve25519_dalek_backend="serial" -C target-feature=+crt-static'
+pnpm install --frozen-lockfile
+pnpm --filter client tauri build --no-bundle --target x86_64-pc-windows-msvc -- --locked
+./tools/release/msix.ps1
+```
+
+MakeAppx validates the manifest and package. The script unpacks the result and compares the executable with the original build. Before publishing, test installation, launch, login, microphone, camera, screen sharing, and a Store update on Windows. The `runFullTrust` capability needs an explanation during Store submission because Riftnet runs as a desktop application.
+
 ## 6. Landing site (riftnet.app)
 
 `site/` is a static page on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
