@@ -10,7 +10,7 @@ pub struct RefreshTokenRecord {
     pub device_revoked_at: Option<DateTime<Utc>>,
 }
 
-// No Debug: keeps the hash out of logs.
+// WARN: no Debug derive, so the password hash can never be logged.
 #[derive(Clone, sqlx::FromRow)]
 pub struct Credentials {
     pub user_id: i64,

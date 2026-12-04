@@ -9,7 +9,6 @@ use crate::features::users::models::User;
 #[async_trait]
 pub trait AuthRepo: Send + Sync {
     async fn find_credentials(&self, email: &str) -> Result<Option<Credentials>, RepoError>;
-    /// `RepoError::Conflict` when the email is taken.
     async fn create_user(
         &self,
         id: i64,

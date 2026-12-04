@@ -1,9 +1,3 @@
-//! Password hashing in the api itself. See docs/architecture/identity-auth.md.
-//!
-//! New hashes are argon2id with the crate defaults (19 MiB, 2 passes, 1 lane),
-//! which match the OWASP minimum. bcrypt hashes imported from Zitadel still
-//! verify and are upgraded to argon2id after the next successful login.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -28,11 +22,9 @@ pub enum Verdict {
     Invalid,
 }
 
-/// Hashing is CPU-heavy, so it runs on blocking threads, at most
-/// `concurrency` at a time. Waiting longer than 250 ms returns `Busy`.
 pub struct Passwords {
     slots: Semaphore,
-    // Checked when the email is unknown, so unknown emails take as long as known ones.
+    // WARN: verified for unknown emails so they take as long as known ones; never skip it.
     dummy_hash: Arc<str>,
 }
 
@@ -55,8 +47,6 @@ impl Passwords {
         Ok(hash)
     }
 
-    /// `stored` is `None` when the email is unknown or the account has no
-    /// password yet; the answer is then always `Invalid`, after the same work.
     #[tracing::instrument(name = "password verify", skip_all, fields(outcome = tracing::field::Empty))]
     pub async fn verify(
         &self,
@@ -104,7 +94,6 @@ fn hash_now(password: &str) -> String {
 
 fn verify_now(password: &str, stored: &str) -> Verdict {
     if stored.starts_with("$2") {
-        // bcrypt imported from Zitadel.
         return match bcrypt::verify(password, stored) {
             Ok(true) => Verdict::Valid { needs_rehash: true },
             _ => Verdict::Invalid,
