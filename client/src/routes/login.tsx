@@ -1,3 +1,9 @@
+import {
+  type Credentials,
+  loginSchema,
+  PASSWORD_RULES,
+  registerSchema,
+} from "@adept/app-shared/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, CircleAlert } from "lucide-react";
@@ -13,7 +19,6 @@ import { SubmitButton } from "@/components/form/SubmitButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { type Credentials, loginSchema, PASSWORD_RULES, registerSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 
 export function LoginPage() {

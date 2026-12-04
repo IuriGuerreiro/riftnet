@@ -5,3 +5,5 @@ target/
 dist/
 *.md
 client/src/features/emoji/subset.json
+mobile/android/
+mobile/.expo/

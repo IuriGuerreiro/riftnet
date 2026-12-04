@@ -1,10 +1,10 @@
+import type { Session, User } from "@adept/app-shared/api-types";
+import type { Credentials } from "@adept/app-shared/schemas/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "../platform";
-import type { Credentials } from "../schemas/auth";
 import { useAuth } from "../stores/auth";
 import { http } from "./http";
-import type { Session, User } from "./types";
 
 const device = () => ({ name: platform.deviceName, platform: platform.kind });
 

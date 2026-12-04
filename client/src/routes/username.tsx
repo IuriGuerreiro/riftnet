@@ -1,3 +1,4 @@
+import { type UsernameForm, usernameSchema } from "@adept/app-shared/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
@@ -10,7 +11,6 @@ import { SubmitButton } from "@/components/form/SubmitButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
-import { type UsernameForm, usernameSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 
 function ProfilePreview({ name }: { name: string }) {
