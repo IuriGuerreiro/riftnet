@@ -16,10 +16,7 @@ pub struct ProfileUpdate<'a> {
 
 #[async_trait]
 pub trait UserRepo: Send + Sync {
-    async fn find_by_email(&self, email: &str) -> Result<Option<User>, RepoError>;
-    async fn remember_email(&self, id: i64, email: &str) -> Result<(), RepoError>;
     async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError>;
-    async fn find_by_zitadel_id(&self, zitadel_id: &str) -> Result<Option<User>, RepoError>;
     async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError>;
     // INVARIANT: `username` must already be lowercase.
     async fn find_by_username(&self, username: &str) -> Result<Option<User>, RepoError>;
@@ -30,7 +27,6 @@ pub trait UserRepo: Send + Sync {
         exclude_id: i64,
         limit: i64,
     ) -> Result<Vec<User>, RepoError>;
-    async fn create(&self, id: i64, zitadel_id: &str) -> Result<User, RepoError>;
     async fn set_username(&self, id: i64, username: &str) -> Result<Option<User>, RepoError>;
     async fn set_profile(
         &self,
@@ -57,34 +53,10 @@ impl PgUserRepo {
 
 #[async_trait]
 impl UserRepo for PgUserRepo {
-    async fn find_by_email(&self, email: &str) -> Result<Option<User>, RepoError> {
-        Ok(sqlx::query_as("SELECT * FROM users WHERE email = $1")
-            .bind(email)
-            .fetch_optional(&self.pool)
-            .await?)
-    }
-
-    async fn remember_email(&self, id: i64, email: &str) -> Result<(), RepoError> {
-        sqlx::query("UPDATE users SET email = $1 WHERE id = $2")
-            .bind(email)
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        Ok(())
-    }
-
     #[tracing::instrument(name = "db SELECT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "users"))]
     async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
         Ok(sqlx::query_as("SELECT * FROM users WHERE id = $1")
             .bind(id)
-            .fetch_optional(&self.pool)
-            .await?)
-    }
-
-    #[tracing::instrument(name = "db SELECT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "users"))]
-    async fn find_by_zitadel_id(&self, zitadel_id: &str) -> Result<Option<User>, RepoError> {
-        Ok(sqlx::query_as("SELECT * FROM users WHERE zitadel_id = $1")
-            .bind(zitadel_id)
             .fetch_optional(&self.pool)
             .await?)
     }
@@ -125,17 +97,6 @@ impl UserRepo for PgUserRepo {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?)
-    }
-
-    #[tracing::instrument(name = "db INSERT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "users"))]
-    async fn create(&self, id: i64, zitadel_id: &str) -> Result<User, RepoError> {
-        Ok(
-            sqlx::query_as("INSERT INTO users (id, zitadel_id) VALUES ($1, $2) RETURNING *")
-                .bind(id)
-                .bind(zitadel_id)
-                .fetch_one(&self.pool)
-                .await?,
-        )
     }
 
     #[tracing::instrument(name = "db UPDATE users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "users"))]

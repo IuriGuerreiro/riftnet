@@ -3,12 +3,12 @@ use std::sync::Arc;
 use chrono::{Duration, Utc};
 use common::snowflake::Snowflake;
 
-use super::identity::{IdentityError, IdentityProvider};
 use super::metrics;
 use super::models::NewDevice;
+use super::passwords::{PasswordError, Passwords, Verdict};
 use super::repository::AuthRepo;
 use super::tokens::{REFRESH_TTL_DAYS, TokenService, hash_refresh_token};
-use crate::common::error::ApiError;
+use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
@@ -21,7 +21,7 @@ pub struct Session {
 }
 
 pub struct AuthService {
-    identity: Arc<dyn IdentityProvider>,
+    passwords: Arc<Passwords>,
     users: Arc<dyn UserRepo>,
     repo: Arc<dyn AuthRepo>,
     tokens: Arc<TokenService>,
@@ -31,7 +31,7 @@ pub struct AuthService {
 
 impl AuthService {
     pub fn new(
-        identity: Arc<dyn IdentityProvider>,
+        passwords: Arc<Passwords>,
         users: Arc<dyn UserRepo>,
         repo: Arc<dyn AuthRepo>,
         tokens: Arc<TokenService>,
@@ -39,7 +39,7 @@ impl AuthService {
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
-            identity,
+            passwords,
             users,
             repo,
             tokens,
@@ -79,21 +79,21 @@ impl AuthService {
         validate_password(password)?;
         let device = validate_device(device)?;
 
-        let zitadel_id =
-            self.identity
-                .create_user(&email, password)
-                .await
-                .map_err(|e| match e {
-                    IdentityError::EmailTaken => {
-                        ApiError::conflict("email_taken", "that email is already registered")
-                    }
-                    IdentityError::WeakPassword(msg) => ApiError::bad_request("weak_password", msg),
-                    IdentityError::Busy => ApiError::TooManyRequests,
-                    other => identity_internal(other),
-                })?;
-
-        let user = self.find_or_create_user(&zitadel_id).await?;
-        self.users.remember_email(user.id, &email).await?;
+        let hash = self
+            .passwords
+            .hash(password)
+            .await
+            .map_err(password_error)?;
+        let user = self
+            .repo
+            .create_user(self.next_id(), &email, &hash)
+            .await
+            .map_err(|e| match e {
+                RepoError::Conflict => {
+                    ApiError::conflict("email_taken", "that email is already registered")
+                }
+                other => other.into(),
+            })?;
         self.start_session(user, device).await
     }
 
@@ -127,29 +127,27 @@ impl AuthService {
         let email = validate_email(email)?;
         let device = validate_device(device)?;
 
-        let known = self.users.find_by_email(&email).await?;
-        let zitadel_id = self
-            .identity
-            .verify_password(
-                &email,
-                password,
-                known.as_ref().map(|u| u.zitadel_id.as_str()),
-            )
+        let credentials = self.repo.find_credentials(&email).await?;
+        let stored = credentials
+            .as_ref()
+            .and_then(|c| c.password_hash.as_deref());
+        let verdict = self
+            .passwords
+            .verify(password, stored)
             .await
-            .map_err(|e| match e {
-                IdentityError::InvalidCredentials => ApiError::Unauthorized("invalid_credentials"),
-                IdentityError::Busy => ApiError::TooManyRequests,
-                other => identity_internal(other),
-            })?;
-
-        let user = match known {
-            Some(user) => user,
-            None => {
-                let user = self.find_or_create_user(&zitadel_id).await?;
-                self.users.remember_email(user.id, &email).await?;
-                user
-            }
+            .map_err(password_error)?;
+        let (Verdict::Valid { needs_rehash }, Some(credentials)) = (verdict, credentials) else {
+            return Err(ApiError::Unauthorized("invalid_credentials"));
         };
+        if needs_rehash {
+            self.upgrade_hash(credentials.user_id, password).await;
+        }
+
+        let user = self
+            .users
+            .find_by_id(credentials.user_id)
+            .await?
+            .ok_or(ApiError::Unauthorized("invalid_credentials"))?;
         self.start_session(user, device).await
     }
 
@@ -240,11 +238,19 @@ impl AuthService {
         Ok(())
     }
 
-    async fn find_or_create_user(&self, zitadel_id: &str) -> Result<User, ApiError> {
-        if let Some(user) = self.users.find_by_zitadel_id(zitadel_id).await? {
-            return Ok(user);
+    // WARN: best effort; on failure the old hash keeps working and we retry next login.
+    async fn upgrade_hash(&self, user_id: i64, password: &str) {
+        let result = match self.passwords.hash(password).await {
+            Ok(hash) => self
+                .repo
+                .set_password_hash(user_id, &hash)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(error) = result {
+            tracing::warn!(user.id = user_id, %error, "password hash upgrade failed");
         }
-        Ok(self.users.create(self.next_id(), zitadel_id).await?)
     }
 
     async fn start_session(&self, user: User, device: NewDevice) -> Result<Session, ApiError> {
@@ -304,8 +310,11 @@ fn refresh_outcome(result: &Result<Session, ApiError>) -> &'static str {
     }
 }
 
-fn identity_internal(err: IdentityError) -> ApiError {
-    ApiError::Internal(anyhow::anyhow!(err))
+fn password_error(err: PasswordError) -> ApiError {
+    match err {
+        PasswordError::Busy => ApiError::TooManyRequests,
+        PasswordError::Other(e) => ApiError::Internal(e),
+    }
 }
 
 fn validate_email(raw: &str) -> Result<String, ApiError> {
@@ -410,38 +419,12 @@ mod tests {
         use futures::stream::BoxStream;
 
         use super::*;
-        use crate::common::error::RepoError;
-        use crate::features::auth::models::RefreshTokenRecord;
-
-        struct NoIdentity;
-        #[async_trait]
-        impl IdentityProvider for NoIdentity {
-            async fn create_user(&self, _: &str, _: &str) -> Result<String, IdentityError> {
-                unimplemented!()
-            }
-            async fn verify_password(
-                &self,
-                _: &str,
-                _: &str,
-                _: Option<&str>,
-            ) -> Result<String, IdentityError> {
-                unimplemented!()
-            }
-        }
+        use crate::features::auth::models::{Credentials, RefreshTokenRecord};
 
         struct NoUsers;
         #[async_trait]
         impl UserRepo for NoUsers {
-            async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-                unimplemented!()
-            }
             async fn find_by_id(&self, _: i64) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
                 unimplemented!()
             }
             async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
@@ -457,9 +440,6 @@ mod tests {
                 _: i64,
                 _: i64,
             ) -> Result<Vec<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
                 unimplemented!()
             }
             async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
@@ -489,6 +469,15 @@ mod tests {
         }
         #[async_trait]
         impl AuthRepo for FakeRepo {
+            async fn find_credentials(&self, _: &str) -> Result<Option<Credentials>, RepoError> {
+                unimplemented!()
+            }
+            async fn create_user(&self, _: i64, _: &str, _: &str) -> Result<User, RepoError> {
+                unimplemented!()
+            }
+            async fn set_password_hash(&self, _: i64, _: &str) -> Result<(), RepoError> {
+                unimplemented!()
+            }
             async fn create_device(&self, _: i64, _: i64, _: &NewDevice) -> Result<(), RepoError> {
                 unimplemented!()
             }
@@ -548,7 +537,7 @@ mod tests {
             let repo = Arc::new(FakeRepo::default());
             let events = Arc::new(FakeEvents::default());
             let service = AuthService::new(
-                Arc::new(NoIdentity),
+                Arc::new(Passwords::new(1)),
                 Arc::new(NoUsers),
                 repo.clone(),
                 Arc::new(TokenService::new(SigningKey::from_bytes(&[7u8; 32]))),

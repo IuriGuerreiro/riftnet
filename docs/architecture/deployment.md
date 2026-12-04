@@ -4,7 +4,7 @@ Two machines:
 
 | Machine | Runs | Compose project |
 |---|---|---|
-| **Server** (main box, at home) | web, api, zitadel, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
+| **Server** (main box, at home) | web, api, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
 | **VPS** | media (voice/video SFU) | `discord2-media` |
 
 The Compose projects keep the old `discord2-*` names. Renaming them would start
@@ -22,7 +22,7 @@ flowchart LR
     CF -- tunnel --> CFD[cloudflared]
     subgraph Server
       CFD --> WEB[web] & API[api] & MINIO[minio]
-      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats] & Z[zitadel]
+      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
     end
     subgraph VPS
       MEDIA[media SFU]
@@ -38,7 +38,7 @@ flowchart LR
 | `files.<domain>` | `http://minio:9000` (file downloads) |
 
 Write the service literally as `web:80`. cloudflared runs inside the same
-Docker network, so Docker service names resolve. Zitadel stays internal.
+Docker network, so Docker service names resolve.
 
 ## Secrets
 
@@ -47,8 +47,8 @@ Docker network, so Docker service names resolve. Zitadel stays internal.
 - Git-ignored. Never commit. `chmod 600`.
 - Generate passwords with `openssl rand -hex 24`.
 - `NATS_PASSWORD` must be **the same** in both files.
-- The api's PAT and signing key are made automatically on first boot
-  (`secrets-init` + Zitadel) and live in the `secrets` volume.
+- The api's signing key is made automatically on first boot
+  (`secrets-init`) and lives in the `secrets` volume.
   Losing that volume logs everyone out.
 
 ## 1. Cloudflare (once)
@@ -87,7 +87,7 @@ cp infra/prod/.env.example infra/prod/.env       # fill in, TAILSCALE_IP = serve
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env up -d --build
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
-First boot takes a few minutes: Zitadel sets itself up, then the api starts.
+First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
 Nightly backups: cron `infra/prod/backup.sh`.
 
@@ -301,5 +301,4 @@ sudo cat /opt/adept-deploy/last-deploy.log     # what the last run did
 | NATS logs `authentication error` every minute | VPS runs an old media image, or `NATS_PASSWORD` differs |
 | Media `Connection refused` to NATS | Tailscale down, or policy missing `tag:vps → tag:servers:4222` |
 | `ssh: tailnet policy does not permit you` | `ssh` section of the Tailscale policy is missing the rule |
-| Zitadel unhealthy on first boot | Half-finished setup: `down -v` (wipes data!) and start again |
 | api `signing key not found` | `secrets-init` didn't run; check its logs |

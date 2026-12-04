@@ -10,6 +10,13 @@ pub struct RefreshTokenRecord {
     pub device_revoked_at: Option<DateTime<Utc>>,
 }
 
+// No Debug: keeps the hash out of logs.
+#[derive(Clone, sqlx::FromRow)]
+pub struct Credentials {
+    pub user_id: i64,
+    pub password_hash: Option<String>,
+}
+
 #[derive(Debug, Clone)]
 pub struct NewDevice {
     pub name: String,

@@ -112,8 +112,6 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         scylla_nodes: scylla_nodes(),
         scylla_keyspace: name.clone(),
         scylla_replication: 1,
-        zitadel_url: "http://127.0.0.1:9".into(),
-        zitadel_pat: "unused".into(),
         signing_key_file: key_file.clone(),
         machine_id: 1000,
         cors_origins: vec![],
@@ -200,7 +198,7 @@ pub async fn seed_user() -> TestUser {
     let id = server.next_id.fetch_add(2, Ordering::Relaxed);
     let device_id = id + 1;
     let username = format!("it_{id:x}");
-    sqlx::query("INSERT INTO users (id, zitadel_id, username) VALUES ($1, $2, $3)")
+    sqlx::query("INSERT INTO users (id, legacy_identity_id, username) VALUES ($1, $2, $3)")
         .bind(id)
         .bind(format!("it-{id}"))
         .bind(&username)

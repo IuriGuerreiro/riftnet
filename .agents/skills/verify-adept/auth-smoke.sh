@@ -43,29 +43,14 @@ trap cleanup EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-mkdir "$scratch/.secrets"
-cp "$repo/infra/postgres-init.sql" "$scratch/"
 sed -e 's/127\.0\.0\.1:55432:/127.0.0.1:15432:/' \
-    -e 's/127\.0\.0\.1:\(9042\|4222\|8222\|6379\|710[267]\):/127.0.0.1:1\1:/g' \
+    -e 's/127\.0\.0\.1:\(9042\|4222\|8222\|6379\|710[67]\):/127.0.0.1:1\1:/g' \
     -e 's/--developer-mode 1$/--developer-mode 1 --reactor-backend epoll/' \
-    -e 's/ZITADEL_EXTERNALPORT: 7102/ZITADEL_EXTERNALPORT: 17102/' \
     "$repo/infra/docker-compose.yml" >"$scratch/docker-compose.yml"
 
 api_url=http://127.0.0.1:17100
 stack_started=true
 "${compose[@]}" up -d --wait --wait-timeout 180 >"$evidence/setup.log" 2>&1
-
-for ((attempt = 0; attempt < 120; attempt++)); do
-  if [[ -s "$scratch/.secrets/api.pat" ]] &&
-    curl -fsS --max-time 2 http://localhost:17102/debug/ready >/dev/null 2>&1; then
-    break
-  fi
-  sleep 1
-done
-if ((attempt == 120)); then
-  echo "Zitadel did not become ready"
-  exit 1
-fi
 
 for ((attempt = 0; attempt < 30; attempt++)); do
   if "${compose[@]}" exec -T scylla cqlsh --connect-timeout=2 \
@@ -86,8 +71,7 @@ cd "$scratch"
 env -i PATH="$PATH" RATE_LIMITS="${VERIFY_RATE_LIMITS:-on}" API_ADDR=127.0.0.1:17100 \
   DATABASE_URL=postgres://app:app@127.0.0.1:15432/app \
   SCYLLA_NODES="$scylla_ip:9042" NATS_URL=nats://127.0.0.1:14222 \
-  REDIS_URL=redis://127.0.0.1:16379 ZITADEL_URL=http://localhost:17102 \
-  ZITADEL_PAT_FILE="$scratch/.secrets/api.pat" \
+  REDIS_URL=redis://127.0.0.1:16379 \
   API_SIGNING_KEY_FILE="$scratch/api-secrets/signing-key" \
   S3_ENDPOINT=http://127.0.0.1:17106 \
   "$api_binary" >"$evidence/api.log" 2>&1 &

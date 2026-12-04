@@ -4,7 +4,6 @@ use chrono::{DateTime, Utc};
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct User {
     pub id: i64,
-    pub zitadel_id: String,
     pub username: Option<String>,
     pub display_name: Option<String>,
     pub bio: Option<String>,
