@@ -5,7 +5,6 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
-  globalShortcut,
   ipcMain,
   net,
   protocol,
@@ -15,14 +14,24 @@ import {
 
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 
-const DEV_URL = process.env.ELECTRON_DEV_URL;
+// WARN: the dev URL is honoured only in unpackaged runs, or any env var could load a page with the bridge.
+const DEV_ORIGIN =
+  !app.isPackaged && process.env.ELECTRON_DEV_URL
+    ? new URL(process.env.ELECTRON_DEV_URL).origin
+    : null;
 const DIST = path.join(import.meta.dirname, "..", "dist");
-
 const APP_ORIGIN = "app://riftnet";
+
 protocol.registerSchemesAsPrivileged([
   {
     scheme: "app",
-    privileges: { standard: true, secure: true, supportFetchAPI: true, stream: true },
+    privileges: {
+      standard: true,
+      secure: true,
+      supportFetchAPI: true,
+      stream: true,
+      corsEnabled: true,
+    },
   },
 ]);
 
@@ -30,15 +39,32 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 }
 
+function originOf(url) {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+function isAppUrl(url) {
+  const origin = originOf(url ?? "");
+  return origin !== null && origin === (DEV_ORIGIN ?? APP_ORIGIN);
+}
+
 function emit(event, payload) {
   for (const win of BrowserWindow.getAllWindows()) win.webContents.send(event, payload);
 }
 
 let commands = {};
+let sharePlay = null;
 
 function registerCommands() {
+  sharePlay = sharePlayCommands((why) => {
+    emit(REVOKE_EVENT, why);
+  });
   commands = {
-    ...sharePlayCommands((why) => emit(REVOKE_EVENT, why)),
+    ...sharePlay.commands,
     voice_shortcut: ({ key }) => {
       if (key) throw new Error("Not supported in this build yet");
       return null;
@@ -47,16 +73,11 @@ function registerCommands() {
 }
 
 ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
-  if (!isAppUrl(event.senderFrame?.url ?? "")) throw new Error("Untrusted sender");
+  if (!isAppUrl(event.senderFrame?.url)) throw new Error("Untrusted sender");
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!fn) throw new Error(`Unknown command: ${String(cmd)}`);
   return fn(args ?? {});
 });
-
-function isAppUrl(url) {
-  if (DEV_URL) return url.startsWith(DEV_URL);
-  return url === APP_ORIGIN || url.startsWith(`${APP_ORIGIN}/`);
-}
 
 function setupMedia() {
   const ses = session.defaultSession;
@@ -67,26 +88,38 @@ function setupMedia() {
     "clipboard-sanitized-write",
     "fullscreen",
   ]);
-  ses.setPermissionRequestHandler((wc, permission, cb) => {
-    cb(allowed.has(permission) && isAppUrl(wc.getURL()));
+  const grant = (permission, url) =>
+    isAppUrl(url) ? allowed.has(permission) : permission === "fullscreen";
+
+  // WARN: judge the requesting frame, not the window; chat embeds are third-party iframes.
+  ses.setPermissionRequestHandler((_wc, permission, cb, details) => {
+    cb(grant(permission, details.requestingUrl));
   });
-  ses.setPermissionCheckHandler(
-    (wc, permission) => allowed.has(permission) && isAppUrl(wc?.getURL() ?? ""),
+  ses.setPermissionCheckHandler((_wc, permission, requestingOrigin) =>
+    grant(permission, requestingOrigin),
   );
 
-  ses.setDisplayMediaRequestHandler(
-    (_request, cb) => {
-      desktopCapturer
-        .getSources({ types: ["screen", "window"] })
-        .then((sources) => {
-          const pick = sources.find((s) => s.id.startsWith("screen:")) ?? sources[0];
-          if (!pick) return cb({});
-          cb({ video: pick, audio: process.platform === "win32" ? "loopback" : undefined });
-        })
-        .catch(() => cb({}));
-    },
-    { useSystemPicker: true },
-  );
+  ses.setDisplayMediaRequestHandler((request, cb) => {
+    if (!isAppUrl(request.frame?.url)) {
+      cb({});
+      return;
+    }
+    const types = process.platform === "linux" ? ["screen", "window"] : ["screen"];
+    desktopCapturer
+      .getSources({ types, thumbnailSize: { width: 0, height: 0 } })
+      .then((sources) => {
+        const pick = sources.find((s) => s.id.startsWith("screen:")) ?? sources[0];
+        if (!pick) {
+          cb({});
+          return;
+        }
+        const loopback = request.audioRequested && process.platform === "win32";
+        cb(loopback ? { video: pick, audio: "loopback" } : { video: pick });
+      })
+      .catch(() => {
+        cb({});
+      });
+  });
 }
 
 function createWindow() {
@@ -116,44 +149,59 @@ function createWindow() {
     }
   });
 
-  if (DEV_URL) void win.loadURL(DEV_URL);
-  else void win.loadURL(`${APP_ORIGIN}/`);
+  const release = () => sharePlay?.release();
+  win.webContents.on("did-start-navigation", (details) => {
+    if (details.isMainFrame && !details.isSameDocument) release();
+  });
+  win.webContents.on("render-process-gone", release);
+  win.on("closed", release);
+
+  void win.loadURL(DEV_ORIGIN ?? `${APP_ORIGIN}/`);
 }
-
-if (!app.requestSingleInstanceLock()) app.quit();
-
-app.on("second-instance", () => {
-  const [win] = BrowserWindow.getAllWindows();
-  if (win) {
-    if (win.isMinimized()) win.restore();
-    win.focus();
-  }
-});
 
 function serveDist() {
   protocol.handle("app", (req) => {
-    const { pathname } = new URL(req.url);
-    const file = path.normalize(path.join(DIST, decodeURIComponent(pathname)));
+    const url = new URL(req.url);
+    if (url.host !== "riftnet") return new Response("Not found", { status: 404 });
+    let pathname;
+    try {
+      pathname = decodeURIComponent(url.pathname);
+    } catch {
+      return new Response("Bad request", { status: 400 });
+    }
+    const file = path.normalize(path.join(DIST, pathname));
     const inside = file.startsWith(DIST + path.sep);
     const target = inside && path.extname(file) ? file : path.join(DIST, "index.html");
     return net.fetch(pathToFileURL(target).toString());
   });
 }
 
-void app.whenReady().then(() => {
-  if (!DEV_URL) serveDist();
-  registerCommands();
-  setupMedia();
-  createWindow();
-  app.on("activate", () => {
-    if (BrowserWindow.getAllWindows().length === 0) createWindow();
+if (app.requestSingleInstanceLock()) {
+  app.on("second-instance", () => {
+    const [win] = BrowserWindow.getAllWindows();
+    if (win) {
+      if (win.isMinimized()) win.restore();
+      win.focus();
+    }
   });
-});
 
-app.on("will-quit", () => {
-  globalShortcut.unregisterAll();
-});
+  void app.whenReady().then(() => {
+    if (!DEV_ORIGIN) serveDist();
+    registerCommands();
+    setupMedia();
+    createWindow();
+    app.on("activate", () => {
+      if (BrowserWindow.getAllWindows().length === 0) createWindow();
+    });
+  });
 
-app.on("window-all-closed", () => {
-  if (process.platform !== "darwin") app.quit();
-});
+  app.on("will-quit", () => {
+    sharePlay?.stop();
+  });
+
+  app.on("window-all-closed", () => {
+    if (process.platform !== "darwin") app.quit();
+  });
+} else {
+  app.quit();
+}

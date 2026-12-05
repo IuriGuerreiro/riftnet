@@ -96,6 +96,7 @@ const host: HostState = { armed: null, seen: new Set() };
 let armedController: bigint | null = null;
 let hostSupported: Promise<boolean> | null = null;
 let unlistenHotkey: (() => void) | null = null;
+let attachGen = 0;
 let liveWs: WsClient | null = null;
 const legacyVoice = new CallPlayback();
 const voices = new Map<bigint, RemoteAudio>();
@@ -450,11 +451,13 @@ export const useCalls = create<CallsState>((set, get) => {
       if (platform.kind === "desktop") {
         unlistenHotkey?.();
         unlistenHotkey = null;
+        const gen = ++attachGen;
         void listen("share-play://revoked", () => {
           hostLost("Remote control ended");
           void get().revokeControl(ws);
         }).then((off) => {
-          unlistenHotkey = off;
+          if (gen === attachGen) unlistenHotkey = off;
+          else off();
         });
       }
       const chatPush = ws.onPush;
