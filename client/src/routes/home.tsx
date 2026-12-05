@@ -5,6 +5,7 @@ import { CallCard } from "@/call/CallCard";
 import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
 import { ControlBanner } from "@/call/SharePlay";
+import { WatchPlayer } from "@/call/WatchTogether";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
 import { ProfileCardHost } from "@/features/profile/ProfileCard";
@@ -89,6 +90,7 @@ export function HomePage() {
         <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
       </div>
       {!showStage && <StreamPip />}
+      <WatchPlayer stage={showStage} />
       {settings && (
         <SettingsScreen tab={settings} onTab={setSettings} onClose={() => setSettings(null)} />
       )}

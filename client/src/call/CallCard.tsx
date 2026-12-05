@@ -61,6 +61,11 @@ export function CallCard() {
   const { call, ringing, connecting, joined } = info;
   const me = myId();
   const someoneElseSharing = call.sharingUserIds.some((id) => id !== me);
+  const shareBlocked = someoneElseSharing
+    ? "Someone else is sharing"
+    : call.watch
+      ? "Stop watching together to share your screen"
+      : undefined;
 
   const tone = ringing
     ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
@@ -164,8 +169,8 @@ export function CallCard() {
         <button
           type="button"
           aria-pressed={sharing}
-          disabled={!ws || !joined || (!sharing && someoneElseSharing)}
-          title={!sharing && someoneElseSharing ? "Someone else is sharing" : undefined}
+          disabled={!ws || !joined || (!sharing && shareBlocked !== undefined)}
+          title={sharing ? undefined : shareBlocked}
           onClick={() => ws && void toggleShare(ws)}
           className={cn(
             "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50",

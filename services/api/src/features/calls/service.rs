@@ -8,7 +8,9 @@ use protocol::v1::{self, Envelope, envelope::Payload};
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
     Call, CallState, ControlAction, ControlError, EndReason, Participant, RING_TIMEOUT,
+    WatchAction, WatchError,
 };
+use super::proto::now_ms;
 use super::store::{AddError, CallStore};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
@@ -59,6 +61,7 @@ impl CallService {
             member_ids: conversation.member_ids,
             participants: Vec::new(),
             control: None,
+            watch: None,
         };
         let call = match self.store.insert_if_none(call).await {
             Ok(new) => new,
@@ -220,9 +223,10 @@ impl CallService {
                 call_id,
                 Box::new(move |c| {
                     if sharing
-                        && c.participants
-                            .iter()
-                            .any(|p| p.sharing_screen && p.connection_id != connection_id)
+                        && (c.watch.is_some()
+                            || c.participants
+                                .iter()
+                                .any(|p| p.sharing_screen && p.connection_id != connection_id))
                     {
                         return;
                     }
@@ -249,10 +253,12 @@ impl CallService {
             .iter()
             .any(|p| p.connection_id == connection_id && p.sharing_screen == sharing)
         {
-            return Err(ApiError::bad_request(
-                "screen_share_unavailable",
-                "Another participant is already sharing their screen",
-            ));
+            let message = if call.watch.is_some() {
+                "Stop watching together before sharing your screen"
+            } else {
+                "Another participant is already sharing their screen"
+            };
+            return Err(ApiError::bad_request("screen_share_unavailable", message));
         }
         self.push_updated(&call).await;
         Ok(call)
@@ -282,6 +288,38 @@ impl CallService {
         match rx.try_recv() {
             Ok(Ok(())) => {}
             Ok(Err(e)) => return Err(control_error(e)),
+            Err(_) => return Err(not_found()),
+        }
+        self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.watch", skip_all, fields(user.id = me, call.id = call_id, ?action))]
+    pub async fn watch(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        action: WatchAction,
+    ) -> Result<Call, ApiError> {
+        self.member_call(me, call_id).await?;
+        let ids = self.ids.clone();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let call = self
+            .store
+            .update(
+                call_id,
+                Box::new(move |c| {
+                    // INVARIANT: ids rise in apply order; clients drop older watch states.
+                    let id = ids.next_id() as i64;
+                    let _ = tx.send(c.apply_watch(me, connection_id, action, id, now_ms()));
+                }),
+            )
+            .await
+            .ok_or_else(not_found)?;
+        match rx.try_recv() {
+            Ok(Ok(())) => {}
+            Ok(Err(e)) => return Err(watch_error(e)),
             Err(_) => return Err(not_found()),
         }
         self.push_updated(&call).await;
@@ -503,6 +541,24 @@ fn control_error(e: ControlError) -> ApiError {
     }
 }
 
+fn watch_error(e: WatchError) -> ApiError {
+    match e {
+        WatchError::NotJoined => {
+            ApiError::bad_request("not_joined", "this connection is not in the call")
+        }
+        WatchError::NothingPlaying => {
+            ApiError::bad_request("watch_not_active", "nothing is playing")
+        }
+        WatchError::BadVideo => {
+            ApiError::bad_request("watch_bad_video", "that isn't a valid YouTube video")
+        }
+        WatchError::ScreenShared => ApiError::conflict(
+            "watch_unavailable",
+            "Stop the screen share before watching together",
+        ),
+    }
+}
+
 fn not_found() -> ApiError {
     ApiError::bad_request("call_not_found", "call not found")
 }
@@ -651,6 +707,7 @@ mod tests {
             member_ids: vec![ALICE, BOB],
             participants: Vec::new(),
             control: None,
+            watch: None,
         }
     }
 
@@ -862,6 +919,53 @@ mod tests {
             svc.screen_share(next, next as u64, call.id, true, false)
                 .await
                 .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_together_is_pushed_and_blocks_screen_share() {
+        let (svc, events, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        for user in [ALICE, BOB] {
+            svc.join(user, user, user as u64, call.id, "offer".into())
+                .await
+                .unwrap();
+        }
+        let load = WatchAction::Load {
+            video_id: "dQw4w9WgXcQ".into(),
+            position_ms: 0,
+        };
+        assert!(
+            svc.watch(EVE, 3, call.id, load.clone()).await.is_err(),
+            "outsiders can't start a video"
+        );
+        let before = pushes(&events, BOB).len();
+        let c = svc.watch(ALICE, 1, call.id, load.clone()).await.unwrap();
+        assert!(c.watch.is_some());
+        assert!(
+            pushes(&events, BOB).len() > before,
+            "everyone hears about it"
+        );
+
+        let err = svc
+            .screen_share(BOB, 2, call.id, true, false)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:?}").contains("screen_share_unavailable"));
+
+        let c = svc
+            .watch(BOB, 2, call.id, WatchAction::Pause { position_ms: 1_000 })
+            .await
+            .unwrap();
+        assert!(!c.watch.unwrap().playing);
+
+        svc.watch(BOB, 2, call.id, WatchAction::Stop).await.unwrap();
+        svc.screen_share(BOB, 2, call.id, true, false)
+            .await
+            .unwrap();
+        assert!(
+            svc.watch(ALICE, 1, call.id, load).await.is_err(),
+            "can't start a video during a screen share"
         );
     }
 

@@ -318,7 +318,10 @@ export const useCalls = create<CallsState>((set, get) => {
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
     if (pc !== connection) return;
-    set({ current: reply.value.call ?? (target.kind === "friend" ? null : target.call) });
+    const joinedCall = reply.value.call ?? (target.kind === "friend" ? null : target.call);
+    const known = get().current;
+    if (!joinedCall || known?.id !== joinedCall.id || joinedCall.revision >= known.revision)
+      set({ current: joinedCall });
     showScreen(get().current);
     updatePlayback();
   }
@@ -375,6 +378,8 @@ export const useCalls = create<CallsState>((set, get) => {
       case "callUpdated": {
         const call = p.value.call;
         if (!call) break;
+        // INVARIANT: pushes can arrive out of order; an older revision must not undo a newer one.
+        if (current?.id === call.id && call.revision < current.revision) break;
         if (current?.id === call.id) {
           set({ current: call });
           showScreen(call);
@@ -409,7 +414,13 @@ export const useCalls = create<CallsState>((set, get) => {
         case: "callControl",
         value: createProto(CallControlSchema, { callId: call.id, action, userId, requestId }),
       });
-      if (reply.case === "callResult" && reply.value.call && get().current?.id === call.id) {
+      const now = get().current;
+      if (
+        reply.case === "callResult" &&
+        reply.value.call &&
+        now?.id === call.id &&
+        reply.value.call.revision >= now.revision
+      ) {
         set({ current: reply.value.call });
         syncHost(reply.value.call, get().sharing);
       }
@@ -595,7 +606,8 @@ export const useCalls = create<CallsState>((set, get) => {
       } catch {
         await stopShare(ws);
         set({
-          audioError: "Could not start sharing the screen. Check if someone is already sharing.",
+          audioError:
+            "Could not start sharing the screen. Someone may already be sharing, or a video is playing.",
         });
         return;
       }
