@@ -289,8 +289,7 @@ impl PresenceService {
         }
     }
 
-    // SAFETY: a hidden user is sent as offline at the current revision, like going
-    // invisible, so the client drops a stale dot without learning about the block.
+    // SAFETY: hidden users go offline at the current revision, like going invisible.
     #[tracing::instrument(name = "presence.refresh_pair", skip_all)]
     pub async fn refresh_pair(&self, a: i64, b: i64) {
         if let Err(err) = self.try_refresh_pair(a, b).await {
@@ -299,8 +298,7 @@ impl PresenceService {
     }
 
     async fn try_refresh_pair(&self, a: i64, b: i64) -> anyhow::Result<()> {
-        // SAFETY: only a pair that shares a chat can have a dot on screen. Pushing to
-        // anyone else would be an unexplained event that hints at the block.
+        // SAFETY: only push to a pair that shares a chat; anyone else would see a hint of the block.
         let chats = self.conversations.list_for_user(a).await?;
         if !chats.iter().any(|c| c.member_ids.contains(&b)) {
             return Ok(());

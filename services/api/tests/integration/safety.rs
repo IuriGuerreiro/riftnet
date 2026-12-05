@@ -138,7 +138,6 @@ async fn report_checks_the_message_and_can_also_block() {
         }))
     };
 
-    // Eve can't see the DM, and Alice can't pin her own message on Bob.
     let res = report(&e, &a, false).send().await.expect("http");
     assert_eq!(code_of(res).await, "message_not_found");
     let res = report(&a, &b, false).send().await.expect("http");

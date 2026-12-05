@@ -242,7 +242,6 @@ impl MessageService {
         message_id: i64,
         content: Vec<u8>,
     ) -> Result<(Message, i64), ApiError> {
-        // INVARIANT: edits deliver new text, so they follow the same DM block rule as sends.
         let conversation = self.writable_conversation(me, conversation_id).await?;
         let mut message = self
             .repo
@@ -474,7 +473,6 @@ impl MessageService {
             })
     }
 
-    // INVARIANT: a block stops new DM messages and reactions both ways. Groups are not affected.
     async fn writable_conversation(
         &self,
         me: i64,

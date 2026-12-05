@@ -77,7 +77,6 @@ impl SafetyService {
             .into_iter()
             .map(|user| (user.id, user))
             .collect();
-        // INVARIANT: keep the repo's newest-first order.
         Ok(ids.iter().filter_map(|id| users.remove(id)).collect())
     }
 
@@ -85,8 +84,7 @@ impl SafetyService {
     pub async fn block(&self, me: i64, target_id: i64) -> Result<User, ApiError> {
         let target = self.target(me, target_id).await?;
         self.blocks.block(me, target.id).await?;
-        // INVARIANT: the follow-up steps run on every request, not only on the first
-        // insert, so retrying a block that failed halfway finishes the job.
+        // INVARIANT: these steps run on every request, so retrying a half-failed block finishes it.
         self.friends.sever(me, target.id).await?;
         self.calls.end_dm_call(me, target.id).await;
         self.presence.refresh_pair(me, target.id).await;
@@ -114,7 +112,6 @@ impl SafetyService {
             ));
         }
         let note = input.note.trim().to_string();
-        // WARN: Postgres TEXT rejects NUL bytes, which would surface as a 500.
         if note.contains('\0') {
             return Err(ApiError::bad_request(
                 "bad_note",
@@ -149,7 +146,6 @@ impl SafetyService {
         Ok(())
     }
 
-    // INVARIANT: the reporter must see the message and it must be the target's own.
     async fn check_reported_message(
         &self,
         me: i64,

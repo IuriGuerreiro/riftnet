@@ -186,8 +186,7 @@ impl ConversationService {
                 "a group has 3 to 5 people, including you",
             ));
         }
-        // SAFETY: the block check runs last, so a request that would fail anyway
-        // can't be used to test whether someone blocked you.
+        // SAFETY: block checks run after membership and size checks, so they can't probe for a block.
         for &id in &member_ids[1..] {
             self.check_can_add(me, id).await?;
         }
@@ -223,7 +222,6 @@ impl ConversationService {
         conversation_id: i64,
         username: &str,
     ) -> Result<Conversation, ApiError> {
-        // SAFETY: membership first, so a non-member can't use this to test for a block.
         self.member_group(me, conversation_id).await?;
         let new_user = self.find_user(username).await?;
         self.check_can_add(me, new_user.id).await?;
@@ -325,7 +323,6 @@ impl ConversationService {
             .ok_or_else(not_found)
     }
 
-    // INVARIANT: a block can't be bypassed by pulling the other person into a group.
     async fn check_can_add(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
         guard::check_pair(&*self.blocks, me, other_id, || {
             ApiError::bad_request("cannot_add_member", "couldn't add that user to the group")

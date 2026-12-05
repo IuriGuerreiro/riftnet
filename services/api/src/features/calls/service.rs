@@ -77,8 +77,7 @@ impl CallService {
             self.end(call.id, EndReason::Hangup).await;
             return Err(current.err().map_or_else(not_found, Into::into));
         }
-        // INVARIANT: a block that landed between the first check and the insert
-        // may have run end_dm_call before this call existed, so check again.
+        // INVARIANT: re-check, as a block between the first check and the insert can miss end_dm_call.
         if let Err(e) = guard::check_dm(&*self.blocks, me, &conversation).await {
             self.end(call.id, EndReason::Hangup).await;
             return Err(e);
@@ -458,8 +457,7 @@ impl CallService {
         }
     }
 
-    // INVARIANT: leave, decline and friend_call pass check_block = false, so a user
-    // can always get out of a call.
+    // INVARIANT: leave, decline and friend_call skip the block check, so anyone can exit a call.
     async fn member_call(
         &self,
         me: i64,
