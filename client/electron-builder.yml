@@ -8,6 +8,8 @@ files:
   - dist/**
   - electron/main.mjs
   - electron/sharePlay.mjs
+  - electron/native.mjs
+  - electron/voiceShortcut.mjs
   - native/riftnet-native.node
   - electron/preload.cjs
   - package.json

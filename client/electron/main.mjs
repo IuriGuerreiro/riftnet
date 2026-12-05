@@ -13,6 +13,7 @@ import {
 } from "electron";
 
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
+import { voiceShortcutCommands } from "./voiceShortcut.mjs";
 
 // WARN: the dev URL is honoured only in unpackaged runs, or any env var could load a page with the bridge.
 const DEV_ORIGIN =
@@ -58,18 +59,14 @@ function emit(event, payload) {
 
 let commands = {};
 let sharePlay = null;
+let voiceShortcut = null;
 
 function registerCommands() {
   sharePlay = sharePlayCommands((why) => {
     emit(REVOKE_EVENT, why);
   });
-  commands = {
-    ...sharePlay.commands,
-    voice_shortcut: ({ key }) => {
-      if (key) throw new Error("Not supported in this build yet");
-      return null;
-    },
-  };
+  voiceShortcut = voiceShortcutCommands(emit);
+  commands = { ...sharePlay.commands, ...voiceShortcut.commands };
 }
 
 ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
@@ -149,7 +146,10 @@ function createWindow() {
     }
   });
 
-  const release = () => sharePlay?.release();
+  const release = () => {
+    sharePlay?.release();
+    voiceShortcut?.release();
+  };
   win.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) release();
   });
@@ -197,6 +197,7 @@ if (app.requestSingleInstanceLock()) {
 
   app.on("will-quit", () => {
     sharePlay?.stop();
+    voiceShortcut?.release();
   });
 
   app.on("window-all-closed", () => {

@@ -5343,6 +5343,7 @@ name = "riftnet-native"
 version = "0.0.1"
 dependencies = [
  "client-core",
+ "global-hotkey",
  "napi",
  "napi-build",
  "napi-derive",
