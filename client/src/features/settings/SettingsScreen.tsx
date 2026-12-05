@@ -1,5 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Info, KeyRound, LogOut, type LucideIcon, Mic, Smile, UserRound, X } from "lucide-react";
+import {
+  Bot,
+  Info,
+  KeyRound,
+  LogOut,
+  type LucideIcon,
+  Mic,
+  Smile,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { useLogout } from "@/api/auth";
@@ -13,10 +23,11 @@ import { platform } from "@/platform";
 import { useConnection } from "@/stores/connection";
 
 import { AccountSettings } from "./AccountSettings";
+import { BotSettings } from "./BotSettings";
 import { PresenceSettings } from "./PresenceSettings";
 import { ProfileSettings } from "./ProfileSettings";
 
-export type SettingsTab = "Profile" | "Account" | "Status" | "Voice and audio" | "About";
+export type SettingsTab = "Profile" | "Account" | "Status" | "Voice and audio" | "Bots" | "About";
 
 const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   [
@@ -34,6 +45,7 @@ const NAV: [string, [SettingsTab, LucideIcon][]][] = [
       ["About", Info],
     ],
   ],
+  ["Developers", [["Bots", Bot]]],
 ];
 
 function About() {
@@ -151,6 +163,7 @@ export function SettingsScreen({
                 {tab === "Account" && <AccountSettings />}
                 {tab === "Status" && <PresenceSettings />}
                 {tab === "Voice and audio" && <VoiceSettings />}
+                {tab === "Bots" && <BotSettings />}
                 {tab === "About" && <About />}
               </div>
             </div>

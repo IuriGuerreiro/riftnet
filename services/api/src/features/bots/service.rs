@@ -9,7 +9,7 @@ use super::models::{Bot, KeyMetadata};
 use super::repository::BotRepo;
 use crate::common::error::ApiError;
 
-const KEY_PREFIX: &str = "d2_bot_";
+const KEY_PREFIX: &str = "rift_bot_";
 
 pub struct BotService {
     repo: Arc<dyn BotRepo>,
