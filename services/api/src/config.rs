@@ -25,6 +25,26 @@ pub struct Config {
     pub rate_limits: bool,
     pub smtp_url: Option<String>,
     pub mail_from: String,
+    pub api_public_url: String,
+    pub google: Option<OAuthClient>,
+}
+
+#[derive(Clone)]
+pub struct OAuthClient {
+    pub id: String,
+    pub secret: String,
+}
+
+fn oauth_client(prefix: &str) -> Option<OAuthClient> {
+    let get = |k: &str| {
+        std::env::var(format!("{prefix}_{k}"))
+            .ok()
+            .filter(|v| !v.is_empty())
+    };
+    Some(OAuthClient {
+        id: get("CLIENT_ID")?,
+        secret: get("CLIENT_SECRET")?,
+    })
 }
 
 impl Config {
@@ -43,6 +63,8 @@ impl Config {
         Ok(Self {
             smtp_url,
             mail_from: env_or("MAIL_FROM", "Riftnet <no-reply@localhost>"),
+            api_public_url: env_or("API_PUBLIC_URL", "http://127.0.0.1:7100"),
+            google: oauth_client("GOOGLE"),
             env,
             addr: env_or("API_ADDR", "127.0.0.1:7100").parse()?,
             database_url: env_or("DATABASE_URL", "postgres://app:app@127.0.0.1:55432/app"),

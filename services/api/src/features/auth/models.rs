@@ -22,6 +22,7 @@ pub struct Account {
     pub email: Option<String>,
     pub email_verified: bool,
     pub has_password: bool,
+    pub providers: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
