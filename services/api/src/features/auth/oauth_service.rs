@@ -353,13 +353,13 @@ mod tests {
         let repo = Arc::new(FakeRepo::default());
         let s = service(repo.clone());
         let id = s
-            .resolve(ProviderKind::GitHub, identity("7", "New@Example.com", true))
+            .resolve(ProviderKind::Google, identity("7", "New@Example.com", true))
             .await
             .unwrap();
         assert_eq!(repo.users.lock().unwrap()[0].1, "new@example.com");
         let again = s
             .resolve(
-                ProviderKind::GitHub,
+                ProviderKind::Google,
                 identity("7", "changed@example.com", true),
             )
             .await
@@ -429,14 +429,13 @@ mod tests {
             }
         }
 
-        async fn fake_github() -> String {
+        async fn fake_google() -> String {
             let app = Router::new()
                 .route("/token", post(|| async { Json(json!({ "access_token": "at" })) }))
-                .route("/user", get(|| async { Json(json!({ "id": 99 })) }))
                 .route(
-                    "/user/emails",
+                    "/v1/userinfo",
                     get(|| async {
-                        Json(json!([{ "email": "Oauth@Example.com", "primary": true, "verified": true }]))
+                        Json(json!({ "sub": "99", "email": "Oauth@Example.com", "email_verified": true }))
                     }),
                 );
             let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -489,18 +488,18 @@ mod tests {
                 Arc::new(NoEvents),
                 Arc::new(LogMailer { show_body: false }),
             ));
-            let github = fake_github().await;
+            let google = fake_google().await;
             let service = OAuthService::new(
                 vec![Provider::with_endpoints(
-                    ProviderKind::GitHub,
+                    ProviderKind::Google,
                     OAuthClient {
                         id: "cid".into(),
                         secret: "unused".into(),
                     },
                     Endpoints {
-                        authorize: format!("{github}/authorize"),
-                        token: format!("{github}/token"),
-                        api: github.clone(),
+                        authorize: format!("{google}/authorize"),
+                        token: format!("{google}/token"),
+                        api: google.clone(),
                     },
                 )],
                 Arc::new(PgOAuthRepo::new(pool.clone())),
@@ -517,11 +516,11 @@ mod tests {
             let redirect = "http://127.0.0.1:4567/callback";
 
             let authorize = service
-                .start("github", redirect, &pkce_challenge(&verifier))
+                .start("google", redirect, &pkce_challenge(&verifier))
                 .await?;
             let state = query(&authorize, "state").unwrap();
             let back = service
-                .callback("github", &state, Some("provider-code"))
+                .callback("google", &state, Some("provider-code"))
                 .await?;
             assert!(back.starts_with(redirect));
             let code = query(&back, "code").unwrap();
@@ -533,16 +532,16 @@ mod tests {
                     .is_err()
             );
             let authorize = service
-                .start("github", redirect, &pkce_challenge(&verifier))
+                .start("google", redirect, &pkce_challenge(&verifier))
                 .await?;
             let state = query(&authorize, "state").unwrap();
             let back = service
-                .callback("github", &state, Some("provider-code"))
+                .callback("google", &state, Some("provider-code"))
                 .await?;
             let code = query(&back, "code").unwrap();
             let session = service.exchange(&code, &verifier, device()).await?;
             assert!(service.exchange(&code, &verifier, device()).await.is_err());
-            assert!(service.callback("github", &state, Some("x")).await.is_err());
+            assert!(service.callback("google", &state, Some("x")).await.is_err());
 
             let email: Option<String> = sqlx::query_scalar("SELECT email FROM users WHERE id = $1")
                 .bind(session.user.id)
@@ -552,12 +551,12 @@ mod tests {
 
             let state = query(
                 &service
-                    .start("github", redirect, &pkce_challenge(&verifier))
+                    .start("google", redirect, &pkce_challenge(&verifier))
                     .await?,
                 "state",
             )
             .unwrap();
-            let back = service.callback("github", &state, None).await?;
+            let back = service.callback("google", &state, None).await?;
             assert_eq!(query(&back, "error").as_deref(), Some("cancelled"));
             Ok(())
         }

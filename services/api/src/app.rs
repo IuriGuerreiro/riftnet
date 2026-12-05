@@ -209,19 +209,12 @@ pub async fn build(
         attachments: attachment_service.clone(),
         auth: auth.clone(),
         oauth: Arc::new(OAuthService::new(
-            [
-                config
-                    .google
-                    .clone()
-                    .map(|c| Provider::new(ProviderKind::Google, c)),
-                config
-                    .github
-                    .clone()
-                    .map(|c| Provider::new(ProviderKind::GitHub, c)),
-            ]
-            .into_iter()
-            .flatten()
-            .collect(),
+            config
+                .google
+                .clone()
+                .map(|c| Provider::new(ProviderKind::Google, c))
+                .into_iter()
+                .collect(),
             Arc::new(PgOAuthRepo::new(pool.clone())),
             auth,
             ids.clone(),

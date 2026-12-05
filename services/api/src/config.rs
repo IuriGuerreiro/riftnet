@@ -27,7 +27,6 @@ pub struct Config {
     pub mail_from: String,
     pub api_public_url: String,
     pub google: Option<OAuthClient>,
-    pub github: Option<OAuthClient>,
 }
 
 #[derive(Clone)]
@@ -66,7 +65,6 @@ impl Config {
             mail_from: env_or("MAIL_FROM", "Riftnet <no-reply@localhost>"),
             api_public_url: env_or("API_PUBLIC_URL", "http://127.0.0.1:7100"),
             google: oauth_client("GOOGLE"),
-            github: oauth_client("GITHUB"),
             env,
             addr: env_or("API_ADDR", "127.0.0.1:7100").parse()?,
             database_url: env_or("DATABASE_URL", "postgres://app:app@127.0.0.1:55432/app"),

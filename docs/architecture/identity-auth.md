@@ -23,7 +23,7 @@ Until 2026-12 Zitadel held accounts. See [Leaving Zitadel](#leaving-zitadel).
 | Provider      | None. The api hashes and checks passwords                                 |
 | Password hash | argon2id, 19 MiB, 2 passes, 1 lane (OWASP minimum, `argon2` crate default) |
 | Login UI      | **Native screens in our app** (no browser redirect)                       |
-| Day-1 methods | Email + password. Google/GitHub later (needs browser + deep link)         |
+| Day-1 methods | Email + password, plus Google (system browser + loopback)                  |
 | Access token  | Ours, Ed25519-signed, **15 min**, verified without a DB lookup            |
 | Refresh token | Ours, opaque, **30 days**, one per device, stored hashed, rotated on use  |
 | Username      | Picked **after first login**, unique                                      |
@@ -153,7 +153,7 @@ The DB is the source of truth. If the NATS publish fails, the socket still close
 | POST   | `/auth/email/verify` | access token | `{code}` → marks the email verified |
 | POST   | `/auth/password/forgot` | — | `{email}` → always 204; emails a reset code if the account exists |
 | POST   | `/auth/password/reset` | — | `{email, code, new_password}` → new password, all devices logged out |
-| GET    | `/auth/oauth/providers` | — | Enabled providers, e.g. `["google","github"]` |
+| GET    | `/auth/oauth/providers` | — | Enabled providers, e.g. `["google"]` |
 | GET    | `/auth/oauth/{provider}/start` | — | `?redirect_uri&code_challenge` → 302 to the provider |
 | GET    | `/auth/oauth/{provider}/callback` | — | Provider returns here → 302 to `redirect_uri?code=` or `?error=` |
 | POST   | `/auth/oauth/exchange` | — | `{code, code_verifier, device}` → our tokens |
@@ -216,7 +216,7 @@ erDiagram
 - Sending is SMTP (`lettre`), in the background so the request time doesn't leak anything.
   `SMTP_URL` unset: dev logs the email; production logs only that nothing was sent.
 
-## Google and GitHub login
+## Google login
 
 ```mermaid
 sequenceDiagram
@@ -224,7 +224,7 @@ sequenceDiagram
     participant App
     participant B as Browser
     participant API as api
-    participant P as Google / GitHub
+    participant P as Google
     App->>App: verifier + challenge (PKCE)
     App->>B: open /auth/oauth/{p}/start?redirect_uri&code_challenge
     B->>API: start
@@ -250,9 +250,10 @@ sequenceDiagram
   this blocks someone who pre-registered a victim's email with a password.
 - Accounts without a password can set one in Settings → Account (no current password asked),
   or through forgot password.
-- Setup: create an OAuth app at Google Cloud / GitHub with callback
-  `<API_PUBLIC_URL>/auth/oauth/<google|github>/callback`, then set `GOOGLE_CLIENT_ID`/`_SECRET`
-  or `GITHUB_CLIENT_ID`/`_SECRET`. Unset = that button is hidden.
+- Setup: create an OAuth client in Google Cloud with callback
+  `<API_PUBLIC_URL>/auth/oauth/google/callback`, then set `GOOGLE_CLIENT_ID`/`_SECRET`.
+  Unset = the button is hidden.
+- GitHub login was dropped on purpose. Apple login is not planned for now.
 - Not yet: linking a provider from Settings while logged in, or unlinking one.
 
 ## Security rules
