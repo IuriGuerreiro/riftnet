@@ -1,11 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
 import { relaunch } from "@tauri-apps/plugin-process";
-import { Update } from "@tauri-apps/plugin-updater";
+import { Update as TauriUpdate } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
-import { isTauri } from "../../platform/desktop";
+import { invoke, isDesktop, isElectron } from "../../platform/desktop";
+import { ElectronUpdate, type ElectronUpdateMetadata } from "./electronUpdate";
 
-export const desktopUpdatesEnabled = isTauri && import.meta.env.VITE_DESKTOP_UPDATES === "1";
+export const desktopUpdatesEnabled = isDesktop && import.meta.env.VITE_DESKTOP_UPDATES === "1";
+
+type Update = TauriUpdate | ElectronUpdate;
 
 export type UpdateChannel = "stable" | "nightly";
 
@@ -29,7 +31,14 @@ function saveChannel(channel: UpdateChannel) {
   }
 }
 
-type UpdateMetadata = ConstructorParameters<typeof Update>[0];
+type UpdateMetadata = ConstructorParameters<typeof TauriUpdate>[0];
+
+function toUpdate(metadata: unknown): Update | null {
+  if (!metadata) return null;
+  return isElectron
+    ? new ElectronUpdate(metadata as ElectronUpdateMetadata)
+    : new TauriUpdate(metadata as UpdateMetadata);
+}
 
 type UpdateStatus =
   | { kind: "idle" | "checking" }
@@ -66,7 +75,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   async loadChannel() {
     const { channel } = get();
     if (channel) return channel;
-    const buildChannel = await invoke<UpdateChannel>("update_channel");
+    const buildChannel = (await invoke("update_channel")) as UpdateChannel;
     const chosen = get().channel ?? savedChannel() ?? buildChannel;
     set({ buildChannel, channel: chosen });
     return chosen;
@@ -93,11 +102,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
     set({ status: { kind: "checking" } });
     try {
       const channel = await get().loadChannel();
-      const metadata = await invoke<UpdateMetadata | null>("check_update", {
-        channel,
-        timeoutMs: 15_000,
-      });
-      const update = metadata && new Update(metadata);
+      const update = toUpdate(await invoke("check_update", { channel, timeoutMs: 15_000 }));
       if (check !== latestCheck) {
         if (update) releaseResource(update);
         return;
@@ -167,7 +172,8 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   async restart() {
     if (get().status.kind !== "installed") return;
     try {
-      await relaunch();
+      if (isElectron) await invoke("update_restart");
+      else await relaunch();
     } catch {
       set({ status: { kind: "installed", restartFailed: true } });
     }

@@ -13,6 +13,7 @@ import {
 } from "electron";
 
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
+import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
 
 // WARN: the dev URL is honoured only in unpackaged runs, or any env var could load a page with the bridge.
@@ -66,7 +67,7 @@ function registerCommands() {
     emit(REVOKE_EVENT, why);
   });
   voiceShortcut = voiceShortcutCommands(emit);
-  commands = { ...sharePlay.commands, ...voiceShortcut.commands };
+  commands = { ...sharePlay.commands, ...voiceShortcut.commands, ...updaterCommands(emit) };
 }
 
 ipcMain.handle("riftnet:invoke", (event, cmd, args) => {

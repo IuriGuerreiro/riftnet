@@ -24,3 +24,4 @@ dist-ssr
 *.sw?
 release
 native/riftnet-native.node
+electron-dist

@@ -1,6 +1,6 @@
 const { contextBridge, ipcRenderer } = require("electron");
 
-const EVENTS = new Set(["voice://push-to-talk", "share-play://revoked"]);
+const EVENTS = new Set(["voice://push-to-talk", "share-play://revoked", "updates://progress"]);
 
 contextBridge.exposeInMainWorld("riftnet", {
   invoke: (cmd, args) => ipcRenderer.invoke("riftnet:invoke", cmd, args),
