@@ -56,7 +56,7 @@ export function MessageList({
           <div key={m.nonce ?? m.id.toString()}>
             {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
             <BlockedMessage
-              authorId={m.authorId === myId ? undefined : m.authorId}
+              authorId={m.authorId}
               domId={m.id !== 0n ? messageDomId(m.id) : undefined}
             >
               <MessageRow

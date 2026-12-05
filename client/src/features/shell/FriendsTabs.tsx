@@ -257,12 +257,12 @@ function BlockedList() {
       </SectionLabel>
       {open &&
         blocked.map((b) => (
-          <div key={b.user.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
-            <Avatar userId={b.user.id} size="xs" />
+          <div key={b.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+            <Avatar userId={b.id} size="xs" />
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
-              {nameOf(profiles[b.user.id] ?? fromJson(b.user))}
+              {nameOf(profiles[b.id] ?? fromJson(b))}
             </span>
-            <button type="button" onClick={() => void unblock(b.user.id)} className={smallButton}>
+            <button type="button" onClick={() => void unblock(b.id)} className={smallButton}>
               Unblock
             </button>
           </div>

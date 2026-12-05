@@ -1,9 +1,8 @@
 import { create } from "zustand";
 
 import { http } from "../api/http";
-import type { BlockedUser, ReportReason } from "../api/types";
+import type { User } from "../api/types";
 import type { WsClient } from "../api/ws";
-import type { BlockUpdated } from "../gen/v1/friends_pb";
 
 export interface ReportTarget {
   userId: string;
@@ -11,20 +10,12 @@ export interface ReportTarget {
   messageId?: bigint;
 }
 
-export interface ReportInput {
-  reason: ReportReason;
-  note: string;
-  block: boolean;
-}
-
 interface SafetyStore {
-  blocked: BlockedUser[];
-  error: string | null;
+  blocked: User[];
   reporting: ReportTarget | null;
   attach: (ws: WsClient) => Promise<void>;
-  block: (userId: string) => Promise<boolean>;
-  unblock: (userId: string) => Promise<boolean>;
-  report: (target: ReportTarget, input: ReportInput) => Promise<boolean>;
+  block: (userId: string) => Promise<void>;
+  unblock: (userId: string) => Promise<void>;
   openReport: (target: ReportTarget) => void;
   closeReport: () => void;
   reset: () => void;
@@ -33,88 +24,49 @@ interface SafetyStore {
 let stopListening: (() => void) | undefined;
 
 export const useSafety = create<SafetyStore>()((set, get) => {
-  function upsert(entry: BlockedUser | null, userId: string) {
-    const rest = get().blocked.filter((b) => b.user.id !== userId);
-    set({ blocked: entry ? [entry, ...rest] : rest });
+  function upsert(user: User | null, userId: string) {
+    const rest = get().blocked.filter((b) => b.id !== userId);
+    set({ blocked: user ? [user, ...rest] : rest });
   }
-
-  function onBlockUpdated(update: BlockUpdated) {
-    if (!update.user) return;
-    const user = {
-      id: update.user.id.toString(),
-      username: update.user.username,
-      display_name: update.user.displayName || null,
-    };
-    upsert(update.blocked ? { user, since: new Date().toISOString() } : null, user.id);
-  }
-
-  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
-    try {
-      const result = await action();
-      set({ error: null });
-      return result;
-    } catch (e) {
-      set({ error: (e as Error).message });
-    }
-  }
+  const ignore = () => {};
 
   return {
     blocked: [],
-    error: null,
     reporting: null,
 
     attach: async (ws) => {
       stopListening?.();
       stopListening = ws.addPushListener((payload) => {
-        if (payload.case === "blockUpdated") onBlockUpdated(payload.value);
+        if (payload.case !== "blockUpdated" || !payload.value.user) return;
+        const { user, blocked } = payload.value;
+        const id = user.id.toString();
+        const json = { id, username: user.username, display_name: user.displayName || null };
+        upsert(blocked ? json : null, id);
       });
-      const blocked = await run(() => http<BlockedUser[]>("/blocks"));
-      if (blocked) set({ blocked });
+      await http<User[]>("/blocks").then((blocked) => set({ blocked }), ignore);
     },
 
-    block: async (userId) => {
-      const entry = await run(() => http<BlockedUser>(`/blocks/${userId}`, { method: "PUT" }));
-      if (entry) upsert(entry, userId);
-      return !!entry;
-    },
+    block: (userId) =>
+      http<User>(`/blocks/${userId}`, { method: "PUT" }).then((u) => upsert(u, userId), ignore),
 
-    unblock: async (userId) => {
-      const done = await run(() =>
-        http<undefined>(`/blocks/${userId}`, { method: "DELETE" }).then(() => true),
-      );
-      if (done) upsert(null, userId);
-      return !!done;
-    },
+    unblock: (userId) =>
+      http<undefined>(`/blocks/${userId}`, { method: "DELETE" }).then(
+        () => upsert(null, userId),
+        ignore,
+      ),
 
-    report: async (target, input) => {
-      const done = await run(() =>
-        http<undefined>("/reports", {
-          method: "POST",
-          body: {
-            user_id: target.userId,
-            conversation_id: target.conversationId?.toString(),
-            message_id: target.messageId?.toString(),
-            reason: input.reason,
-            note: input.note,
-            block: input.block,
-          },
-        }).then(() => true),
-      );
-      return !!done;
-    },
-
-    openReport: (reporting) => set({ reporting, error: null }),
+    openReport: (reporting) => set({ reporting }),
     closeReport: () => set({ reporting: null }),
 
     reset: () => {
       stopListening?.();
       stopListening = undefined;
-      set({ blocked: [], error: null, reporting: null });
+      set({ blocked: [], reporting: null });
     },
   };
 });
 
 export function useIsBlocked(userId: string | bigint | undefined): boolean {
   const id = userId?.toString();
-  return useSafety((s) => !!id && s.blocked.some((b) => b.user.id === id));
+  return useSafety((s) => !!id && s.blocked.some((b) => b.id === id));
 }

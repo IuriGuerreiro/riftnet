@@ -10,7 +10,6 @@ use super::repository::FriendRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
 use crate::features::safety::guard;
-use crate::features::safety::models::blocked_friend_request;
 use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
@@ -76,7 +75,13 @@ impl FriendService {
             ));
         }
 
-        guard::check_pair(&*self.blocks, me, target.id, blocked_friend_request).await?;
+        guard::check_pair(&*self.blocks, me, target.id, || {
+            ApiError::bad_request(
+                "friend_request_failed",
+                "couldn't send a friend request to that user",
+            )
+        })
+        .await?;
 
         if let Some(existing) = self.repo.find(me, target.id).await? {
             return self.answer_existing(me, target, existing).await;
@@ -154,10 +159,7 @@ impl FriendService {
             None => return Ok(()),
             Some(_) => return Err(ApiError::NotFound),
         }
-        if self.repo.delete(me, other_id).await?.is_some() {
-            self.announce_gone(me, other_id).await;
-        }
-        Ok(())
+        self.sever(me, other_id).await
     }
 
     async fn answer_existing(

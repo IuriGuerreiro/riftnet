@@ -1,13 +1,12 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use chrono::{DateTime, Utc};
 use common::snowflake::Snowflake;
 use protocol::Message as _;
 use protocol::v1::{self, Envelope, envelope::Payload};
 
-use super::models::{MAX_NOTE_CHARS, NewReport, ReportReason};
-use super::repository::{BlockRepo, ReportRepo};
+use super::models::{MAX_NOTE_CHARS, NewReport};
+use super::repository::{BlockRepo, PgReportRepo};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::calls::service::CallService;
@@ -17,12 +16,6 @@ use crate::features::messages::repository::MessageRepo;
 use crate::features::presence::service::PresenceService;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
-
-#[derive(Debug, Clone)]
-pub struct BlockEntry {
-    pub user: User,
-    pub since: DateTime<Utc>,
-}
 
 #[derive(Debug, Clone)]
 pub struct ReportInput {
@@ -35,7 +28,7 @@ pub struct ReportInput {
 
 pub struct SafetyService {
     blocks: Arc<dyn BlockRepo>,
-    reports: Arc<dyn ReportRepo>,
+    reports: Arc<PgReportRepo>,
     users: Arc<dyn UserRepo>,
     conversations: Arc<dyn ConversationRepo>,
     messages: Arc<dyn MessageRepo>,
@@ -50,7 +43,7 @@ impl SafetyService {
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         blocks: Arc<dyn BlockRepo>,
-        reports: Arc<dyn ReportRepo>,
+        reports: Arc<PgReportRepo>,
         users: Arc<dyn UserRepo>,
         conversations: Arc<dyn ConversationRepo>,
         messages: Arc<dyn MessageRepo>,
@@ -75,29 +68,21 @@ impl SafetyService {
     }
 
     #[tracing::instrument(name = "safety.list_blocks", skip_all, fields(user.id = me))]
-    pub async fn list_blocks(&self, me: i64) -> Result<Vec<BlockEntry>, ApiError> {
-        let rows = self.blocks.list(me).await?;
-        let ids: Vec<i64> = rows.iter().map(|row| row.blocked_id).collect();
-        let users: HashMap<i64, User> = self
+    pub async fn list_blocks(&self, me: i64) -> Result<Vec<User>, ApiError> {
+        let ids = self.blocks.list(me).await?;
+        let mut users: HashMap<i64, User> = self
             .users
             .find_by_ids(&ids)
             .await?
             .into_iter()
             .map(|user| (user.id, user))
             .collect();
-        Ok(rows
-            .into_iter()
-            .filter_map(|row| {
-                Some(BlockEntry {
-                    user: users.get(&row.blocked_id)?.clone(),
-                    since: row.created_at,
-                })
-            })
-            .collect())
+        // INVARIANT: keep the repo's newest-first order.
+        Ok(ids.iter().filter_map(|id| users.remove(id)).collect())
     }
 
     #[tracing::instrument(name = "safety.block", skip_all, fields(user.id = me))]
-    pub async fn block(&self, me: i64, target_id: i64) -> Result<BlockEntry, ApiError> {
+    pub async fn block(&self, me: i64, target_id: i64) -> Result<User, ApiError> {
         let target = self.target(me, target_id).await?;
         self.blocks.block(me, target.id).await?;
         // INVARIANT: the follow-up steps run on every request, not only on the first
@@ -106,10 +91,7 @@ impl SafetyService {
         self.calls.end_dm_call(me, target.id).await;
         self.presence.refresh_pair(me, target.id).await;
         self.push(me, &target, true).await;
-        Ok(BlockEntry {
-            user: target,
-            since: Utc::now(),
-        })
+        Ok(target)
     }
 
     #[tracing::instrument(name = "safety.unblock", skip_all, fields(user.id = me))]
@@ -125,7 +107,12 @@ impl SafetyService {
 
     #[tracing::instrument(name = "safety.report", skip_all, fields(user.id = me))]
     pub async fn report(&self, me: i64, input: ReportInput) -> Result<(), ApiError> {
-        let reason = ReportReason::parse(&input.reason)?;
+        if !matches!(input.reason.as_str(), "spam" | "harassment" | "other") {
+            return Err(ApiError::bad_request(
+                "bad_reason",
+                "reason must be spam, harassment or other",
+            ));
+        }
         let note = input.note.trim().to_string();
         // WARN: Postgres TEXT rejects NUL bytes, which would surface as a 500.
         if note.contains('\0') {
@@ -152,7 +139,7 @@ impl SafetyService {
                 reporter_id: me,
                 target_id: target.id,
                 message: input.message,
-                reason,
+                reason: input.reason,
                 note,
             })
             .await?;

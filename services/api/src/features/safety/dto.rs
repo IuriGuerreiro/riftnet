@@ -1,24 +1,6 @@
-use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
-use super::service::BlockEntry;
 use crate::common::error::ApiError;
-use crate::features::users::dto::UserDto;
-
-#[derive(Debug, Serialize)]
-pub struct BlockDto {
-    pub user: UserDto,
-    pub since: DateTime<Utc>,
-}
-
-impl From<BlockEntry> for BlockDto {
-    fn from(entry: BlockEntry) -> Self {
-        Self {
-            user: entry.user.into(),
-            since: entry.since,
-        }
-    }
-}
 
 // INVARIANT: IDs are strings in JSON because Snowflakes don't fit in a JS number.
 #[derive(Debug, Deserialize)]

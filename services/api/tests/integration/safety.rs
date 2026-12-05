@@ -95,7 +95,7 @@ async fn block_ends_friendship_and_stops_dms_both_ways() {
         .json()
         .await
         .expect("json");
-    assert_eq!(list[0]["user"]["id"], a.id.to_string());
+    assert_eq!(list[0]["id"], a.id.to_string());
     let theirs: Value = http
         .get(&a, "/blocks")
         .send()

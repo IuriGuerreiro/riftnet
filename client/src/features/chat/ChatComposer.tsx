@@ -4,8 +4,7 @@ import { useNameFor } from "@/features/session/useRealtime";
 import type { Conversation } from "@/gen/v1/conversations_pb";
 import { isGroup, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
-import { fromProto } from "@/stores/profiles";
-import { nameOf } from "@/stores/profiles";
+import { fromProto, nameOf } from "@/stores/profiles";
 import { useIsBlocked, useSafety } from "@/stores/safety";
 import { useTyping } from "@/stores/typing";
 

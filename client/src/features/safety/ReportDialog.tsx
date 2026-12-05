@@ -1,5 +1,6 @@
 import { useState } from "react";
 
+import { http } from "@/api/http";
 import type { ReportReason } from "@/api/types";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -39,8 +40,7 @@ export function ReportDialogHost() {
 function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
   const profile = useProfile(target.userId);
   const alreadyBlocked = useIsBlocked(target.userId);
-  const report = useSafety((s) => s.report);
-  const error = useSafety((s) => s.error);
+  const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState("");
   const [block, setBlock] = useState(false);
@@ -51,9 +51,19 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
   async function submit() {
     if (!reason) return;
     setSending(true);
-    const ok = await report(target, { reason, note: note.trim(), block: block && !alreadyBlocked });
+    const body = {
+      user_id: target.userId,
+      conversation_id: target.conversationId?.toString(),
+      message_id: target.messageId?.toString(),
+      reason,
+      note: note.trim(),
+      block: block && !alreadyBlocked,
+    };
+    await http<undefined>("/reports", { method: "POST", body }).then(
+      () => setSent(true),
+      (e: unknown) => setError((e as Error).message),
+    );
     setSending(false);
-    if (ok) setSent(true);
   }
 
   return (

@@ -33,7 +33,7 @@ The API refuses a message report unless the reporter can see the message and the
 | --- | --- | --- |
 | ![Message menu with Report message](images/safety/6-report-message-menu.png) | ![Report dialog with reason, note and Also block](images/safety/7-report-dialog.png) | ![Thank-you screen after a report](images/safety/8-report-sent.png) |
 
-There is no review screen yet. Read open reports with SQL:
+There is no review screen yet. Read reports with SQL. There is no status column yet; add one when a review workflow exists.
 
 ```sql
 SELECT r.created_at, r.reason, r.note, reporter.username AS reporter, target.username AS target,
@@ -41,19 +41,15 @@ SELECT r.created_at, r.reason, r.note, reporter.username AS reporter, target.use
 FROM user_reports r
 JOIN users reporter ON reporter.id = r.reporter_id
 JOIN users target ON target.id = r.target_id
-WHERE r.status = 'open'
 ORDER BY r.created_at DESC;
-
--- After handling one:
-UPDATE user_reports SET status = 'reviewed' WHERE id = <id>;  -- or 'dismissed'
 ```
 
 ## API
 
 | Method and path | What it does |
 | --- | --- |
-| `GET /blocks` | People you blocked, newest first |
-| `PUT /blocks/{user_id}` | Block. Safe to repeat; a repeat also finishes a block that failed halfway. 30 per minute. |
+| `GET /blocks` | People you blocked, newest first, as a list of users |
+| `PUT /blocks/{user_id}` | Block. Returns the blocked user. Safe to repeat; a repeat also finishes a block that failed halfway. 30 per minute. |
 | `DELETE /blocks/{user_id}` | Unblock. Safe to repeat. |
 | `POST /reports` | `{ user_id, reason, note?, conversation_id?, message_id?, block? }`. 10 per hour. |
 

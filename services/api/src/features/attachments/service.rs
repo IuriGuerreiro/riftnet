@@ -93,7 +93,8 @@ impl AttachmentService {
         let filename = clean_filename(new.filename)?;
         let content_type = clean_content_type(new.content_type);
         let blake3 = parse_hash(new.blake3_hex)?;
-        self.check_writable(me, new.conversation_id).await?;
+        let conversation = self.check_member(me, new.conversation_id).await?;
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
 
         let id = self.ids.next_id() as i64;
         let object_key = object_key(new.conversation_id, id);
@@ -299,11 +300,6 @@ impl AttachmentService {
                 return Ok(removed);
             }
         }
-    }
-
-    async fn check_writable(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
-        let conversation = self.check_member(me, conversation_id).await?;
-        guard::check_dm(&*self.blocks, me, &conversation).await
     }
 
     // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.

@@ -4,12 +4,13 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
-use super::dto::{BlockDto, ReportBody, parse_id};
+use super::dto::{ReportBody, parse_id};
 use super::service::ReportInput;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
 use crate::common::user_limits::REPORT;
+use crate::features::users::dto::UserDto;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const BLOCKS_PER_MINUTE: u32 = 30;
@@ -17,7 +18,7 @@ const BLOCKS_PER_MINUTE: u32 = 30;
 pub async fn list(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<Vec<BlockDto>>, ApiError> {
+) -> Result<Json<Vec<UserDto>>, ApiError> {
     let blocks = state.safety.list_blocks(auth.user_id).await?;
     Ok(Json(blocks.into_iter().map(Into::into).collect()))
 }
@@ -26,12 +27,8 @@ pub async fn block(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(user_id): Path<i64>,
-) -> Result<Json<BlockDto>, ApiError> {
-    state.limiter.check(
-        &format!("block:user:{}", auth.user_id),
-        BLOCKS_PER_MINUTE,
-        MINUTE,
-    )?;
+) -> Result<Json<UserDto>, ApiError> {
+    limit_blocks(&state, auth.user_id)?;
     Ok(Json(
         state.safety.block(auth.user_id, user_id).await?.into(),
     ))
@@ -42,13 +39,14 @@ pub async fn unblock(
     State(state): State<AppState>,
     Path(user_id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("block:user:{}", auth.user_id),
-        BLOCKS_PER_MINUTE,
-        MINUTE,
-    )?;
+    limit_blocks(&state, auth.user_id)?;
     state.safety.unblock(auth.user_id, user_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn limit_blocks(state: &AppState, user_id: i64) -> Result<(), ApiError> {
+    let key = format!("block:user:{user_id}");
+    state.limiter.check(&key, BLOCKS_PER_MINUTE, MINUTE)
 }
 
 pub async fn report(
