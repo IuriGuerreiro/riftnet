@@ -13,12 +13,13 @@ services/         things you run
   api/            accounts, friends, DMs. WebSocket + a little HTTP
   media/          voice/video forwarding (SFU)
 libs/             code that gets imported
-  client-core/    reserved for SDK work; currently a ping encoder
+  client-core/    shared TypeScript core for desktop, web and mobile (API, auth, schemas); base for the SDK
   common/         Snowflake IDs, tracing setup
   protocol/       Rust types generated from proto/
 client/
   src/            React UI (Tailwind)
-  src-tauri/      desktop shell, thin glue to client-core
+  src-tauri/      desktop shell (Tauri), native glue only
+mobile/           Android app (React Native + Nitro, Expo dev build)
 site/             Riftnet marketing website (Cloudflare Worker)
 tools/
   mock/           retained WebSocket mock and real API smoke tests

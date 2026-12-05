@@ -3,7 +3,7 @@ import {
   loginSchema,
   PASSWORD_RULES,
   registerSchema,
-} from "@adept/app-shared/schemas/auth";
+} from "@adept/client-core/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Check, CircleAlert } from "lucide-react";

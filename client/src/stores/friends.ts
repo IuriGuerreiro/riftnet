@@ -2,7 +2,7 @@ import type {
   Friend,
   FriendsList,
   FriendState as JsonFriendState,
-} from "@adept/app-shared/api-types";
+} from "@adept/client-core/api-types";
 import { create } from "zustand";
 
 import { http } from "../api/http";

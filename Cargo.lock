@@ -1070,13 +1070,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "client-core"
-version = "0.0.1"
-dependencies = [
- "protocol",
-]
-
-[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1555,7 +1548,6 @@ dependencies = [
 name = "desktop"
 version = "0.0.1"
 dependencies = [
- "client-core",
  "enigo",
  "log",
  "serde",

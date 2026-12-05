@@ -1,7 +1,7 @@
-import type { Session, User } from "@adept/app-shared/api-types";
-import { createAuthStore } from "@adept/app-shared/auth-store";
-import { createHttp } from "@adept/app-shared/http";
-import type { Credentials } from "@adept/app-shared/schemas/auth";
+import type { Session, User } from "@adept/client-core/api-types";
+import { createAuthStore } from "@adept/client-core/auth-store";
+import { createHttp } from "@adept/client-core/http";
+import type { Credentials } from "@adept/client-core/schemas/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "../platform";

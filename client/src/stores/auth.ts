@@ -1,4 +1,4 @@
-import { createAuthStore } from "@adept/app-shared/auth-store";
+import { createAuthStore } from "@adept/client-core/auth-store";
 
 export const useAuth = createAuthStore(localStorage);
 

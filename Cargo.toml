@@ -3,7 +3,6 @@ resolver = "2"
 members = [
     "services/api",
     "services/media",
-    "libs/client-core",
     "libs/common",
     "libs/protocol",
     "client/src-tauri",
@@ -18,7 +17,6 @@ license = "AGPL-3.0-only"
 [workspace.dependencies]
 common = { path = "libs/common" }
 protocol = { path = "libs/protocol" }
-client-core = { path = "libs/client-core" }
 tokio = { version = "1", features = ["full"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }

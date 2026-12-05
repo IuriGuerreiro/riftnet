@@ -1,9 +1,9 @@
-import { createHttp } from "@adept/app-shared/http";
+import { createHttp } from "@adept/client-core/http";
 
 import { platform } from "../platform";
 import { useAuth } from "../stores/auth";
 
-export { ApiError } from "@adept/app-shared/http";
+export { ApiError } from "@adept/client-core/http";
 
 export const { http, freshAccessToken } = createHttp({
   baseUrl: platform.httpUrl,
