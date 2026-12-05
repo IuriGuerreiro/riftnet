@@ -6,8 +6,6 @@ import { app, globalShortcut, screen } from "electron";
 export const REVOKE_EVENT = "share-play://revoked";
 const REVOKE_HOTKEY = "CommandOrControl+Shift+F12";
 
-const native = loadNative();
-
 function loadNative() {
   const file = app.isPackaged
     ? path.join(process.resourcesPath, "app.asar.unpacked", "native", "riftnet-native.node")
@@ -20,50 +18,61 @@ function loadNative() {
   }
 }
 
+function physicalRect(d) {
+  const width = Math.round(d.bounds.width * d.scaleFactor);
+  const height = Math.round(d.bounds.height * d.scaleFactor);
+  if (process.platform === "win32") return screen.dipToScreenRect(null, d.bounds);
+  // WARN: X11 places screens in pixels; DIP bounds × scale is wrong with mixed scaling.
+  const origin = d.nativeOrigin ?? {
+    x: Math.round(d.bounds.x * d.scaleFactor),
+    y: Math.round(d.bounds.y * d.scaleFactor),
+  };
+  return { x: origin.x, y: origin.y, width, height };
+}
+
 function monitors() {
-  return screen.getAllDisplays().map((d, i) => {
-    const r =
-      process.platform === "win32"
-        ? screen.dipToScreenRect(null, d.bounds)
-        : {
-            x: Math.round(d.bounds.x * d.scaleFactor),
-            y: Math.round(d.bounds.y * d.scaleFactor),
-            width: Math.round(d.bounds.width * d.scaleFactor),
-            height: Math.round(d.bounds.height * d.scaleFactor),
-          };
-    return { name: d.label || `Screen ${i + 1}`, rect: r };
-  });
+  return screen
+    .getAllDisplays()
+    .map((d, i) => ({ name: d.label || `Screen ${i + 1}`, rect: physicalRect(d) }));
 }
 
 const sameRect = (a, b) =>
   a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
 
 export function sharePlayCommands(emitRevoked) {
+  const native = loadNative();
   const supported = native?.sharePlaySupported() ?? false;
-  if (native)
-    native.sharePlayStart((err, why) => {
-      if (!err) emitRevoked(why);
-    });
 
   function hotkey(on) {
     if (!on) {
-      globalShortcut.unregister(REVOKE_HOTKEY);
+      if (globalShortcut.isRegistered(REVOKE_HOTKEY)) globalShortcut.unregister(REVOKE_HOTKEY);
       return;
     }
     if (globalShortcut.isRegistered(REVOKE_HOTKEY)) return;
     const ok = globalShortcut.register(REVOKE_HOTKEY, () => {
-      native?.sharePlayRevoke();
+      release();
       emitRevoked("hotkey");
     });
     if (!ok) throw new Error(`couldn't register ${REVOKE_HOTKEY}`);
   }
+
+  function release() {
+    native?.sharePlayRevoke();
+    hotkey(false);
+  }
+
+  native?.sharePlayStart((err, why) => {
+    if (err) return;
+    hotkey(false);
+    emitRevoked(why);
+  });
 
   function need() {
     if (!native || !supported) throw new Error("remote control isn't supported on this system");
     return native;
   }
 
-  return {
+  const commands = {
     share_play_supported: () => supported,
     share_play_monitors: ({ width, height }) => {
       const list = monitors();
@@ -82,33 +91,48 @@ export function sharePlayCommands(emitRevoked) {
       if (!monitors().some((m) => sameRect(m.rect, monitor)))
         throw new Error("that monitor is gone");
       hotkey(true);
-      n.sharePlayApprove(String(controllerId), String(requestId), monitor);
+      try {
+        n.sharePlayApprove(String(controllerId), String(requestId), monitor);
+      } catch (e) {
+        release();
+        throw e;
+      }
       return null;
     },
     share_play_arm: async ({ grantId, controllerId, requestId }) => {
       const n = need();
       try {
         hotkey(true);
+        await n.sharePlayArm(String(grantId), String(controllerId), String(requestId));
       } catch (e) {
-        n.sharePlayRevoke();
+        release();
         throw e;
       }
-      await n.sharePlayArm(String(grantId), String(controllerId), String(requestId));
       return null;
     },
     share_play_revoke: () => {
-      native?.sharePlayRevoke();
-      hotkey(false);
+      release();
       return null;
     },
     share_play_input: ({ sender, grantId, lossy, event }) => {
+      if (!native || !supported) return null;
       try {
-        need().sharePlayInput(String(sender), String(grantId), Boolean(lossy), event);
+        native.sharePlayInput(String(sender), String(grantId), Boolean(lossy), event);
       } catch (e) {
+        release();
         emitRevoked(e instanceof Error ? e.message : String(e));
         throw e;
       }
       return null;
+    },
+  };
+
+  return {
+    commands,
+    release,
+    stop() {
+      hotkey(false);
+      native?.sharePlayStop();
     },
   };
 }

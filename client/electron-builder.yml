@@ -11,6 +11,7 @@ files:
   - native/riftnet-native.node
   - electron/preload.cjs
   - package.json
+  - "!node_modules/**/*"
 asarUnpack:
   - native/riftnet-native.node
 linux:

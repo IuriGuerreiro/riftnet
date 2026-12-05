@@ -13,7 +13,17 @@ const child = spawn(String(electron), [path.join(root, "electron", "main.mjs")],
   stdio: "inherit",
   env: { ...process.env, ELECTRON_DEV_URL: url.replace(/\/$/, "") },
 });
-child.on("exit", async (code) => {
+
+let closing = false;
+async function shutdown(code) {
+  if (closing) return;
+  closing = true;
+  if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM");
   await server.close();
-  process.exit(code ?? 0);
-});
+  process.exit(code);
+}
+
+child.on("exit", (code, signal) => void shutdown(signal ? 1 : (code ?? 0)));
+for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
+  process.on(sig, () => void shutdown(130));
+}
