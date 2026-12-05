@@ -1,3 +1,4 @@
+mod bots;
 mod friends;
 mod groups;
 mod harness;

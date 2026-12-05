@@ -14,7 +14,8 @@ import {
 import { Button, ConfirmDialog, ErrorText, Input, Modal } from "@/components/form";
 import { cn } from "@/lib/utils";
 
-const MAX_NAME = 100;
+const MAX_BOT_NAME = 32;
+const MAX_KEY_NAME = 100;
 
 function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
@@ -23,6 +24,7 @@ function formatDate(iso: string) {
 function NameDialog({
   title,
   label,
+  maxLength,
   submitLabel,
   pending,
   error,
@@ -31,6 +33,7 @@ function NameDialog({
 }: {
   title: string;
   label: string;
+  maxLength: number;
   submitLabel: string;
   pending: boolean;
   error: unknown;
@@ -51,7 +54,7 @@ function NameDialog({
         <Input
           label={label}
           value={name}
-          maxLength={MAX_NAME}
+          maxLength={maxLength}
           autoFocus
           onChange={(e) => setName(e.target.value)}
         />
@@ -178,6 +181,7 @@ function BotKeys({ bot }: { bot: Bot }) {
         <NameDialog
           title="New API key"
           label="Key name"
+          maxLength={MAX_KEY_NAME}
           submitLabel="Create key"
           pending={issue.isPending}
           error={issue.error}
@@ -286,6 +290,7 @@ export function BotSettings() {
         <NameDialog
           title="New bot"
           label="Bot name"
+          maxLength={MAX_BOT_NAME}
           submitLabel="Create bot"
           pending={create.isPending}
           error={create.error}

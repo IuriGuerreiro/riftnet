@@ -39,22 +39,32 @@ impl PgBotRepo {
 impl BotRepo for PgBotRepo {
     #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
     async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
-        Ok(sqlx::query_as(
-            "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
-             RETURNING id, name, created_at",
+        let mut tx = self.pool.begin().await?;
+        sqlx::query("INSERT INTO users (id, display_name, is_bot) VALUES ($1, $2, true)")
+            .bind(id)
+            .bind(name)
+            .execute(&mut *tx)
+            .await?;
+        let bot = sqlx::query_as(
+            "WITH b AS (INSERT INTO bots (id, owner_user_id) VALUES ($1, $2)
+                        RETURNING id, created_at)
+             SELECT b.id, $3::text AS name, b.created_at FROM b",
         )
         .bind(id)
         .bind(owner)
         .bind(name)
-        .fetch_one(&self.pool)
-        .await?)
+        .fetch_one(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(bot)
     }
 
     #[tracing::instrument(name = "db SELECT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bots"))]
     async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
         Ok(sqlx::query_as(
-            "SELECT id, name, created_at FROM bots WHERE owner_user_id = $1
-             ORDER BY bots.id",
+            "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bots b JOIN users u ON u.id = b.id
+             WHERE b.owner_user_id = $1 ORDER BY b.id",
         )
         .bind(owner)
         .fetch_all(&self.pool)
@@ -132,8 +142,8 @@ impl BotRepo for PgBotRepo {
     #[tracing::instrument(name = "db SELECT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bot_api_keys"))]
     async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError> {
         Ok(sqlx::query_as(
-            "SELECT b.id, b.name, b.created_at
-             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id
+            "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id JOIN users u ON u.id = b.id
              WHERE k.token_hash = $1 AND k.revoked_at IS NULL",
         )
         .bind(hash)
