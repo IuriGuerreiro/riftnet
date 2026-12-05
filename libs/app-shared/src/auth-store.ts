@@ -1,5 +1,5 @@
-import { create } from "zustand";
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
+import { createStore } from "zustand/vanilla";
 
 import type { Session, User } from "./api-types";
 
@@ -14,7 +14,7 @@ export interface AuthState {
 }
 
 export function createAuthStore(storage: StateStorage) {
-  return create<AuthState>()(
+  return createStore<AuthState>()(
     persist(
       (set) => ({
         accessToken: null,

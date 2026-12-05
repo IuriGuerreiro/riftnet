@@ -110,7 +110,7 @@ export function TextButton({ onPress, children }: { onPress: () => void; childre
 
 export function ErrorBanner({ message }: { message: string }) {
   return (
-    <View style={styles.banner} accessibilityRole="alert">
+    <View style={styles.banner} accessibilityRole="alert" accessibilityLiveRegion="assertive">
       <Text style={styles.bannerText}>{message}</Text>
     </View>
   );
