@@ -523,7 +523,7 @@ mod tests {
 
     async fn verify_channel_management(pool: PgPool) -> anyhow::Result<()> {
         sqlx::migrate!("./migrations").run(&pool).await?;
-        sqlx::query("INSERT INTO users (id, zitadel_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
+        sqlx::query("INSERT INTO users (id, legacy_identity_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
             .execute(&pool).await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
         repo.create(1, 10, 11, "First").await?;
@@ -698,9 +698,11 @@ mod tests {
         ] {
             sqlx::raw_sql(schema).execute(&pool).await?;
         }
-        sqlx::query("INSERT INTO users (id, zitadel_id) VALUES (1, 'owner'), (2, 'member')")
-            .execute(&pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member')",
+        )
+        .execute(&pool)
+        .await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
         repo.create(1, 10, 11, "Server").await?;
         repo.invite(1, 10, "invite").await?;

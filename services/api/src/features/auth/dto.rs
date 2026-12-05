@@ -25,6 +25,63 @@ impl std::fmt::Debug for CredentialsRequest {
 }
 
 #[derive(Deserialize)]
+pub struct ChangePasswordRequest {
+    pub current_password: String,
+    pub new_password: String,
+}
+
+impl std::fmt::Debug for ChangePasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ChangePasswordRequest { .. }")
+    }
+}
+
+#[derive(Serialize)]
+pub struct AccountDto {
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub has_password: bool,
+}
+
+#[derive(Deserialize)]
+pub struct VerifyEmailRequest {
+    pub code: String,
+}
+
+#[derive(Deserialize)]
+pub struct ForgotPasswordRequest {
+    pub email: String,
+}
+
+#[derive(Deserialize)]
+pub struct ResetPasswordRequest {
+    pub email: String,
+    pub code: String,
+    pub new_password: String,
+}
+
+impl std::fmt::Debug for ResetPasswordRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("ResetPasswordRequest { .. }")
+    }
+}
+
+#[derive(Serialize)]
+pub struct SessionDto {
+    pub id: String,
+    pub name: String,
+    pub platform: String,
+    pub created_at: i64,
+    pub last_seen_at: i64,
+    pub current: bool,
+}
+
+#[derive(Serialize)]
+pub struct RevokedSessions {
+    pub revoked: usize,
+}
+
+#[derive(Deserialize)]
 pub struct RefreshRequest {
     pub refresh_token: String,
 }

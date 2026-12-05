@@ -1,6 +1,7 @@
 pub mod db;
 pub mod error;
 pub mod events;
+pub mod mailer;
 pub mod middleware;
 pub mod redis;
 pub mod scylla;

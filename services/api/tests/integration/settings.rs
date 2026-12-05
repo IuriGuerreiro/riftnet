@@ -288,7 +288,7 @@ async fn preference_delivery_queue_preserves_newer_updates_until_acknowledged() 
     let pool = api::common::db::connect(&format!("{base}/{name}"))
         .await
         .unwrap();
-    sqlx::query("INSERT INTO users (id, zitadel_id) VALUES (1, 'presence-queue-test')")
+    sqlx::query("INSERT INTO users (id, legacy_identity_id) VALUES (1, 'presence-queue-test')")
         .execute(&pool)
         .await
         .unwrap();

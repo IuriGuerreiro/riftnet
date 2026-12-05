@@ -4,7 +4,7 @@ Two machines:
 
 | Machine | Runs | Compose project |
 |---|---|---|
-| **Server** (main box, at home) | web, api, zitadel, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
+| **Server** (main box, at home) | web, api, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
 | **VPS** | media (voice/video SFU) | `discord2-media` |
 
 The Compose projects keep the old `discord2-*` names. Renaming them would start
@@ -22,7 +22,7 @@ flowchart LR
     CF -- tunnel --> CFD[cloudflared]
     subgraph Server
       CFD --> WEB[web] & API[api] & MINIO[minio]
-      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats] & Z[zitadel]
+      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
     end
     subgraph VPS
       MEDIA[media SFU]
@@ -38,7 +38,7 @@ flowchart LR
 | `files.<domain>` | `http://minio:9000` (file downloads) |
 
 Write the service literally as `web:80`. cloudflared runs inside the same
-Docker network, so Docker service names resolve. Zitadel stays internal.
+Docker network, so Docker service names resolve.
 
 ## Secrets
 
@@ -47,8 +47,8 @@ Docker network, so Docker service names resolve. Zitadel stays internal.
 - Git-ignored. Never commit. `chmod 600`.
 - Generate passwords with `openssl rand -hex 24`.
 - `NATS_PASSWORD` must be **the same** in both files.
-- The api's PAT and signing key are made automatically on first boot
-  (`secrets-init` + Zitadel) and live in the `secrets` volume.
+- The api's signing key is made automatically on first boot
+  (`secrets-init`) and lives in the `secrets` volume.
   Losing that volume logs everyone out.
 
 ## 1. Cloudflare (once)
@@ -87,7 +87,7 @@ cp infra/prod/.env.example infra/prod/.env       # fill in, TAILSCALE_IP = serve
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env up -d --build
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
-First boot takes a few minutes: Zitadel sets itself up, then the api starts.
+First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
 Nightly backups: cron `infra/prod/backup.sh`.
 
@@ -147,6 +147,32 @@ The **Nightly** workflow builds a signed Windows installer from `main` and publi
 
 For an end-to-end test, run the workflow from a public fork with its own signing key. Install the lower version, then expose the higher version on the test feed. Verify **Later**, the install and restart, settings persistence, and rejection of a mismatched signature. If a published build needs to be reverted, ship the previous working code with a higher version.
 
+### Build an MSIX for Microsoft Store
+
+The **Build MSIX** workflow produces a Windows x64 package as the `riftnet-windows-x64-msix` Actions artifact. It runs when its workflow or packaging script changes and can also be started manually after it reaches the default branch. It does not publish to the Store.
+
+1. Reserve Riftnet in [Partner Center](https://partner.microsoft.com/dashboard) and open **Product management → Product identity**.
+2. Set the repository Actions variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER`, and `STORE_PUBLISHER_DISPLAY_NAME` to the exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `Package/Properties/PublisherDisplayName` values. Without all three values, the workflow builds with a temporary development identity. A partially configured identity fails the build.
+3. Run **Build MSIX**. The package adds one to the app's major version and appends `.0`, so app `0.0.2` becomes package `1.0.2.0`. This preserves version order and meets the Store's requirement for a nonzero major version. Increase the app version before submitting subsequent Store updates.
+4. Download the artifact. Check `BUILD.txt`, the extracted `AppxManifest.xml`, and the `.sha256` checksum. A temporary identity must be replaced by rebuilding before submission.
+5. Upload the unsigned `.msix` to the Store submission. Microsoft signs MSIX packages after certification. This unsigned artifact is not a standalone installer.
+
+The initial MSIX targets Windows 11, which includes the Evergreen WebView2 Runtime. The build statically links the C runtime and disables Riftnet's GitHub updater. Store installations receive Store updates.
+
+On Windows with the Windows SDK installed, reproduce the build from the repository root:
+
+```powershell
+$env:VITE_API_HTTP = 'https://api.riftnet.app'
+$env:VITE_API_WS = 'wss://api.riftnet.app/ws'
+$env:VITE_DESKTOP_UPDATES = '0'
+$env:CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS = '--cfg=curve25519_dalek_backend="serial" -C target-feature=+crt-static'
+pnpm install --frozen-lockfile
+pnpm --filter client tauri build --no-bundle --target x86_64-pc-windows-msvc -- --locked
+./tools/release/msix.ps1
+```
+
+MakeAppx validates the manifest and package. The script unpacks the result and compares the executable with the original build. Before publishing, test installation, launch, login, microphone, camera, screen sharing, and a Store update on Windows. The `runFullTrust` capability needs an explanation during Store submission because Riftnet runs as a desktop application.
+
 ## 6. Landing site (riftnet.app)
 
 `site/` is a static page on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
@@ -178,11 +204,12 @@ The `design/` mock app was removed after its screens moved into `client/`. Its C
 
 ## Update / redeploy
 
-- **API and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
-- **Web**: not automated. On the server: `up -d --build --no-deps web`.
+- **API, web and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
+  Web needs a one-time setup on the main box (see below).
+  The web build reads the `PROD_API_HTTP` and `PROD_API_WS` repository variables.
 - **Desktop app**: see section 5.
 - **Landing site**: merge `main` into `prod`. Cloudflare Workers Builds does the rest.
-- Changing the domain: rebuild `web` and the desktop app (URLs baked in).
+- Changing the domain: update `PROD_API_HTTP` and `PROD_API_WS`, then redeploy web and rebuild the desktop app (URLs baked in).
 
 Always pass `--no-deps <service>`. A plain `up -d --build` would replace the
 deployed API with a local build.
@@ -215,7 +242,10 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
 
    ```sh
    sudo infra/prod/setup-deploy.sh api /path/to/live/infra/prod/.env
+   sudo infra/prod/setup-deploy.sh web /path/to/live/infra/prod/.env
    ```
+
+   Web installs into `/opt/adept-deploy-web`, so the API setup is untouched.
 
    The script also sets `ip_nonlocal_bind`, so NATS can start before Tailscale
    after a reboot. `.env` is used where it is. Keep that folder.
@@ -275,5 +305,4 @@ sudo cat /opt/adept-deploy/last-deploy.log     # what the last run did
 | NATS logs `authentication error` every minute | VPS runs an old media image, or `NATS_PASSWORD` differs |
 | Media `Connection refused` to NATS | Tailscale down, or policy missing `tag:vps → tag:servers:4222` |
 | `ssh: tailnet policy does not permit you` | `ssh` section of the Tailscale policy is missing the rule |
-| Zitadel unhealthy on first boot | Half-finished setup: `down -v` (wipes data!) and start again |
 | api `signing key not found` | `secrets-init` didn't run; check its logs |

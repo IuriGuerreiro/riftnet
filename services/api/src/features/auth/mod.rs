@@ -1,14 +1,14 @@
 mod controller;
 pub mod dto;
-pub mod identity;
 pub mod metrics;
 pub mod models;
+pub mod passwords;
 pub mod repository;
 pub mod service;
 pub mod tokens;
 
 use axum::Router;
-use axum::routing::post;
+use axum::routing::{delete, get, post};
 
 use crate::app::AppState;
 
@@ -18,4 +18,18 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/login", post(controller::login))
         .route("/auth/refresh", post(controller::refresh))
         .route("/auth/logout", post(controller::logout))
+        .route("/auth/password", post(controller::change_password))
+        .route("/auth/password/forgot", post(controller::forgot_password))
+        .route("/auth/password/reset", post(controller::reset_password))
+        .route("/auth/account", get(controller::account))
+        .route("/auth/email/verify", post(controller::verify_email))
+        .route(
+            "/auth/email/verify/send",
+            post(controller::send_verification),
+        )
+        .route(
+            "/auth/sessions",
+            get(controller::list_sessions).delete(controller::revoke_other_sessions),
+        )
+        .route("/auth/sessions/{id}", delete(controller::revoke_session))
 }

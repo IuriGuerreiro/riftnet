@@ -1,6 +1,6 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Check, CircleAlert } from "lucide-react";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
+import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -8,12 +8,12 @@ import { useLogin, useRegister } from "@/api/auth";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
+import { PasswordRules } from "@/components/form/PasswordRules";
 import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { SubmitButton } from "@/components/form/SubmitButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
-import { cn } from "@/lib/utils";
-import { type Credentials, loginSchema, PASSWORD_RULES, registerSchema } from "@/schemas/auth";
+import { type Credentials, loginSchema, registerSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 
 export function LoginPage() {
@@ -90,7 +90,22 @@ export function LoginPage() {
             {...form.register("email")}
           />
         </Field>
-        <Field id="password" label="Password" error={errors.password?.message}>
+        <Field
+          id="password"
+          label="Password"
+          error={errors.password?.message}
+          aside={
+            mode === "login" && (
+              <Link
+                to="/forgot-password"
+                search={{ invite }}
+                className="text-xs text-brand-text hover:underline"
+              >
+                Forgot password?
+              </Link>
+            )
+          }
+        >
           <PasswordInput
             id="password"
             autoComplete={mode === "login" ? "current-password" : "new-password"}
@@ -101,26 +116,7 @@ export function LoginPage() {
           {mode === "register" && (
             <>
               <PasswordStrength password={password} />
-              <ul aria-label="Password rules" className="flex flex-wrap gap-1.5">
-                {PASSWORD_RULES.map((r) => {
-                  const ok = r.test(password);
-                  return (
-                    <li
-                      key={r.label}
-                      className={cn(
-                        "flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px]",
-                        ok
-                          ? "border-success/30 bg-success/10 text-success"
-                          : "border-border text-muted-foreground",
-                      )}
-                    >
-                      {ok ? <Check className="size-3" /> : <span aria-hidden>·</span>}
-                      {r.label}
-                      <span className="sr-only">{ok ? "(met)" : "(not met)"}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <PasswordRules password={password} />
             </>
           )}
         </Field>
