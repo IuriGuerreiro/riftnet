@@ -144,6 +144,10 @@ The DB is the source of truth. If the NATS publish fails, the socket still close
 | POST   | `/auth/login`    | —             | Email + password → our tokens |
 | POST   | `/auth/refresh`  | refresh token | Rotate tokens                 |
 | POST   | `/auth/logout`   | access token  | Revoke this device            |
+| POST   | `/auth/password` | access token  | Change password (needs current); logs out other devices |
+| GET    | `/auth/sessions` | access token  | Logged-in devices, `current` marks this one |
+| DELETE | `/auth/sessions` | access token  | Log out every other device    |
+| DELETE | `/auth/sessions/{id}` | access token | Log out one of your devices (404 if not yours) |
 | GET    | `/me`            | access token  | Current user                  |
 | PUT    | `/me/username`   | access token  | Set username                  |
 
@@ -201,6 +205,9 @@ erDiagram
 
 - **Never log passwords or tokens.** A test checks the logs.
 - Same error for "unknown email" and "wrong password" (don't reveal who has an account).
+- Password rules (api and app): 8–128 characters with upper case, lower case, a digit and a symbol.
+- A wrong current password on `/auth/password` is `400 wrong_password`, never 401, so the app
+  doesn't mistake it for an expired session. 10 wrong tries per 15 min per user, then 429.
 - Rate limits: login 10/min per IP, 5/min per IP + email, and 100 **failed** attempts per 15 min per email
   (one IP can't reach that, so nobody can lock out a real user by spamming). Register 5/min per IP.
 - Refresh token reuse within **30s** of rotation (two tabs, a retry) returns `409 refresh_superseded`;
@@ -248,6 +255,7 @@ Migration `0014_local_passwords` adds `users.password_hash` and renames
 - Google / GitHub login (system browser + PKCE + deep link back to the app).
 - 2FA (TOTP) and passkeys.
 - Account deletion, email change, password reset.
+- Email verification (needs an email sender).
 - Revocation list for nodes.
 
 ## Risks
