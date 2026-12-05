@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "../platform";
 import type { Credentials } from "../schemas/auth";
@@ -40,6 +40,52 @@ export function useLogout() {
       useAuth.getState().clear();
       qc.clear();
     },
+  });
+}
+
+export interface DeviceSession {
+  id: string;
+  name: string;
+  platform: string;
+  created_at: number;
+  last_seen_at: number;
+  current: boolean;
+}
+
+const sessionsKey = ["auth", "sessions"] as const;
+
+export function useSessions() {
+  return useQuery({
+    queryKey: sessionsKey,
+    queryFn: () => http<DeviceSession[]>("/auth/sessions"),
+  });
+}
+
+export function useRevokeSession() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => http<undefined>(`/auth/sessions/${id}`, { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: sessionsKey }),
+  });
+}
+
+export function useRevokeOtherSessions() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => http<{ revoked: number }>("/auth/sessions", { method: "DELETE" }),
+    onSettled: () => qc.invalidateQueries({ queryKey: sessionsKey }),
+  });
+}
+
+export function useChangePassword() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (v: { current: string; next: string }) =>
+      http<undefined>("/auth/password", {
+        method: "POST",
+        body: { current_password: v.current, new_password: v.next },
+      }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: sessionsKey }),
   });
 }
 

@@ -79,4 +79,36 @@ AUTH=$(field "['access_token']"); R2=$(field "['refresh_token']")
 unset AUTH
 [ "$(post /auth/refresh "{\"refresh_token\":\"$R2\"}")" = 401 ] && ok "refresh after logout → 401" || fail "logout didn't revoke"
 
+# Password change and sessions, on the second account so the login and
+# register rate limits (5/min) stay clear.
+unset AUTH
+E3="b$EMAIL"; NEW_PASS="${PASS}2"
+[ "$(post /auth/login "{\"email\":\"$E3\",\"password\":\"$PASS\",\"device\":$DEV}")" = 200 ] || fail "login A: $(cat "$BODY")"
+A=$(field "['access_token']")
+[ "$(post /auth/login "{\"email\":\"$E3\",\"password\":\"$PASS\",\"device\":$DEV}")" = 200 ] || fail "login B"
+B_REFRESH=$(field "['refresh_token']")
+AUTH=$A
+[ "$(post /auth/sessions '' GET)" = 200 ] || fail "sessions: $(cat "$BODY")"
+[ "$(python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(len(d)>=2,sum(x['current'] for x in d))" "$BODY")" = "True 1" ] \
+  && ok "sessions lists every device, one marked current" || fail "sessions: $(cat "$BODY")"
+[ "$(post /auth/password "{\"current_password\":\"${PASS}x\",\"new_password\":\"$NEW_PASS\"}")" = 400 ] && [ "$(field "['code']")" = wrong_password ] \
+  && ok "change password with wrong current → 400 (not 401)" || fail "wrong current: $(cat "$BODY")"
+[ "$(post /auth/password "{\"current_password\":\"$PASS\",\"new_password\":\"weakweakweak\"}")" = 400 ] && ok "weak new password (no upper/digit/symbol) rejected" || fail "weak new password"
+[ "$(post /auth/password "{\"current_password\":\"$PASS\",\"new_password\":\"$NEW_PASS\"}")" = 204 ] && ok "password changed" || fail "change password: $(cat "$BODY")"
+[ "$(post /me '' GET)" = 200 ] && ok "this device stays logged in" || fail "current device lost"
+unset AUTH
+[ "$(post /auth/refresh "{\"refresh_token\":\"$B_REFRESH\"}")" = 401 ] && ok "other device logged out by password change" || fail "other device survived"
+[ "$(post /auth/login "{\"email\":\"$E3\",\"password\":\"$PASS\",\"device\":$DEV}")" = 401 ] && ok "old password no longer works" || fail "old password works"
+[ "$(post /auth/login "{\"email\":\"$E3\",\"password\":\"$NEW_PASS\",\"device\":$DEV}")" = 200 ] && ok "new password works" || fail "new password"
+C_REFRESH=$(field "['refresh_token']")
+AUTH=$A
+post /auth/sessions '' GET >/dev/null
+C_ID=$(python3 -c "import json,sys;print([x['id'] for x in json.load(open(sys.argv[1])) if not x['current']][0])" "$BODY")
+[ "$(post "/auth/sessions/$C_ID" '' DELETE)" = 204 ] && ok "revoke one session" || fail "revoke session: $(cat "$BODY")"
+[ "$(post "/auth/sessions/$C_ID" '' DELETE)" = 404 ] && ok "revoking it again → 404" || fail "double revoke"
+unset AUTH
+[ "$(post /auth/refresh "{\"refresh_token\":\"$C_REFRESH\"}")" = 401 ] && ok "revoked session can't refresh" || fail "revoked session refreshed"
+AUTH=$A
+[ "$(post /auth/sessions '' DELETE)" = 200 ] && ok "log out other sessions ($(field "['revoked']") revoked)" || fail "revoke others: $(cat "$BODY")"
+
 echo "✅ all auth checks passed"

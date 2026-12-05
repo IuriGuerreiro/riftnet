@@ -17,6 +17,15 @@ pub struct Credentials {
     pub password_hash: Option<String>,
 }
 
+#[derive(Debug, Clone, sqlx::FromRow)]
+pub struct DeviceRecord {
+    pub id: i64,
+    pub name: String,
+    pub platform: String,
+    pub created_at: DateTime<Utc>,
+    pub last_seen_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone)]
 pub struct NewDevice {
     pub name: String,

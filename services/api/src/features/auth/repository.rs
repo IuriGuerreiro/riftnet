@@ -2,7 +2,7 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use super::models::{Credentials, NewDevice, RefreshTokenRecord};
+use super::models::{Credentials, DeviceRecord, NewDevice, RefreshTokenRecord};
 use crate::common::error::RepoError;
 use crate::features::users::models::User;
 
@@ -16,6 +16,10 @@ pub trait AuthRepo: Send + Sync {
         password_hash: &str,
     ) -> Result<User, RepoError>;
     async fn set_password_hash(&self, user_id: i64, password_hash: &str) -> Result<(), RepoError>;
+    async fn find_password_hash(&self, user_id: i64) -> Result<Option<String>, RepoError>;
+    async fn list_active_devices(&self, user_id: i64) -> Result<Vec<DeviceRecord>, RepoError>;
+    async fn revoke_user_device(&self, user_id: i64, device_id: i64) -> Result<bool, RepoError>;
+    async fn revoke_other_devices(&self, user_id: i64, keep: i64) -> Result<Vec<i64>, RepoError>;
     async fn create_device(
         &self,
         id: i64,
@@ -92,6 +96,53 @@ impl AuthRepo for PgAuthRepo {
             .execute(&self.pool)
             .await?;
         Ok(())
+    }
+
+    #[tracing::instrument(name = "db SELECT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "users"))]
+    async fn find_password_hash(&self, user_id: i64) -> Result<Option<String>, RepoError> {
+        let hash: Option<Option<String>> =
+            sqlx::query_scalar("SELECT password_hash FROM users WHERE id = $1")
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(hash.flatten())
+    }
+
+    #[tracing::instrument(name = "db SELECT devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "devices"))]
+    async fn list_active_devices(&self, user_id: i64) -> Result<Vec<DeviceRecord>, RepoError> {
+        Ok(sqlx::query_as(
+            "SELECT id, name, platform, created_at, last_seen_at FROM devices \
+             WHERE user_id = $1 AND revoked_at IS NULL \
+             ORDER BY last_seen_at DESC",
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await?)
+    }
+
+    #[tracing::instrument(name = "db UPDATE devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "devices"))]
+    async fn revoke_user_device(&self, user_id: i64, device_id: i64) -> Result<bool, RepoError> {
+        let done = sqlx::query(
+            "UPDATE devices SET revoked_at = now() \
+             WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(device_id)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(done.rows_affected() == 1)
+    }
+
+    #[tracing::instrument(name = "db UPDATE devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "devices"))]
+    async fn revoke_other_devices(&self, user_id: i64, keep: i64) -> Result<Vec<i64>, RepoError> {
+        Ok(sqlx::query_scalar(
+            "UPDATE devices SET revoked_at = now() \
+             WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL RETURNING id",
+        )
+        .bind(user_id)
+        .bind(keep)
+        .fetch_all(&self.pool)
+        .await?)
     }
 
     #[tracing::instrument(name = "db INSERT devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "devices"))]

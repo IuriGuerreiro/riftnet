@@ -2,10 +2,13 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, State};
+use axum::extract::{ConnectInfo, Path, State};
 use axum::http::StatusCode;
 
-use super::dto::{CredentialsRequest, RefreshRequest, SessionResponse};
+use super::dto::{
+    ChangePasswordRequest, CredentialsRequest, RefreshRequest, RevokedSessions, SessionDto,
+    SessionResponse,
+};
 use super::models::NewDevice;
 use super::service::Session;
 use crate::app::AppState;
@@ -81,6 +84,78 @@ pub async fn refresh(
 pub async fn logout(auth: AuthUser, State(state): State<AppState>) -> Result<StatusCode, ApiError> {
     state.auth.logout(auth.device_id).await?;
     Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn change_password(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<ChangePasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .limiter
+        .check(&format!("password:user:{}", auth.user_id), 5, MINUTE)?;
+    let failures_key = format!("password:failures:{}", auth.user_id);
+    state
+        .limiter
+        .ensure_below(&failures_key, 10, FIFTEEN_MINUTES)?;
+    let result = state
+        .auth
+        .change_password(
+            auth.user_id,
+            auth.device_id,
+            &req.current_password,
+            &req.new_password,
+        )
+        .await;
+    if let Err(ApiError::BadRequest {
+        code: "wrong_password",
+        ..
+    }) = &result
+    {
+        state.limiter.record(&failures_key, FIFTEEN_MINUTES);
+    }
+    result.map(|()| StatusCode::NO_CONTENT)
+}
+
+pub async fn list_sessions(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<SessionDto>>, ApiError> {
+    let sessions = state.auth.sessions(auth.user_id).await?;
+    Ok(Json(
+        sessions
+            .into_iter()
+            .map(|d| SessionDto {
+                id: d.id.to_string(),
+                current: d.id == auth.device_id,
+                name: d.name,
+                platform: d.platform,
+                created_at: d.created_at.timestamp(),
+                last_seen_at: d.last_seen_at.timestamp(),
+            })
+            .collect(),
+    ))
+}
+
+pub async fn revoke_session(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<StatusCode, ApiError> {
+    let id = id.parse::<i64>().map_err(|_| ApiError::NotFound)?;
+    state.auth.revoke_session(auth.user_id, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn revoke_other_sessions(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<RevokedSessions>, ApiError> {
+    let revoked = state
+        .auth
+        .revoke_other_sessions(auth.user_id, auth.device_id)
+        .await?;
+    Ok(Json(RevokedSessions { revoked }))
 }
 
 fn device(d: super::dto::DeviceInfo) -> NewDevice {
