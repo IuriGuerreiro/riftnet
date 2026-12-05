@@ -15,8 +15,9 @@
     "test:watch": "vitest",
     "typecheck": "tsc -b",
     "proto:lint": "buf lint ../proto && buf format ../proto --diff --exit-code",
-    "desktop:dev": "buf generate && node electron/dev.mjs",
-    "desktop:build": "pnpm build && electron-builder --dir"
+    "desktop:dev": "buf generate && node native/build.mjs && node electron/dev.mjs",
+    "desktop:build": "pnpm build && node native/build.mjs --release && electron-builder --dir",
+    "native:build": "node native/build.mjs"
   },
   "dependencies": {
     "@bufbuild/protobuf": "^2.17.0",

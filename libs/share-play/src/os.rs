@@ -1,7 +1,7 @@
 use enigo::{Axis, Button, Direction, Enigo as Inner, Key, Keyboard, Mouse, Settings};
 
-use super::input::Backend;
-use super::keymap::{self, Named};
+use crate::input::Backend;
+use crate::keymap::{self, Named};
 
 #[cfg(target_os = "linux")]
 mod linux;
