@@ -59,6 +59,7 @@ export interface Account {
   email: string | null;
   email_verified: boolean;
   has_password: boolean;
+  providers: string[];
 }
 
 export function useAccount() {
@@ -129,7 +130,10 @@ export function useChangePassword() {
         method: "POST",
         body: { current_password: v.current, new_password: v.next },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: sessionsKey }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: sessionsKey });
+      await qc.invalidateQueries({ queryKey: accountKey });
+    },
   });
 }
 

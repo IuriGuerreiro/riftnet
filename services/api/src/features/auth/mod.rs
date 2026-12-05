@@ -2,6 +2,9 @@ mod controller;
 pub mod dto;
 pub mod metrics;
 pub mod models;
+pub mod oauth;
+pub mod oauth_repo;
+pub mod oauth_service;
 pub mod passwords;
 pub mod repository;
 pub mod service;
@@ -22,6 +25,13 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/password/forgot", post(controller::forgot_password))
         .route("/auth/password/reset", post(controller::reset_password))
         .route("/auth/account", get(controller::account))
+        .route("/auth/oauth/providers", get(controller::oauth_providers))
+        .route("/auth/oauth/exchange", post(controller::oauth_exchange))
+        .route("/auth/oauth/{provider}/start", get(controller::oauth_start))
+        .route(
+            "/auth/oauth/{provider}/callback",
+            get(controller::oauth_callback),
+        )
         .route("/auth/email/verify", post(controller::verify_email))
         .route(
             "/auth/email/verify/send",

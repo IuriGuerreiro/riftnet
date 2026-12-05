@@ -153,6 +153,10 @@ The DB is the source of truth. If the NATS publish fails, the socket still close
 | POST   | `/auth/email/verify` | access token | `{code}` → marks the email verified |
 | POST   | `/auth/password/forgot` | — | `{email}` → always 204; emails a reset code if the account exists |
 | POST   | `/auth/password/reset` | — | `{email, code, new_password}` → new password, all devices logged out |
+| GET    | `/auth/oauth/providers` | — | Enabled providers, e.g. `["google","github"]` |
+| GET    | `/auth/oauth/{provider}/start` | — | `?redirect_uri&code_challenge` → 302 to the provider |
+| GET    | `/auth/oauth/{provider}/callback` | — | Provider returns here → 302 to `redirect_uri?code=` or `?error=` |
+| POST   | `/auth/oauth/exchange` | — | `{code, code_verifier, device}` → our tokens |
 | GET    | `/me`            | access token  | Current user                  |
 | PUT    | `/me/username`   | access token  | Set username                  |
 
@@ -212,6 +216,45 @@ erDiagram
 - Sending is SMTP (`lettre`), in the background so the request time doesn't leak anything.
   `SMTP_URL` unset: dev logs the email; production logs only that nothing was sent.
 
+## Google and GitHub login
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant App
+    participant B as Browser
+    participant API as api
+    participant P as Google / GitHub
+    App->>App: verifier + challenge (PKCE)
+    App->>B: open /auth/oauth/{p}/start?redirect_uri&code_challenge
+    B->>API: start
+    API->>B: 302 to provider (our own state + PKCE)
+    B->>P: user logs in
+    P->>B: 302 to /auth/oauth/{p}/callback?code&state
+    B->>API: callback
+    API->>P: swap code (client secret) + read id and email
+    API->>B: 302 to redirect_uri?code=<one-time login code>
+    B->>App: desktop: 127.0.0.1 listener · web: /auth/callback page
+    App->>API: POST /auth/oauth/exchange {code, verifier, device}
+    API-->>App: access + refresh token
+```
+
+- **redirect_uri** must be `http://127.0.0.1:<port>/callback` (the desktop app listens there
+  for one request, RFC 8252) or `<web origin>/auth/callback` for a `CORS_ORIGINS` http(s) origin.
+- **PKCE twice:** the app's challenge guards the final swap, so a leaked login code is useless
+  without the verifier. Our own verifier guards the provider swap.
+- States live 10 min and login codes 2 min. Both are stored hashed and work once.
+- **Accounts:** a known `(provider, subject)` logs in. Otherwise the provider's email must be
+  verified. A new email creates an account (email already verified, no password). An existing
+  email links only if **our** copy is verified too. Otherwise the answer is `account_exists`:
+  this blocks someone who pre-registered a victim's email with a password.
+- Accounts without a password can set one in Settings → Account (no current password asked),
+  or through forgot password.
+- Setup: create an OAuth app at Google Cloud / GitHub with callback
+  `<API_PUBLIC_URL>/auth/oauth/<google|github>/callback`, then set `GOOGLE_CLIENT_ID`/`_SECRET`
+  or `GITHUB_CLIENT_ID`/`_SECRET`. Unset = that button is hidden.
+- Not yet: linking a provider from Settings while logged in, or unlinking one.
+
 ## Security rules
 
 - **Never log passwords or tokens.** A test checks the logs.
@@ -267,7 +310,6 @@ Migration `0014_local_passwords` adds `users.password_hash` and renames
 
 ## Later
 
-- Google / GitHub login (system browser + PKCE + deep link back to the app).
 - 2FA (TOTP) and passkeys.
 - Account deletion, email change, password reset.
 - Revocation list for nodes.

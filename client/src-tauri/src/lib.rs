@@ -1,3 +1,4 @@
+mod oauth;
 mod share_play;
 mod updates;
 mod voice_shortcut;
@@ -13,6 +14,7 @@ fn core_ping() -> Vec<u8> {
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             #[cfg(any(windows, target_os = "linux"))]
             if app.config().plugins.0.contains_key("updater") {
@@ -33,6 +35,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             core_ping,
+            oauth::oauth_loopback,
             voice_shortcut::voice_shortcut,
             share_play::share_play_supported,
             share_play::share_play_monitors,

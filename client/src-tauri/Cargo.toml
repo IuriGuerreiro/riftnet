@@ -21,6 +21,7 @@ log = "0.4"
 tauri = { version = "2.12.5" }
 tauri-plugin-log = "2"
 tauri-plugin-global-shortcut = "2"
+tauri-plugin-opener = "2"
 
 # Share Play: remote input on the host (Windows + X11 only, see issue #56).
 [target.'cfg(any(windows, target_os = "linux"))'.dependencies]

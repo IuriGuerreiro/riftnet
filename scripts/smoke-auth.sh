@@ -113,6 +113,12 @@ unset AUTH
 AUTH=$A
 [ "$(post /auth/sessions '' DELETE)" = 200 ] && ok "log out other sessions ($(field "['revoked']") revoked)" || fail "revoke others: $(cat "$BODY")"
 
+unset AUTH
+[ "$(post /auth/oauth/providers '' GET)" = 200 ] && ok "oauth providers listed: $(field "['providers']")" || fail "providers: $(cat "$BODY")"
+[ "$(post "/auth/oauth/nope/start?redirect_uri=x&code_challenge=y" '' GET)" = 404 ] && ok "unknown oauth provider → 404" || fail "unknown provider"
+[ "$(post "/auth/oauth/github/callback?state=bogus&code=x" '' GET)" = 400 ] && ok "oauth callback with unknown state → 400 page" || fail "bogus state"
+[ "$(post /auth/oauth/exchange "{\"code\":\"bogus\",\"code_verifier\":\"x\",\"device\":$DEV}")" = 400 ] && ok "oauth exchange with unknown code → 400" || fail "bogus exchange"
+
 if [ -n "${MAILPIT_URL:-}" ]; then
   # Newest code sent to $1 whose subject mentions $2 (verification|reset).
   code_for() {
