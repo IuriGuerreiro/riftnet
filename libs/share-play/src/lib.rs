@@ -1,3 +1,6 @@
+//! Share Play host side: applies a remote controller's input to this machine.
+//! UI-shell agnostic; the desktop app (Electron addon, Tauri) wraps it.
+
 mod input;
 mod keymap;
 mod mapping;
@@ -11,11 +14,9 @@ use std::sync::mpsc::{
 };
 use std::time::{Duration, Instant};
 
-use tauri::{AppHandle, Emitter, Manager, Runtime, State};
-
-pub use input::InputEvent;
-use input::{ArmError, Backend, Controller, Tag};
-use mapping::Rect;
+pub use input::{ArmError, InputEvent, Tag};
+use input::{Backend, Controller};
+pub use mapping::{Rect, unique_match};
 
 pub const REVOKE_HOTKEY: &str = "CommandOrControl+Shift+F12";
 pub const REVOKE_EVENT: &str = "share-play://revoked";
@@ -207,14 +208,16 @@ impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
 }
 
 impl SharePlay {
-    pub fn start<R: Runtime>(app: AppHandle<R>) -> Self {
+    /// Starts the input thread. `on_revoked` runs (on that thread) whenever
+    /// control ends locally: lease expiry, host mouse, native failure.
+    pub fn start(on_revoked: impl Fn(&'static str) + Send + 'static) -> Self {
         let (ctrl, ctrl_rx) = mpsc::channel();
         let (input, input_rx) = mpsc::sync_channel(INPUT_QUEUE);
         let revoking = Arc::new(AtomicBool::new(false));
         let flag = revoking.clone();
         let on_revoked = move |why: &'static str| {
             log::info!("share play revoked locally: {why}");
-            let _ = app.emit(REVOKE_EVENT, why);
+            on_revoked(why);
         };
         let spawned = std::thread::Builder::new()
             .name("share-play-input".into())
@@ -257,7 +260,8 @@ impl SharePlay {
         let _ = self.ctrl.send(Ctrl::Revoke);
     }
 
-    fn push(&self, from: Tag, event: InputEvent) -> Result<(), &'static str> {
+    /// Queues one remote input event. A full queue revokes control.
+    pub fn push(&self, from: Tag, event: InputEvent) -> Result<(), &'static str> {
         match self.input.try_send((from, event, Instant::now())) {
             Ok(()) => Ok(()),
             Err(TrySendError::Full(_)) => {
@@ -267,167 +271,38 @@ impl SharePlay {
             Err(TrySendError::Disconnected(_)) => Err("input thread stopped"),
         }
     }
-}
 
-#[derive(serde::Serialize)]
-pub struct MonitorInfo {
-    name: String,
-    rect: Rect,
-}
+    /// The host approved `controller_id` for `target` (a monitor in physical pixels).
+    pub fn approve(&self, controller_id: u64, request_id: u64, target: Rect) {
+        let _ = self.ctrl.send(Ctrl::Approve {
+            controller_id,
+            request_id,
+            target,
+        });
+    }
 
-#[derive(serde::Serialize)]
-pub struct Monitors {
-    monitors: Vec<MonitorInfo>,
-    suggested: Option<usize>,
-}
-
-fn monitors<R: Runtime>(app: &AppHandle<R>) -> Vec<MonitorInfo> {
-    let Some(win) = app.webview_windows().into_values().next() else {
-        return Vec::new();
-    };
-    win.available_monitors()
-        .unwrap_or_default()
-        .iter()
-        .enumerate()
-        .map(|(i, m)| MonitorInfo {
-            name: m
-                .name()
-                .cloned()
-                .unwrap_or_else(|| format!("Screen {}", i + 1)),
-            rect: Rect {
-                x: m.position().x,
-                y: m.position().y,
-                width: m.size().width,
-                height: m.size().height,
-            },
-        })
-        .collect()
-}
-
-fn parse_id(id: &str) -> Result<u64, String> {
-    id.parse().map_err(|_| format!("bad id: {id}"))
-}
-
-fn hotkey<R: Runtime>(app: &AppHandle<R>, on: bool) -> Result<(), String> {
-    use tauri_plugin_global_shortcut::GlobalShortcutExt;
-    let gs = app.global_shortcut();
-    if on {
-        if gs.is_registered(REVOKE_HOTKEY) {
-            return Ok(());
-        }
-        gs.on_shortcut(REVOKE_HOTKEY, |app, _, event| {
-            if event.state == tauri_plugin_global_shortcut::ShortcutState::Pressed {
-                app.state::<SharePlay>().revoke();
-                let _ = app.emit(REVOKE_EVENT, "hotkey");
+    /// Arms a server-issued grant. Blocks for up to a second waiting on the input thread.
+    pub fn arm(&self, grant_id: u64, controller_id: u64, request_id: u64) -> Result<(), String> {
+        let (reply, rx) = mpsc::channel();
+        let _ = self.ctrl.send(Ctrl::Arm {
+            grant_id,
+            controller_id,
+            request_id,
+            reply,
+        });
+        match rx.recv_timeout(Duration::from_secs(1)) {
+            Ok(Ok(())) => Ok(()),
+            Ok(Err(e)) => Err(format!("not armed: {e:?}")),
+            Err(_) => {
+                self.revoke();
+                Err("input thread didn't answer".into())
             }
-        })
-        .map_err(|e| format!("couldn't register {REVOKE_HOTKEY}: {e}"))
-    } else {
-        if gs.is_registered(REVOKE_HOTKEY) {
-            let _ = gs.unregister(REVOKE_HOTKEY);
-        }
-        Ok(())
-    }
-}
-
-#[tauri::command]
-pub fn share_play_supported() -> bool {
-    supported()
-}
-
-#[tauri::command]
-pub fn share_play_monitors<R: Runtime>(app: AppHandle<R>, width: u32, height: u32) -> Monitors {
-    let monitors = monitors(&app);
-    let rects: Vec<Rect> = monitors.iter().map(|m| m.rect).collect();
-    Monitors {
-        suggested: mapping::unique_match(&rects, width, height),
-        monitors,
-    }
-}
-
-#[tauri::command]
-pub fn share_play_approve<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, SharePlay>,
-    controller_id: String,
-    request_id: String,
-    monitor: Rect,
-    warning_acknowledged: bool,
-) -> Result<(), String> {
-    if !warning_acknowledged {
-        return Err("Read and acknowledge the Share Play warning first".into());
-    }
-    if !supported() {
-        return Err("remote control isn't supported on this system".into());
-    }
-    if !monitors(&app).iter().any(|m| m.rect == monitor) {
-        return Err("that monitor is gone".into());
-    }
-    hotkey(&app, true)?;
-    let _ = state.ctrl.send(Ctrl::Approve {
-        controller_id: parse_id(&controller_id)?,
-        request_id: parse_id(&request_id)?,
-        target: monitor,
-    });
-    Ok(())
-}
-
-#[tauri::command]
-pub async fn share_play_arm<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, SharePlay>,
-    grant_id: String,
-    controller_id: String,
-    request_id: String,
-) -> Result<(), String> {
-    if let Err(e) = hotkey(&app, true) {
-        state.revoke();
-        return Err(e);
-    }
-    let (reply, rx) = mpsc::channel();
-    let _ = state.ctrl.send(Ctrl::Arm {
-        grant_id: parse_id(&grant_id)?,
-        controller_id: parse_id(&controller_id)?,
-        request_id: parse_id(&request_id)?,
-        reply,
-    });
-    match tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(1)))
-        .await
-        .map_err(|e| e.to_string())?
-    {
-        Ok(Ok(())) => Ok(()),
-        Ok(Err(e)) => Err(format!("not armed: {e:?}")),
-        Err(_) => {
-            state.revoke();
-            Err("input thread didn't answer".into())
         }
     }
 }
 
-#[tauri::command]
-pub fn share_play_revoke<R: Runtime>(app: AppHandle<R>, state: State<'_, SharePlay>) {
-    state.revoke();
-    let _ = hotkey(&app, false);
-}
-
-#[tauri::command]
-pub async fn share_play_input<R: Runtime>(
-    app: AppHandle<R>,
-    state: State<'_, SharePlay>,
-    sender: String,
-    grant_id: String,
-    lossy: bool,
-    event: InputEvent,
-) -> Result<(), String> {
-    let from = Tag {
-        sender: parse_id(&sender)?,
-        grant_id: parse_id(&grant_id)?,
-        lossy,
-    };
-    state.push(from, event).map_err(|why| {
-        let _ = app.emit(REVOKE_EVENT, why);
-        why.to_string()
-    })
+pub fn parse_id(id: &str) -> Result<u64, String> {
+    id.parse().map_err(|_| format!("bad id: {id}"))
 }
 
 #[cfg(test)]

@@ -7,8 +7,12 @@ directories:
 files:
   - dist/**
   - electron/main.mjs
+  - electron/sharePlay.mjs
+  - native/riftnet-native.node
   - electron/preload.cjs
   - package.json
+asarUnpack:
+  - native/riftnet-native.node
 linux:
   target: [AppImage, deb]
   category: Network

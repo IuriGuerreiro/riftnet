@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-use super::keymap::{Key, Named, to_key};
-use super::mapping::{Rect, to_pixels};
+use crate::keymap::{Key, Named, to_key};
+use crate::mapping::{Rect, to_pixels};
 
 pub const LEASE: Duration = Duration::from_secs(2);
 const HOST_MOUSE_PRIORITY: Duration = Duration::from_secs(2);

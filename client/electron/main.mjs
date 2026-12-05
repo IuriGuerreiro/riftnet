@@ -5,12 +5,15 @@ import {
   app,
   BrowserWindow,
   desktopCapturer,
+  globalShortcut,
   ipcMain,
   net,
   protocol,
   session,
   shell,
 } from "electron";
+
+import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 
 const DEV_URL = process.env.ELECTRON_DEV_URL;
 const DIST = path.join(import.meta.dirname, "..", "dist");
@@ -27,21 +30,20 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 }
 
-const commands = {
-  share_play_supported: () => false,
-  share_play_monitors: () => ({ monitors: [], suggested: null }),
-  share_play_revoke: () => null,
-  share_play_arm: unsupported,
-  share_play_approve: unsupported,
-  share_play_input: unsupported,
-  voice_shortcut: ({ key }) => {
-    if (key) unsupported();
-    return null;
-  },
-};
+function emit(event, payload) {
+  for (const win of BrowserWindow.getAllWindows()) win.webContents.send(event, payload);
+}
 
-function unsupported() {
-  throw new Error("Not supported in this build yet");
+let commands = {};
+
+function registerCommands() {
+  commands = {
+    ...sharePlayCommands((why) => emit(REVOKE_EVENT, why)),
+    voice_shortcut: ({ key }) => {
+      if (key) throw new Error("Not supported in this build yet");
+      return null;
+    },
+  };
 }
 
 ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
@@ -140,11 +142,16 @@ function serveDist() {
 
 void app.whenReady().then(() => {
   if (!DEV_URL) serveDist();
+  registerCommands();
   setupMedia();
   createWindow();
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
 });
 
 app.on("window-all-closed", () => {
