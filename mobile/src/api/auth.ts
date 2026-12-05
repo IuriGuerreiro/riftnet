@@ -1,13 +1,19 @@
 import type { Session, User } from "@adept/client-core/api-types";
-import { createAuthStore } from "@adept/client-core/auth-store";
+import { type AuthState, createAuthStore } from "@adept/client-core/auth-store";
 import { createHttp } from "@adept/client-core/http";
 import type { Credentials } from "@adept/client-core/schemas/auth";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useStore } from "zustand";
 
 import { platform } from "../platform";
 import { mmkvStateStorage } from "../storage";
 
-export const useAuth = createAuthStore(mmkvStateStorage);
+const store = createAuthStore(mmkvStateStorage);
+
+export const useAuth = Object.assign(
+  <T>(selector: (state: AuthState) => T): T => useStore(store, selector),
+  store,
+);
 
 export const { http } = createHttp({ baseUrl: platform.httpUrl, auth: useAuth });
 

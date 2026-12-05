@@ -47,7 +47,7 @@ pnpm gen                    # generate TS types from proto/
 # Dependencies for the real API (run from the repo root)
 docker compose -f infra/docker-compose.yml up -d --wait
 
-# Real API (once Zitadel writes infra/.secrets/api.pat)
+# Real API
 cargo run -p api            # http://127.0.0.1:7100: /auth/*, /me, /health, /metrics
 
 # In separate terminals, with the real API running
@@ -59,9 +59,6 @@ scripts/smoke-auth.sh       # end-to-end auth checks
 ```
 
 The retained `pnpm mock` server provides WebSocket fixtures on port 7101, but does not provide the HTTP endpoints required by the current client login flow.
-
-Zitadel console: http://localhost:7102/ui/console (first boot takes ~1 min).
-Default admin: `zitadel-admin@zitadel.localhost` / `Password1!` (local dev only).
 
 ## Observability (optional)
 
@@ -81,7 +78,7 @@ Details and how to add logs, spans and metrics: [docs/architecture/observability
 | -------------- | ---------------------- |
 | api            | 7100                   |
 | WebSocket mock | 7101                   |
-| Zitadel        | 7102                   |
+| Mailpit        | 7108 (SMTP), 7109 (UI) |
 | Postgres       | 55432                  |
 | Scylla         | 9042                   |
 | NATS           | 4222                   |

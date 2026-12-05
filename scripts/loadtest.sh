@@ -56,7 +56,6 @@ fi
   DATABASE_URL="postgres://app:app@127.0.0.1:55432/loadtest" \
   SCYLLA_KEYSPACE=loadtest \
   S3_BUCKET=loadtest \
-  ZITADEL_PAT=unused \
   RATE_LIMITS=off \
   RUST_LOG=warn \
   exec "$BIN/api"

@@ -11,7 +11,7 @@ P2P comes after, one feature at a time (calls 1-on-1 → group calls → files),
 
 ## Scope, in order
 
-1. Accounts and login (Zitadel)
+1. Accounts and login (passwords hashed in the api)
 2. Friends + DMs + group DMs (max 5), real-time text
 3. Voice calls over WebRTC through the SFU
 4. Screen sharing through the SFU, with 1080p60 at source quality as a target

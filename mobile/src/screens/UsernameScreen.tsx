@@ -16,6 +16,7 @@ export function UsernameScreen() {
   });
   const { errors } = form.formState;
   const onSubmit = form.handleSubmit(({ username }) => {
+    if (setUsername.isPending) return;
     setUsername.mutate(username);
   });
 

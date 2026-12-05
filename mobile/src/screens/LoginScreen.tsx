@@ -36,6 +36,7 @@ export function LoginScreen() {
   const { errors } = form.formState;
   const password = useWatch({ control: form.control, name: "password" });
   const onSubmit = form.handleSubmit((values) => {
+    if (action.isPending) return;
     action.mutate(values);
   });
   const switchMode = () => {

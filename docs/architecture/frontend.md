@@ -1,6 +1,6 @@
 # Frontend
 
-One React codebase for desktop (Tauri), web and, later, mobile.
+One React codebase for desktop (Tauri) and web. The Android app lives in `mobile/` (React Native); see [tech-stack](tech-stack.md).
 
 ## Stack
 
@@ -22,7 +22,7 @@ One React codebase for desktop (Tauri), web and, later, mobile.
 flowchart TD
     UI["📄 Page / component"] -->|server data| Q["TanStack Query hook<br/>src/api/*.ts"]
     UI -->|app state| S["Zustand store<br/>src/stores/*.ts"]
-    UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts"]
+    UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts, libs/client-core"]
     Q --> H["http.ts / ws client"]
     H --> API["API over HTTP / WebSocket"]
     UI --> P["Platform adapters<br/>desktop: Tauri commands<br/>web: browser APIs"]
@@ -47,12 +47,12 @@ client/src/
   lib/           shared client utilities
   api/           Query hooks + http client
   stores/        Zustand stores
-  schemas/       Zod schemas
+  schemas/       Zod schemas used only by the client
   platform/      desktop vs web differences
   gen/           generated protobuf types (don't edit)
 ```
 
-`libs/client-core/` is reserved for future SDK work. It currently contains a ping encoder and is not the client's runtime state or transport layer.
+`libs/client-core/` is the shared TypeScript core for desktop, web and mobile, and the base for the SDK: API types, the auth and profile Zod schemas, the auth store and the HTTP client. Each app passes in its own server URL and storage. Keep DOM, Tauri and React Native code out of it.
 
 ## Auth in the UI
 
@@ -68,6 +68,6 @@ stateDiagram-v2
 
 The router sends you to the right page for each state: `/login`, `/username`, `/`.
 
-- `src/api/http.ts` adds the token and **refreshes automatically** (before expiry, and once on a 401).
+- The HTTP client (`libs/client-core/src/http.ts`, set up in `src/api/http.ts`) adds the token and **refreshes automatically** (before expiry, and once on a 401).
 - If refresh fails, the auth store is cleared and the app goes back to `/login`.
-- Tokens live in `localStorage` for now (`src/stores/auth.ts`). TODO: OS keychain on desktop.
+- Tokens live in `localStorage` for now (`src/stores/auth.ts`, built on the shared auth store). TODO: OS keychain on desktop.

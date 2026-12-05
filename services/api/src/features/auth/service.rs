@@ -2,14 +2,17 @@ use std::sync::Arc;
 
 use chrono::{Duration, Utc};
 use common::snowflake::Snowflake;
+use rand::Rng;
+use sha2::{Digest, Sha256};
 
-use super::identity::{IdentityError, IdentityProvider};
 use super::metrics;
-use super::models::NewDevice;
+use super::models::{Account, CodePurpose, DeviceRecord, NewDevice};
+use super::passwords::{PasswordError, Passwords, Verdict};
 use super::repository::AuthRepo;
 use super::tokens::{REFRESH_TTL_DAYS, TokenService, hash_refresh_token};
-use crate::common::error::ApiError;
+use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
+use crate::common::mailer::{Email, Mailer};
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 
@@ -21,30 +24,33 @@ pub struct Session {
 }
 
 pub struct AuthService {
-    identity: Arc<dyn IdentityProvider>,
+    passwords: Arc<Passwords>,
     users: Arc<dyn UserRepo>,
     repo: Arc<dyn AuthRepo>,
     tokens: Arc<TokenService>,
     ids: Arc<Snowflake>,
     events: Arc<dyn EventBus>,
+    mailer: Arc<dyn Mailer>,
 }
 
 impl AuthService {
     pub fn new(
-        identity: Arc<dyn IdentityProvider>,
+        passwords: Arc<Passwords>,
         users: Arc<dyn UserRepo>,
         repo: Arc<dyn AuthRepo>,
         tokens: Arc<TokenService>,
         ids: Arc<Snowflake>,
         events: Arc<dyn EventBus>,
+        mailer: Arc<dyn Mailer>,
     ) -> Self {
         Self {
-            identity,
+            passwords,
             users,
             repo,
             tokens,
             ids,
             events,
+            mailer,
         }
     }
 
@@ -79,21 +85,27 @@ impl AuthService {
         validate_password(password)?;
         let device = validate_device(device)?;
 
-        let zitadel_id =
-            self.identity
-                .create_user(&email, password)
-                .await
-                .map_err(|e| match e {
-                    IdentityError::EmailTaken => {
-                        ApiError::conflict("email_taken", "that email is already registered")
-                    }
-                    IdentityError::WeakPassword(msg) => ApiError::bad_request("weak_password", msg),
-                    IdentityError::Busy => ApiError::TooManyRequests,
-                    other => identity_internal(other),
-                })?;
-
-        let user = self.find_or_create_user(&zitadel_id).await?;
-        self.users.remember_email(user.id, &email).await?;
+        let hash = self
+            .passwords
+            .hash(password)
+            .await
+            .map_err(password_error)?;
+        let user = self
+            .repo
+            .create_user(self.next_id(), &email, &hash)
+            .await
+            .map_err(|e| match e {
+                RepoError::Conflict => {
+                    ApiError::conflict("email_taken", "that email is already registered")
+                }
+                other => other.into(),
+            })?;
+        if let Err(err) = self
+            .send_code(user.id, &email, CodePurpose::VerifyEmail)
+            .await
+        {
+            tracing::warn!(error = %err, "verification code not sent after register");
+        }
         self.start_session(user, device).await
     }
 
@@ -127,29 +139,27 @@ impl AuthService {
         let email = validate_email(email)?;
         let device = validate_device(device)?;
 
-        let known = self.users.find_by_email(&email).await?;
-        let zitadel_id = self
-            .identity
-            .verify_password(
-                &email,
-                password,
-                known.as_ref().map(|u| u.zitadel_id.as_str()),
-            )
+        let credentials = self.repo.find_credentials(&email).await?;
+        let stored = credentials
+            .as_ref()
+            .and_then(|c| c.password_hash.as_deref());
+        let verdict = self
+            .passwords
+            .verify(password, stored)
             .await
-            .map_err(|e| match e {
-                IdentityError::InvalidCredentials => ApiError::Unauthorized("invalid_credentials"),
-                IdentityError::Busy => ApiError::TooManyRequests,
-                other => identity_internal(other),
-            })?;
-
-        let user = match known {
-            Some(user) => user,
-            None => {
-                let user = self.find_or_create_user(&zitadel_id).await?;
-                self.users.remember_email(user.id, &email).await?;
-                user
-            }
+            .map_err(password_error)?;
+        let (Verdict::Valid { needs_rehash }, Some(credentials)) = (verdict, credentials) else {
+            return Err(ApiError::Unauthorized("invalid_credentials"));
         };
+        if needs_rehash {
+            self.upgrade_hash(credentials.user_id, password).await;
+        }
+
+        let user = self
+            .users
+            .find_by_id(credentials.user_id)
+            .await?
+            .ok_or(ApiError::Unauthorized("invalid_credentials"))?;
         self.start_session(user, device).await
     }
 
@@ -222,6 +232,176 @@ impl AuthService {
         })
     }
 
+    #[tracing::instrument(name = "auth.change_password", skip_all, fields(user.id = user_id, outcome = tracing::field::Empty))]
+    pub async fn change_password(
+        &self,
+        user_id: i64,
+        device_id: i64,
+        current: &str,
+        new: &str,
+    ) -> Result<(), ApiError> {
+        validate_password(new)?;
+        let stored = self.repo.find_password_hash(user_id).await?;
+        let verdict = self
+            .passwords
+            .verify(current, stored.as_deref())
+            .await
+            .map_err(password_error)?;
+        if verdict == Verdict::Invalid {
+            tracing::Span::current().record("outcome", "wrong_password");
+            return Err(wrong_password());
+        }
+        let hash = self.passwords.hash(new).await.map_err(password_error)?;
+        self.repo.set_password_hash(user_id, &hash).await?;
+        let revoked = self.repo.revoke_other_devices(user_id, device_id).await?;
+        self.announce_revoked(&revoked).await;
+        tracing::Span::current().record("outcome", "ok");
+        Ok(())
+    }
+
+    pub async fn account(&self, user_id: i64) -> Result<Account, ApiError> {
+        self.repo
+            .find_account(user_id)
+            .await?
+            .ok_or(ApiError::NotFound)
+    }
+
+    #[tracing::instrument(name = "auth.send_verification", skip_all, fields(user.id = user_id))]
+    pub async fn send_verification(&self, user_id: i64) -> Result<(), ApiError> {
+        let account = self.account(user_id).await?;
+        if account.email_verified {
+            return Err(ApiError::conflict(
+                "already_verified",
+                "your email is already verified",
+            ));
+        }
+        let email = account
+            .email
+            .ok_or_else(|| ApiError::bad_request("no_email", "this account has no email"))?;
+        self.send_code(user_id, &email, CodePurpose::VerifyEmail)
+            .await
+    }
+
+    #[tracing::instrument(name = "auth.verify_email", skip_all, fields(user.id = user_id))]
+    pub async fn verify_email(&self, user_id: i64, code: &str) -> Result<(), ApiError> {
+        if !self
+            .check_code(user_id, CodePurpose::VerifyEmail, code)
+            .await?
+        {
+            return Err(invalid_code());
+        }
+        self.repo.mark_email_verified(user_id).await?;
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "auth.forgot_password", skip_all)]
+    pub async fn forgot_password(&self, email: &str) -> Result<(), ApiError> {
+        let email = validate_email(email)?;
+        if let Some(c) = self.repo.find_credentials(&email).await? {
+            self.send_code(c.user_id, &email, CodePurpose::ResetPassword)
+                .await?;
+        }
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "auth.reset_password", skip_all, fields(user.id = tracing::field::Empty))]
+    pub async fn reset_password(
+        &self,
+        email: &str,
+        code: &str,
+        new_password: &str,
+    ) -> Result<(), ApiError> {
+        let email = validate_email(email)?;
+        validate_password(new_password)?;
+        let user_id = self
+            .repo
+            .find_credentials(&email)
+            .await?
+            .ok_or_else(invalid_code)?
+            .user_id;
+        tracing::Span::current().record("user.id", user_id);
+        if !self
+            .check_code(user_id, CodePurpose::ResetPassword, code)
+            .await?
+        {
+            return Err(invalid_code());
+        }
+        let hash = self
+            .passwords
+            .hash(new_password)
+            .await
+            .map_err(password_error)?;
+        let revoked = self.repo.reset_password(user_id, &hash).await?;
+        self.announce_revoked(&revoked).await;
+        Ok(())
+    }
+
+    async fn send_code(
+        &self,
+        user_id: i64,
+        email: &str,
+        purpose: CodePurpose,
+    ) -> Result<(), ApiError> {
+        let code = format!("{:06}", rand::rngs::OsRng.gen_range(0..1_000_000));
+        self.repo
+            .store_code(
+                user_id,
+                purpose,
+                &hash_code(user_id, purpose, &code),
+                Utc::now() + Duration::minutes(CODE_TTL_MINUTES),
+            )
+            .await?;
+        let email = code_email(email, purpose, &code);
+        let mailer = self.mailer.clone();
+        tokio::spawn(async move {
+            if let Err(err) = mailer.send(email).await {
+                tracing::error!(error = %err, "email send failed");
+            }
+        });
+        Ok(())
+    }
+
+    async fn check_code(
+        &self,
+        user_id: i64,
+        purpose: CodePurpose,
+        code: &str,
+    ) -> Result<bool, ApiError> {
+        let code = code.trim();
+        if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
+            return Ok(false);
+        }
+        Ok(self
+            .repo
+            .consume_code(
+                user_id,
+                purpose,
+                &hash_code(user_id, purpose, code),
+                CODE_MAX_ATTEMPTS,
+            )
+            .await?)
+    }
+
+    pub async fn sessions(&self, user_id: i64) -> Result<Vec<DeviceRecord>, ApiError> {
+        Ok(self.repo.list_active_devices(user_id).await?)
+    }
+
+    #[tracing::instrument(name = "auth.revoke_session", skip_all, fields(user.id = user_id, device.id = device_id))]
+    pub async fn revoke_session(&self, user_id: i64, device_id: i64) -> Result<(), ApiError> {
+        if !self.repo.revoke_user_device(user_id, device_id).await? {
+            return Err(ApiError::NotFound);
+        }
+        self.announce_revoked(&[device_id]).await;
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "auth.revoke_other_sessions", skip_all, fields(user.id = user_id))]
+    pub async fn revoke_other_sessions(&self, user_id: i64, keep: i64) -> Result<usize, ApiError> {
+        let revoked = self.repo.revoke_other_devices(user_id, keep).await?;
+        self.announce_revoked(&revoked).await;
+        Ok(revoked.len())
+    }
+
     #[tracing::instrument(name = "auth.logout", skip_all, fields(device.id = device_id))]
     pub async fn logout(&self, device_id: i64) -> Result<(), ApiError> {
         self.revoke(device_id).await
@@ -231,20 +411,33 @@ impl AuthService {
         Ok(self.repo.is_device_revoked(device_id).await?)
     }
 
-    // WARN: a failed publish is only logged; the socket then lives until its token expires.
     async fn revoke(&self, device_id: i64) -> Result<(), ApiError> {
         self.repo.revoke_device(device_id).await?;
-        if let Err(err) = self.events.publish_device_revoked(device_id).await {
-            tracing::warn!(error = %err, device.id = device_id, "revoke publish failed");
-        }
+        self.announce_revoked(&[device_id]).await;
         Ok(())
     }
 
-    async fn find_or_create_user(&self, zitadel_id: &str) -> Result<User, ApiError> {
-        if let Some(user) = self.users.find_by_zitadel_id(zitadel_id).await? {
-            return Ok(user);
+    // WARN: a failed publish is only logged; the socket then lives until its token expires.
+    async fn announce_revoked(&self, device_ids: &[i64]) {
+        for &device_id in device_ids {
+            if let Err(err) = self.events.publish_device_revoked(device_id).await {
+                tracing::warn!(error = %err, device.id = device_id, "revoke publish failed");
+            }
         }
-        Ok(self.users.create(self.next_id(), zitadel_id).await?)
+    }
+
+    async fn upgrade_hash(&self, user_id: i64, password: &str) {
+        let result = match self.passwords.hash(password).await {
+            Ok(hash) => self
+                .repo
+                .set_password_hash(user_id, &hash)
+                .await
+                .map_err(|e| e.to_string()),
+            Err(e) => Err(e.to_string()),
+        };
+        if let Err(error) = result {
+            tracing::warn!(user.id = user_id, %error, "password hash upgrade failed");
+        }
     }
 
     async fn start_session(&self, user: User, device: NewDevice) -> Result<Session, ApiError> {
@@ -281,6 +474,38 @@ impl AuthService {
 }
 
 const REUSE_GRACE_SECS: i64 = 30;
+const CODE_TTL_MINUTES: i64 = 15;
+const CODE_MAX_ATTEMPTS: i32 = 5;
+
+fn hash_code(user_id: i64, purpose: CodePurpose, code: &str) -> Vec<u8> {
+    Sha256::digest(format!("{user_id}:{}:{code}", purpose.as_str())).to_vec()
+}
+
+fn code_email(to: &str, purpose: CodePurpose, code: &str) -> Email {
+    let (subject, why) = match purpose {
+        CodePurpose::VerifyEmail => (
+            format!("{code} is your Riftnet verification code"),
+            "Enter it in Riftnet to verify your email.\n\nDidn't create a Riftnet account? Ignore this email.",
+        ),
+        CodePurpose::ResetPassword => (
+            format!("{code} is your Riftnet password reset code"),
+            "Enter it in Riftnet to pick a new password. This logs you out everywhere.\n\nDidn't ask for this? Ignore this email; your password stays the same.",
+        ),
+    };
+    Email {
+        to: to.to_owned(),
+        subject,
+        text: format!("Your code: {code}\n\nIt expires in {CODE_TTL_MINUTES} minutes. {why}\n"),
+    }
+}
+
+fn invalid_code() -> ApiError {
+    ApiError::bad_request("invalid_code", "that code is wrong or expired")
+}
+
+fn wrong_password() -> ApiError {
+    ApiError::bad_request("wrong_password", "current password is incorrect")
+}
 
 fn superseded() -> ApiError {
     ApiError::conflict(
@@ -304,8 +529,11 @@ fn refresh_outcome(result: &Result<Session, ApiError>) -> &'static str {
     }
 }
 
-fn identity_internal(err: IdentityError) -> ApiError {
-    ApiError::Internal(anyhow::anyhow!(err))
+fn password_error(err: PasswordError) -> ApiError {
+    match err {
+        PasswordError::Busy => ApiError::TooManyRequests,
+        PasswordError::Other(e) => ApiError::Internal(e),
+    }
 }
 
 fn validate_email(raw: &str) -> Result<String, ApiError> {
@@ -323,12 +551,18 @@ fn validate_email(raw: &str) -> Result<String, ApiError> {
     Ok(email)
 }
 
+// INVARIANT: same rules as PASSWORD_RULES in client/src/schemas/auth.ts.
 fn validate_password(password: &str) -> Result<(), ApiError> {
     let len = password.chars().count();
-    if !(8..=128).contains(&len) {
+    let strong = (8..=128).contains(&len)
+        && password.chars().any(|c| c.is_ascii_uppercase())
+        && password.chars().any(|c| c.is_ascii_lowercase())
+        && password.chars().any(|c| c.is_ascii_digit())
+        && password.chars().any(|c| !c.is_ascii_alphanumeric());
+    if !strong {
         return Err(ApiError::bad_request(
             "weak_password",
-            "password must be 8–128 characters",
+            "Use 8+ characters with upper and lower case, a number and a symbol",
         ));
     }
     Ok(())
@@ -370,6 +604,22 @@ mod tests {
     }
 
     #[test]
+    fn code_hash_binds_user_and_purpose() {
+        let a = hash_code(1, CodePurpose::VerifyEmail, "123456");
+        assert_eq!(a, hash_code(1, CodePurpose::VerifyEmail, "123456"));
+        assert_ne!(a, hash_code(2, CodePurpose::VerifyEmail, "123456"));
+        assert_ne!(a, hash_code(1, CodePurpose::ResetPassword, "123456"));
+    }
+
+    #[test]
+    fn code_email_has_code_in_subject_and_body() {
+        let email = code_email("a@example.com", CodePurpose::ResetPassword, "042137");
+        assert!(email.subject.starts_with("042137 "));
+        assert!(email.text.contains("042137"));
+        assert!(email.text.contains("15 minutes"));
+    }
+
+    #[test]
     fn email_rules() {
         assert_eq!(validate_email("  G@Example.COM ").unwrap(), "g@example.com");
         assert!(validate_email("nope").is_err());
@@ -378,9 +628,17 @@ mod tests {
     }
 
     #[test]
-    fn password_length() {
-        assert!(validate_password("short").is_err());
-        assert!(validate_password("long enough").is_ok());
+    fn password_rules() {
+        let strong = "Aa1!Aa1!";
+        assert!(validate_password(strong).is_ok());
+        assert!(validate_password(&strong.replace('!', " ")).is_ok());
+        assert!(validate_password(&strong.repeat(16)).is_ok());
+        assert!(validate_password(&strong[..7]).is_err());
+        assert!(validate_password(&strong.repeat(17)).is_err());
+        assert!(validate_password(&strong.to_lowercase()).is_err());
+        assert!(validate_password(&strong.to_uppercase()).is_err());
+        assert!(validate_password(&strong.replace('1', "b")).is_err());
+        assert!(validate_password(&strong.replace('!', "b")).is_err());
     }
 
     #[test]
@@ -410,38 +668,12 @@ mod tests {
         use futures::stream::BoxStream;
 
         use super::*;
-        use crate::common::error::RepoError;
-        use crate::features::auth::models::RefreshTokenRecord;
-
-        struct NoIdentity;
-        #[async_trait]
-        impl IdentityProvider for NoIdentity {
-            async fn create_user(&self, _: &str, _: &str) -> Result<String, IdentityError> {
-                unimplemented!()
-            }
-            async fn verify_password(
-                &self,
-                _: &str,
-                _: &str,
-                _: Option<&str>,
-            ) -> Result<String, IdentityError> {
-                unimplemented!()
-            }
-        }
+        use crate::features::auth::models::{Credentials, RefreshTokenRecord};
 
         struct NoUsers;
         #[async_trait]
         impl UserRepo for NoUsers {
-            async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-                unimplemented!()
-            }
             async fn find_by_id(&self, _: i64) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
                 unimplemented!()
             }
             async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
@@ -457,9 +689,6 @@ mod tests {
                 _: i64,
                 _: i64,
             ) -> Result<Vec<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
                 unimplemented!()
             }
             async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
@@ -489,6 +718,57 @@ mod tests {
         }
         #[async_trait]
         impl AuthRepo for FakeRepo {
+            async fn find_credentials(&self, _: &str) -> Result<Option<Credentials>, RepoError> {
+                unimplemented!()
+            }
+            async fn create_user(&self, _: i64, _: &str, _: &str) -> Result<User, RepoError> {
+                unimplemented!()
+            }
+            async fn set_password_hash(&self, _: i64, _: &str) -> Result<(), RepoError> {
+                unimplemented!()
+            }
+            async fn find_password_hash(&self, _: i64) -> Result<Option<String>, RepoError> {
+                unimplemented!()
+            }
+            async fn list_active_devices(&self, _: i64) -> Result<Vec<DeviceRecord>, RepoError> {
+                unimplemented!()
+            }
+            async fn revoke_user_device(&self, _: i64, device_id: i64) -> Result<bool, RepoError> {
+                self.revoked.lock().unwrap().push(device_id);
+                Ok(device_id != 404)
+            }
+            async fn find_account(&self, _: i64) -> Result<Option<Account>, RepoError> {
+                unimplemented!()
+            }
+            async fn store_code(
+                &self,
+                _: i64,
+                _: CodePurpose,
+                _: &[u8],
+                _: DateTime<Utc>,
+            ) -> Result<(), RepoError> {
+                unimplemented!()
+            }
+            async fn consume_code(
+                &self,
+                _: i64,
+                _: CodePurpose,
+                _: &[u8],
+                _: i32,
+            ) -> Result<bool, RepoError> {
+                unimplemented!()
+            }
+            async fn mark_email_verified(&self, _: i64) -> Result<(), RepoError> {
+                unimplemented!()
+            }
+            async fn reset_password(&self, _: i64, _: &str) -> Result<Vec<i64>, RepoError> {
+                unimplemented!()
+            }
+            async fn revoke_other_devices(&self, _: i64, keep: i64) -> Result<Vec<i64>, RepoError> {
+                let others: Vec<i64> = [1, 2, 3].into_iter().filter(|&d| d != keep).collect();
+                self.revoked.lock().unwrap().extend(&others);
+                Ok(others)
+            }
             async fn create_device(&self, _: i64, _: i64, _: &NewDevice) -> Result<(), RepoError> {
                 unimplemented!()
             }
@@ -548,12 +828,13 @@ mod tests {
             let repo = Arc::new(FakeRepo::default());
             let events = Arc::new(FakeEvents::default());
             let service = AuthService::new(
-                Arc::new(NoIdentity),
+                Arc::new(Passwords::new(1)),
                 Arc::new(NoUsers),
                 repo.clone(),
                 Arc::new(TokenService::new(SigningKey::from_bytes(&[7u8; 32]))),
                 Arc::new(Snowflake::new(1)),
                 events.clone(),
+                Arc::new(crate::common::mailer::LogMailer { show_body: false }),
             );
             (service, repo, events)
         }
@@ -585,6 +866,30 @@ mod tests {
                 ApiError::Unauthorized("refresh_token_reused")
             ));
             assert_eq!(*events.revoked.lock().unwrap(), vec![7]);
+        }
+
+        #[tokio::test]
+        async fn revoking_a_session_tells_its_sockets() {
+            let (service, _, events) = setup();
+            service.revoke_session(3, 2).await.unwrap();
+            assert_eq!(*events.revoked.lock().unwrap(), vec![2]);
+        }
+
+        #[tokio::test]
+        async fn revoking_someone_elses_session_is_not_found() {
+            let (service, _, events) = setup();
+            assert!(matches!(
+                service.revoke_session(3, 404).await,
+                Err(ApiError::NotFound)
+            ));
+            assert!(events.revoked.lock().unwrap().is_empty());
+        }
+
+        #[tokio::test]
+        async fn revoking_other_sessions_keeps_this_one() {
+            let (service, _, events) = setup();
+            assert_eq!(service.revoke_other_sessions(3, 2).await.unwrap(), 2);
+            assert_eq!(*events.revoked.lock().unwrap(), vec![1, 3]);
         }
     }
 }
