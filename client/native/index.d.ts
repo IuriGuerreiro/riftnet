@@ -30,4 +30,8 @@ export function sharePlayInput(
   lossy: boolean,
   event: unknown,
 ): boolean;
+export function voiceShortcutSet(
+  key: string | null,
+  onKey: (err: Error | null, key: string, pressed: boolean) => void,
+): void;
 export function corePing(): Buffer;
