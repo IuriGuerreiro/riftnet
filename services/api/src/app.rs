@@ -17,7 +17,7 @@ use crate::common::user_limits::{SocketSlots, UserLimiter};
 use crate::config::Config;
 use crate::features::attachments::repository::PgAttachmentRepo;
 use crate::features::attachments::service::{AttachmentService, Limits};
-use crate::features::auth::identity::ZitadelClient;
+use crate::features::auth::passwords::Passwords;
 use crate::features::auth::repository::PgAuthRepo;
 use crate::features::auth::service::AuthService;
 use crate::features::auth::tokens::TokenService;
@@ -95,11 +95,7 @@ pub async fn build(
 
     let user_repo: Arc<dyn UserRepo> = Arc::new(PgUserRepo::new(pool.clone()));
     let auth_repo = Arc::new(PgAuthRepo::new(pool.clone()));
-    let identity = Arc::new(ZitadelClient::new(
-        &config.zitadel_url,
-        &config.zitadel_pat,
-        config.auth_concurrency,
-    ));
+    let passwords = Arc::new(Passwords::new(config.auth_concurrency));
 
     let scylla_conversations = Arc::new(ScyllaConversationRepo::new(scylla.clone()).await?);
     let conversation_repo: Arc<dyn ConversationRepo> = scylla_conversations.clone();
@@ -189,7 +185,7 @@ pub async fn build(
         )),
         attachments: attachment_service.clone(),
         auth: Arc::new(AuthService::new(
-            identity,
+            passwords,
             user_repo.clone(),
             auth_repo,
             tokens.clone(),

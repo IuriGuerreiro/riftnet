@@ -2,31 +2,32 @@
 
 ## Overview
 
-- **Zitadel** (self-hosted) stores accounts and checks passwords.
-- **Our `api`** is the only thing that talks to Zitadel. The app never does.
-- After login, the api issues **our own tokens**. Everything else (WebSocket, media, nodes) only trusts our tokens.
-- If we ever swap Zitadel, only the api's login code changes.
+- **Our `api`** stores accounts and checks passwords itself. There is no identity provider.
+- Passwords are hashed with **argon2id** in Postgres (`users.password_hash`).
+- The api issues **our own tokens**. Everything else (WebSocket, media, nodes) only trusts our tokens.
 
 ```mermaid
 flowchart LR
     App["📱 App<br/>(our login screens)"] -- "email + password<br/>(HTTPS)" --> API["🦀 api"]
-    API -- "Session / User API<br/>(service account)" --> Z["🔐 Zitadel"]
     API -- "our tokens" --> App
-    API --- PG[("🐘 Postgres<br/>users · devices · refresh tokens")]
+    API --- PG[("🐘 Postgres<br/>users · password hashes · devices · refresh tokens")]
     App -- "access token" --> WS["WebSocket, media, nodes"]
 ```
 
+Until 2026-12 Zitadel held accounts. See [Leaving Zitadel](#leaving-zitadel).
+
 ## Decided
 
-| Topic         | Decision                                                                      |
-| ------------- | ----------------------------------------------------------------------------- |
-| Provider      | Zitadel, self-hosted                                                          |
-| Login UI      | **Native screens in our app** (no browser redirect) via Zitadel's Session API |
-| Day-1 methods | Email + password. Google/GitHub later (needs browser + deep link)             |
-| Access token  | Ours, Ed25519-signed, **15 min**, verified without a DB lookup                |
-| Refresh token | Ours, opaque, **30 days**, one per device, stored hashed, rotated on use      |
-| Username      | Picked **after first login**, unique                                          |
-| Token storage | Desktop: OS keychain. Web: memory + refresh token in an `HttpOnly` cookie     |
+| Topic         | Decision                                                                  |
+| ------------- | ------------------------------------------------------------------------- |
+| Provider      | None. The api hashes and checks passwords                                 |
+| Password hash | argon2id, 19 MiB, 2 passes, 1 lane (OWASP minimum, `argon2` crate default) |
+| Login UI      | **Native screens in our app** (no browser redirect)                       |
+| Day-1 methods | Email + password. Google/GitHub later (needs browser + deep link)         |
+| Access token  | Ours, Ed25519-signed, **15 min**, verified without a DB lookup            |
+| Refresh token | Ours, opaque, **30 days**, one per device, stored hashed, rotated on use  |
+| Username      | Picked **after first login**, unique                                      |
+| Token storage | Desktop: OS keychain. Web: memory + refresh token in an `HttpOnly` cookie |
 
 ## Register
 
@@ -35,14 +36,17 @@ sequenceDiagram
     autonumber
     participant App
     participant API as api
-    participant Z as Zitadel
     participant DB as Postgres
     App->>API: POST /auth/register {email, password, device}
-    API->>API: validate + rate limit
-    API->>Z: User API: create human user
-    Z-->>API: zitadel user id
-    API->>DB: insert user (no username yet) + device + refresh token hash
-    API-->>App: access token + refresh token
+    API->>API: validate (password 8–128 chars) + rate limit
+    API->>API: argon2id hash (blocking thread)
+    API->>DB: insert user (email, hash, no username yet)
+    alt email taken (unique index)
+        API-->>App: 409 email_taken
+    else ok
+        API->>DB: insert device + refresh token hash
+        API-->>App: access token + refresh token
+    end
     Note over App: username is empty → "Pick your username" screen
 ```
 
@@ -53,45 +57,33 @@ sequenceDiagram
     autonumber
     participant App
     participant API as api
-    participant Z as Zitadel
     participant DB as Postgres
     App->>API: POST /auth/login {email, password, device}
     API->>API: rate limit (per IP + per email)
-    API->>Z: Session API: create session (check password)
-    alt wrong password
-        Z-->>API: error
-        API-->>App: 401 invalid_credentials (same message for unknown email)
+    API->>DB: find user id + password hash by email
+    API->>API: verify hash (a dummy hash when the email is unknown)
+    alt wrong password or unknown email
+        API-->>App: 401 invalid_credentials (same answer, same time)
     else ok
-        Z-->>API: session ok, user id
-        API->>DB: find/create user, create device, store refresh token hash
+        API->>DB: create device, store refresh token hash
         API-->>App: access token (15 min) + refresh token (30 days)
     end
 ```
 
-### Password-check capacity and email lookup
+### Password-check capacity
 
-`AUTH_CONCURRENCY` defaults to 2 per API process and accepts 1–1024.
-Login and registration share this limit. Waiting longer than 250 ms returns
-HTTP 429. Each Zitadel HTTP request has a 15-second timeout. The concurrency
-limit remains active when `RATE_LIMITS=off`.
+Hashing is CPU-heavy (~20–50 ms and 19 MiB each), so it runs on Tokio's
+blocking threads, never on the async workers that serve chat.
 
-The API stores normalized email privately in Postgres with a unique index.
-Registration populates it. Existing accounts populate it after their first
-successful login through the original login-name flow. Later logins use the
-stored Zitadel user ID and password in the session POST, skipping the session
-GET. Session DELETE remains awaited, so a known account uses two HTTP calls.
+`AUTH_CONCURRENCY` defaults to 2 per API process and accepts 1–1024. Login and
+registration share this limit. Waiting longer than 250 ms returns HTTP 429. The
+limit stays on when `RATE_LIMITS=off`. Match it to the CPU cores you can spare.
 
-Email is an account identifier managed by this API. There is no email-change
-flow yet. Before enabling external Zitadel login-name changes, deletion and
-recreation, or email changes, synchronize or invalidate the local mapping.
-Otherwise an old email can continue to identify its previous account.
+Metrics on `/metrics`: `auth_request_duration_seconds`,
+`auth_identity_queue_seconds` and `auth_identity_overload_total`. The span
+names are `password hash` and `password verify`.
 
-For the next stress test, collect `auth_request_duration_seconds`,
-`auth_identity_queue_seconds`, and `auth_identity_overload_total` from
-`/metrics`. Request duration includes rejected requests; compare it alongside
-HTTP status counts and successful throughput. Use the existing Zitadel and
-Scylla tracing spans to separate dependency time from queue time. Capture API
-and Zitadel CPU separately. No throughput improvement is assumed until measured.
+Email is the login identifier. There is no email-change flow yet.
 
 ## Pick username (first login)
 
@@ -174,7 +166,9 @@ erDiagram
     devices ||--o{ refresh_tokens : has
     users {
         bigint id PK "Snowflake"
-        text zitadel_id UK
+        text email UK "lowercased login"
+        text password_hash "argon2id PHC string"
+        text legacy_identity_id "old Zitadel id, nullable"
         text username UK "nullable until picked"
         text display_name
         timestamptz created_at
@@ -198,10 +192,10 @@ erDiagram
 
 ## Email verification
 
-- Registered emails are stored as **unverified** in Zitadel (we never claim ownership we didn't check).
-- Login does not require a verified email yet (no email sending in dev).
-- **Before** password reset, invites or anything that trusts an email: send a verification code
-  (Zitadel can send it once SMTP is configured) and gate those features on `isVerified`.
+- Emails are **unverified** (we never claim ownership we didn't check).
+- Login does not require a verified email yet (no email sending yet).
+- **Before** password reset, invites or anything that trusts an email: add an email sender,
+  send a verification code, and gate those features on a verified flag.
 
 ## Security rules
 
@@ -215,20 +209,25 @@ erDiagram
 - Refresh tokens are stored as SHA-256 hashes only.
 - HTTPS everywhere outside local dev.
 
-## Local Zitadel setup
+## Local setup
 
-On a **fresh** database, Zitadel's first boot creates a service account for the api
-(`api-service`, instance owner) and writes its token to `infra/.secrets/api.pat`
-(git-ignored). The api reads it from there. No clicking in the console.
+Nothing to set up for accounts: the api migrates Postgres on start.
 
 The api creates its token signing key at `infra/.secrets/api_signing_key` on first start.
 
-Passwords are hashed with **bcrypt cost 12** (~0.25s per check), set in
-`infra/docker-compose.yml`. Zitadel's default is 14 (~1s, too slow for login).
-Each step doubles the time. Users with an older hash are re-hashed at their next
-login. Production must pick its own value.
-
 To reset everything: `docker compose -f infra/docker-compose.yml down -v`, then `up -d --wait`.
+
+## Leaving Zitadel
+
+Migration `0014_local_passwords` adds `users.password_hash` and renames
+`zitadel_id` to `legacy_identity_id`. Old accounts keep working:
+
+1. Deploy the api. Until step 2, old accounts can't log in (new sign-ups work).
+2. `scripts/import-zitadel-passwords.sh <postgres-container>` (dry run), then again
+   with `--apply`. It copies each bcrypt hash and email from Zitadel's event store.
+3. On the next successful login, the api checks the bcrypt hash and replaces it with argon2id.
+4. Stop the old `zitadel` container. Keep its database until everyone has logged in once,
+   then `DROP DATABASE zitadel`.
 
 ## Testing
 
@@ -247,11 +246,12 @@ To reset everything: `docker compose -f infra/docker-compose.yml down -v`, then 
 ## Later
 
 - Google / GitHub login (system browser + PKCE + deep link back to the app).
-- 2FA (TOTP) and passkeys: Zitadel supports both; we build the screens.
+- 2FA (TOTP) and passkeys.
 - Account deletion, email change, password reset.
 - Revocation list for nodes.
 
 ## Risks
 
 - Passwords pass through our api: logging mistakes would be serious (see the rules above).
-- Building 2FA/passkey screens ourselves later is extra work vs Zitadel's hosted login.
+- We own reset, verification, 2FA and OAuth. Each is a known pattern, but it is our code to get right.
+- Password hashing costs api CPU. `AUTH_CONCURRENCY` caps it; watch the overload metric.

@@ -10,8 +10,6 @@ pub struct Config {
     pub scylla_nodes: Vec<String>,
     pub scylla_keyspace: String,
     pub scylla_replication: u8,
-    pub zitadel_url: String,
-    pub zitadel_pat: String,
     pub auth_concurrency: usize,
     pub signing_key_file: PathBuf,
     pub machine_id: u16,
@@ -31,14 +29,6 @@ impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let _ = dotenvy::dotenv();
 
-        let zitadel_pat = match std::env::var("ZITADEL_PAT") {
-            Ok(pat) => pat,
-            Err(_) => {
-                let path = env_or("ZITADEL_PAT_FILE", "infra/.secrets/api.pat");
-                crate::common::secrets::read(path.as_ref())?
-            }
-        };
-
         let auth_concurrency = env_or("AUTH_CONCURRENCY", "2").parse::<usize>()?;
         anyhow::ensure!(
             auth_concurrency > 0 && auth_concurrency <= 1024,
@@ -57,8 +47,6 @@ impl Config {
                 .collect(),
             scylla_keyspace: env_or("SCYLLA_KEYSPACE", "app"),
             scylla_replication: env_or("SCYLLA_REPLICATION", "1").parse()?,
-            zitadel_url: env_or("ZITADEL_URL", "http://localhost:7102"),
-            zitadel_pat,
             auth_concurrency,
             signing_key_file: env_or("API_SIGNING_KEY_FILE", "infra/.secrets/api_signing_key")
                 .into(),

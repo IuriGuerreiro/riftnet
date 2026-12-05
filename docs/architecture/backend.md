@@ -44,9 +44,9 @@ Each feature folder:
 flowchart LR
     C["controller"] --> S["service"]
     S --> R["repository trait"]
-    S --> X["client trait<br/>(e.g. IdentityProvider)"]
+    S --> X["client trait<br/>(e.g. FileStore)"]
     R --> Cache["Cached…Repo<br/>(later, Redis)"] --> PG["Pg…Repo"]
-    X --> Z["ZitadelClient"]
+    X --> Z["S3 client"]
 ```
 
 ## Rules
@@ -97,7 +97,7 @@ Start the infra first: `docker compose -f infra/docker-compose.yml up -d postgre
 - `--ignored` runs them. They start the **real** router in-process on a random port, with real Postgres, Scylla, NATS, Redis and MinIO.
 - Each run makes its own Postgres database and Scylla keyspace, named `api_it_<unix time>_<random>`, so dev data is never touched and two runs at once don't clash. Leftovers older than 1 hour are dropped at the start of the next run.
 - Rate limits stay **on**, like in production. The tests send few enough requests to stay under them.
-- **Users are seeded straight into Postgres** and given tokens signed with a throwaway key. No Zitadel, no `/auth/register`, so the 5/min register limit never applies.
+- **Users are seeded straight into Postgres** and given tokens signed with a throwaway key. No `/auth/register`, so the 5/min register limit never applies.
 - Files: `harness.rs` (server, `seed_user`, WebSocket `Client`), `messages.rs`, `groups.rs`, `friends.rs`.
 - `Client::connect` logs in, then sends a `Ping` and waits for the `Pong`. The server replies only after it has subscribed the socket to pushes, so the test never acts too early.
 - `Client::request` sends one frame and waits for the reply with the same `id`. Pushes that arrive meanwhile are kept, so `client.push(...)` can find them later.

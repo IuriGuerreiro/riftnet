@@ -1,8 +1,8 @@
 mod controller;
 pub mod dto;
-pub mod identity;
 pub mod metrics;
 pub mod models;
+pub mod passwords;
 pub mod repository;
 pub mod service;
 pub mod tokens;

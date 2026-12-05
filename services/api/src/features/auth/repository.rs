@@ -2,11 +2,20 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use super::models::{NewDevice, RefreshTokenRecord};
+use super::models::{Credentials, NewDevice, RefreshTokenRecord};
 use crate::common::error::RepoError;
+use crate::features::users::models::User;
 
 #[async_trait]
 pub trait AuthRepo: Send + Sync {
+    async fn find_credentials(&self, email: &str) -> Result<Option<Credentials>, RepoError>;
+    async fn create_user(
+        &self,
+        id: i64,
+        email: &str,
+        password_hash: &str,
+    ) -> Result<User, RepoError>;
+    async fn set_password_hash(&self, user_id: i64, password_hash: &str) -> Result<(), RepoError>;
     async fn create_device(
         &self,
         id: i64,
@@ -48,6 +57,43 @@ impl PgAuthRepo {
 
 #[async_trait]
 impl AuthRepo for PgAuthRepo {
+    #[tracing::instrument(name = "db SELECT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "users"))]
+    async fn find_credentials(&self, email: &str) -> Result<Option<Credentials>, RepoError> {
+        Ok(
+            sqlx::query_as("SELECT id AS user_id, password_hash FROM users WHERE email = $1")
+                .bind(email)
+                .fetch_optional(&self.pool)
+                .await?,
+        )
+    }
+
+    #[tracing::instrument(name = "db INSERT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "users"))]
+    async fn create_user(
+        &self,
+        id: i64,
+        email: &str,
+        password_hash: &str,
+    ) -> Result<User, RepoError> {
+        Ok(sqlx::query_as(
+            "INSERT INTO users (id, email, password_hash) VALUES ($1, $2, $3) RETURNING *",
+        )
+        .bind(id)
+        .bind(email)
+        .bind(password_hash)
+        .fetch_one(&self.pool)
+        .await?)
+    }
+
+    #[tracing::instrument(name = "db UPDATE users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "users"))]
+    async fn set_password_hash(&self, user_id: i64, password_hash: &str) -> Result<(), RepoError> {
+        sqlx::query("UPDATE users SET password_hash = $2 WHERE id = $1")
+            .bind(user_id)
+            .bind(password_hash)
+            .execute(&self.pool)
+            .await?;
+        Ok(())
+    }
+
     #[tracing::instrument(name = "db INSERT devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "devices"))]
     async fn create_device(
         &self,
