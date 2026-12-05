@@ -6,8 +6,8 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::StatusCode;
 
 use super::dto::{
-    ChangePasswordRequest, CredentialsRequest, RefreshRequest, RevokedSessions, SessionDto,
-    SessionResponse,
+    AccountDto, ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, RefreshRequest,
+    ResetPasswordRequest, RevokedSessions, SessionDto, SessionResponse, VerifyEmailRequest,
 };
 use super::models::NewDevice;
 use super::service::Session;
@@ -17,6 +17,7 @@ use crate::common::middleware::auth::AuthUser;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const FIFTEEN_MINUTES: Duration = Duration::from_secs(15 * 60);
+const HOUR: Duration = Duration::from_secs(60 * 60);
 
 fn rate_key_email(email: &str) -> String {
     email.trim().to_lowercase().chars().take(254).collect()
@@ -115,6 +116,80 @@ pub async fn change_password(
         state.limiter.record(&failures_key, FIFTEEN_MINUTES);
     }
     result.map(|()| StatusCode::NO_CONTENT)
+}
+
+pub async fn account(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Json<AccountDto>, ApiError> {
+    let a = state.auth.account(auth.user_id).await?;
+    Ok(Json(AccountDto {
+        email: a.email,
+        email_verified: a.email_verified,
+        has_password: a.has_password,
+    }))
+}
+
+pub async fn send_verification(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<StatusCode, ApiError> {
+    let user = auth.user_id;
+    state
+        .limiter
+        .check(&format!("verify-send:user:{user}"), 1, MINUTE)?;
+    state
+        .limiter
+        .check(&format!("verify-send:user-hour:{user}"), 5, HOUR)?;
+    state.auth.send_verification(user).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn verify_email(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<VerifyEmailRequest>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .limiter
+        .check(&format!("verify:user:{}", auth.user_id), 10, MINUTE)?;
+    state.auth.verify_email(auth.user_id, &req.code).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn forgot_password(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(req): Json<ForgotPasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    let email = rate_key_email(&req.email);
+    state
+        .limiter
+        .check(&format!("forgot:ip:{}", addr.ip()), 5, MINUTE)?;
+    state
+        .limiter
+        .check(&format!("forgot:email:{email}"), 3, FIFTEEN_MINUTES)?;
+    state.auth.forgot_password(&req.email).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn reset_password(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(req): Json<ResetPasswordRequest>,
+) -> Result<StatusCode, ApiError> {
+    let email = rate_key_email(&req.email);
+    state
+        .limiter
+        .check(&format!("reset:ip:{}", addr.ip()), 10, MINUTE)?;
+    state
+        .limiter
+        .check(&format!("reset:email:{email}"), 10, FIFTEEN_MINUTES)?;
+    state
+        .auth
+        .reset_password(&req.email, &req.code, &req.new_password)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn list_sessions(

@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useNavigate, useSearch } from "@tanstack/react-router";
+import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -90,7 +90,22 @@ export function LoginPage() {
             {...form.register("email")}
           />
         </Field>
-        <Field id="password" label="Password" error={errors.password?.message}>
+        <Field
+          id="password"
+          label="Password"
+          error={errors.password?.message}
+          aside={
+            mode === "login" && (
+              <Link
+                to="/forgot-password"
+                search={{ invite }}
+                className="text-xs text-brand-text hover:underline"
+              >
+                Forgot password?
+              </Link>
+            )
+          }
+        >
           <PasswordInput
             id="password"
             autoComplete={mode === "login" ? "current-password" : "new-password"}

@@ -19,6 +19,14 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/refresh", post(controller::refresh))
         .route("/auth/logout", post(controller::logout))
         .route("/auth/password", post(controller::change_password))
+        .route("/auth/password/forgot", post(controller::forgot_password))
+        .route("/auth/password/reset", post(controller::reset_password))
+        .route("/auth/account", get(controller::account))
+        .route("/auth/email/verify", post(controller::verify_email))
+        .route(
+            "/auth/email/verify/send",
+            post(controller::send_verification),
+        )
         .route(
             "/auth/sessions",
             get(controller::list_sessions).delete(controller::revoke_other_sessions),

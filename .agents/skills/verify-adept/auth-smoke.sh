@@ -44,7 +44,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 sed -e 's/127\.0\.0\.1:55432:/127.0.0.1:15432:/' \
-    -e 's/127\.0\.0\.1:\(9042\|4222\|8222\|6379\|710[67]\):/127.0.0.1:1\1:/g' \
+    -e 's/127\.0\.0\.1:\(9042\|4222\|8222\|6379\|710[6-9]\):/127.0.0.1:1\1:/g' \
     -e 's/--developer-mode 1$/--developer-mode 1 --reactor-backend epoll/' \
     "$repo/infra/docker-compose.yml" >"$scratch/docker-compose.yml"
 
@@ -73,14 +73,14 @@ env -i PATH="$PATH" RATE_LIMITS="${VERIFY_RATE_LIMITS:-on}" API_ADDR=127.0.0.1:1
   SCYLLA_NODES="$scylla_ip:9042" NATS_URL=nats://127.0.0.1:14222 \
   REDIS_URL=redis://127.0.0.1:16379 \
   API_SIGNING_KEY_FILE="$scratch/api-secrets/signing-key" \
-  S3_ENDPOINT=http://127.0.0.1:17106 \
+  S3_ENDPOINT=http://127.0.0.1:17106 SMTP_URL=smtp://127.0.0.1:17108 \
   "$api_binary" >"$evidence/api.log" 2>&1 &
 api_pid=$!
 for ((attempt = 0; attempt < 90; attempt++)); do
   kill -0 "$api_pid" 2>/dev/null || break
   if curl -fsS --max-time 2 "$api_url/health" >"$evidence/doctor.log" 2>/dev/null &&
     kill -0 "$api_pid" 2>/dev/null; then
-    bash "$repo/scripts/smoke-auth.sh" "$api_url" 2>&1 | tee "$evidence/auth.log"
+    MAILPIT_URL=http://127.0.0.1:17109 bash "$repo/scripts/smoke-auth.sh" "$api_url" 2>&1 | tee "$evidence/auth.log"
     if (($#)); then
       (cd "$repo"; API_HTTP="$api_url" "$@")
     fi

@@ -148,6 +148,11 @@ The DB is the source of truth. If the NATS publish fails, the socket still close
 | GET    | `/auth/sessions` | access token  | Logged-in devices, `current` marks this one |
 | DELETE | `/auth/sessions` | access token  | Log out every other device    |
 | DELETE | `/auth/sessions/{id}` | access token | Log out one of your devices (404 if not yours) |
+| GET    | `/auth/account` | access token | `{email, email_verified, has_password}` |
+| POST   | `/auth/email/verify/send` | access token | Email a new verification code (1/min, 5/hour) |
+| POST   | `/auth/email/verify` | access token | `{code}` → marks the email verified |
+| POST   | `/auth/password/forgot` | — | `{email}` → always 204; emails a reset code if the account exists |
+| POST   | `/auth/password/reset` | — | `{email, code, new_password}` → new password, all devices logged out |
 | GET    | `/me`            | access token  | Current user                  |
 | PUT    | `/me/username`   | access token  | Set username                  |
 
@@ -196,10 +201,16 @@ erDiagram
 
 ## Email verification
 
-- Emails are **unverified** (we never claim ownership we didn't check).
-- Login does not require a verified email yet (no email sending yet).
-- **Before** password reset, invites or anything that trusts an email: add an email sender,
-  send a verification code, and gate those features on a verified flag.
+- Register emails a **6-digit code**; Settings → Account can resend it. A verified email sets
+  `users.email_verified_at`. Login does not require a verified email.
+- Codes are stored as SHA-256 of `user id:purpose:code` in `email_codes`, one per user and
+  purpose. They expire after **15 minutes** and die after **5 wrong tries**.
+- Forgot password emails a reset code. The answer is always 204, so it can't tell who has
+  an account. A reset logs out every device and also marks the email verified (the code
+  proved ownership).
+- Codes, not links: the desktop app has no deep links, and a code works on any device.
+- Sending is SMTP (`lettre`), in the background so the request time doesn't leak anything.
+  `SMTP_URL` unset: dev logs the email; production logs only that nothing was sent.
 
 ## Security rules
 
@@ -219,6 +230,10 @@ erDiagram
 ## Local setup
 
 Nothing to set up for accounts: the api migrates Postgres on start.
+
+Emails: set `SMTP_URL=smtp://127.0.0.1:7108` in `.env` and open Mailpit at
+http://localhost:7109 to read them. Without it, the api logs each email.
+Production: any SMTP provider, e.g. `SMTP_URL=smtps://resend:<api key>@smtp.resend.com:465`.
 
 The api creates its token signing key at `infra/.secrets/api_signing_key` on first start.
 
@@ -255,7 +270,6 @@ Migration `0014_local_passwords` adds `users.password_hash` and renames
 - Google / GitHub login (system browser + PKCE + deep link back to the app).
 - 2FA (TOTP) and passkeys.
 - Account deletion, email change, password reset.
-- Email verification (needs an email sender).
 - Revocation list for nodes.
 
 ## Risks

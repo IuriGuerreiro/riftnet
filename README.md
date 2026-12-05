@@ -77,6 +77,7 @@ Details and how to add logs, spans and metrics: [docs/architecture/observability
 | -------------- | ---------------------- |
 | api            | 7100                   |
 | WebSocket mock | 7101                   |
+| Mailpit        | 7108 (SMTP), 7109 (UI) |
 | Postgres       | 55432                  |
 | Scylla         | 9042                   |
 | NATS           | 4222                   |

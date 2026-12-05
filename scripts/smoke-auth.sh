@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # End-to-end auth check against a running api + docker stack.
 # Usage: scripts/smoke-auth.sh [api_url]
+# Set MAILPIT_URL (e.g. http://127.0.0.1:7109) to also check email codes; the api
+# must then send through that Mailpit (SMTP_URL=smtp://127.0.0.1:7108).
 set -euo pipefail
 API=${1:-http://127.0.0.1:7100}
 EMAIL="smoke$(date +%s%N)@example.com"
@@ -110,5 +112,45 @@ unset AUTH
 [ "$(post /auth/refresh "{\"refresh_token\":\"$C_REFRESH\"}")" = 401 ] && ok "revoked session can't refresh" || fail "revoked session refreshed"
 AUTH=$A
 [ "$(post /auth/sessions '' DELETE)" = 200 ] && ok "log out other sessions ($(field "['revoked']") revoked)" || fail "revoke others: $(cat "$BODY")"
+
+if [ -n "${MAILPIT_URL:-}" ]; then
+  # Newest code sent to $1 whose subject mentions $2 (verification|reset).
+  code_for() {
+    for _ in $(seq 1 20); do
+      c=$(python3 - "$MAILPIT_URL" "$1" "$2" <<'PY'
+import json, sys, urllib.parse, urllib.request
+base, to, kind = sys.argv[1:]
+q = urllib.parse.quote(f'to:"{to}" subject:"{kind}"')
+d = json.load(urllib.request.urlopen(f"{base}/api/v1/search?query={q}"))
+# Search matches substrings ("bx@" contains "x@"), so check the exact recipient.
+m = [x for x in d.get("messages") or [] if any(t["Address"] == to for t in x["To"])]
+print(m[0]["Subject"][:6] if m else "")
+PY
+)
+      [ -n "$c" ] && { echo "$c"; return; }
+      sleep 0.5
+    done
+  }
+  AUTH=$ME_AUTH
+  [ "$(post /auth/account '' GET)" = 200 ] && [ "$(field "['email_verified']")" = False ] && ok "new account is unverified" || fail "account: $(cat "$BODY")"
+  CODE=$(code_for "$EMAIL" verification); [ -n "$CODE" ] && ok "verification code emailed on register" || fail "no verification email"
+  WRONG=$(printf '%06d' $(( (10#$CODE + 1) % 1000000 )))
+  [ "$(post /auth/email/verify "{\"code\":\"$WRONG\"}")" = 400 ] && ok "wrong code → 400" || fail "wrong code: $(cat "$BODY")"
+  [ "$(post /auth/email/verify "{\"code\":\"$CODE\"}")" = 204 ] && ok "email verified" || fail "verify: $(cat "$BODY")"
+  post /auth/account '' GET >/dev/null; [ "$(field "['email_verified']")" = True ] || fail "still unverified"
+  [ "$(post /auth/email/verify/send '')" = 409 ] && ok "resend when verified → 409" || fail "resend: $(cat "$BODY")"
+
+  unset AUTH
+  [ "$(post /auth/password/forgot '{"email":"ghost@example.com"}')" = 204 ] && ok "forgot for unknown email → 204 (no leak)" || fail "forgot ghost"
+  [ "$(post /auth/password/forgot "{\"email\":\"$EMAIL\"}")" = 204 ] || fail "forgot: $(cat "$BODY")"
+  CODE=$(code_for "$EMAIL" reset); [ -n "$CODE" ] && ok "reset code emailed" || fail "no reset email"
+  RESET_PASS="${PASS}3"
+  [ "$(post /auth/password/reset "{\"email\":\"$EMAIL\",\"code\":\"000000x\",\"new_password\":\"$RESET_PASS\"}")" = 400 ] && ok "bad reset code → 400" || fail "bad reset code"
+  [ "$(post /auth/password/reset "{\"email\":\"$EMAIL\",\"code\":\"$CODE\",\"new_password\":\"$RESET_PASS\"}")" = 204 ] && ok "password reset" || fail "reset: $(cat "$BODY")"
+  [ "$(post /auth/password/reset "{\"email\":\"$EMAIL\",\"code\":\"$CODE\",\"new_password\":\"$RESET_PASS\"}")" = 400 ] && ok "reset code works only once" || fail "code reused"
+  [ "$(post /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$RESET_PASS\",\"device\":$DEV}")" = 200 ] && ok "login with the reset password" || fail "login after reset: $(cat "$BODY")"
+else
+  echo "   (skip email checks; set MAILPIT_URL to run them)"
+fi
 
 echo "✅ all auth checks passed"

@@ -2,7 +2,9 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use super::models::{Credentials, DeviceRecord, NewDevice, RefreshTokenRecord};
+use super::models::{
+    Account, CodePurpose, Credentials, DeviceRecord, NewDevice, RefreshTokenRecord,
+};
 use crate::common::error::RepoError;
 use crate::features::users::models::User;
 
@@ -20,6 +22,27 @@ pub trait AuthRepo: Send + Sync {
     async fn list_active_devices(&self, user_id: i64) -> Result<Vec<DeviceRecord>, RepoError>;
     async fn revoke_user_device(&self, user_id: i64, device_id: i64) -> Result<bool, RepoError>;
     async fn revoke_other_devices(&self, user_id: i64, keep: i64) -> Result<Vec<i64>, RepoError>;
+    async fn find_account(&self, user_id: i64) -> Result<Option<Account>, RepoError>;
+    async fn store_code(
+        &self,
+        user_id: i64,
+        purpose: CodePurpose,
+        code_hash: &[u8],
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), RepoError>;
+    async fn consume_code(
+        &self,
+        user_id: i64,
+        purpose: CodePurpose,
+        code_hash: &[u8],
+        max_attempts: i32,
+    ) -> Result<bool, RepoError>;
+    async fn mark_email_verified(&self, user_id: i64) -> Result<(), RepoError>;
+    async fn reset_password(
+        &self,
+        user_id: i64,
+        password_hash: &str,
+    ) -> Result<Vec<i64>, RepoError>;
     async fn create_device(
         &self,
         id: i64,
@@ -143,6 +166,120 @@ impl AuthRepo for PgAuthRepo {
         .bind(keep)
         .fetch_all(&self.pool)
         .await?)
+    }
+
+    #[tracing::instrument(name = "db SELECT users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "users"))]
+    async fn find_account(&self, user_id: i64) -> Result<Option<Account>, RepoError> {
+        Ok(sqlx::query_as(
+            "SELECT email, email_verified_at IS NOT NULL AS email_verified, \
+                    password_hash IS NOT NULL AS has_password \
+             FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await?)
+    }
+
+    #[tracing::instrument(name = "db INSERT email_codes", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "email_codes"))]
+    async fn store_code(
+        &self,
+        user_id: i64,
+        purpose: CodePurpose,
+        code_hash: &[u8],
+        expires_at: DateTime<Utc>,
+    ) -> Result<(), RepoError> {
+        sqlx::query(
+            "INSERT INTO email_codes (user_id, purpose, code_hash, expires_at) \
+             VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (user_id, purpose) DO UPDATE SET \
+               code_hash = EXCLUDED.code_hash, expires_at = EXCLUDED.expires_at, \
+               attempts = 0, created_at = now()",
+        )
+        .bind(user_id)
+        .bind(purpose.as_str())
+        .bind(code_hash)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "db UPDATE email_codes", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "email_codes"))]
+    async fn consume_code(
+        &self,
+        user_id: i64,
+        purpose: CodePurpose,
+        code_hash: &[u8],
+        max_attempts: i32,
+    ) -> Result<bool, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        let row: Option<(Vec<u8>, i32, bool)> = sqlx::query_as(
+            "SELECT code_hash, attempts, expires_at > now() FROM email_codes \
+             WHERE user_id = $1 AND purpose = $2 FOR UPDATE",
+        )
+        .bind(user_id)
+        .bind(purpose.as_str())
+        .fetch_optional(&mut *tx)
+        .await?;
+        let Some((stored, attempts, live)) = row else {
+            return Ok(false);
+        };
+        let valid = live && attempts < max_attempts && stored == code_hash;
+        if valid || !live || attempts + 1 >= max_attempts {
+            sqlx::query("DELETE FROM email_codes WHERE user_id = $1 AND purpose = $2")
+                .bind(user_id)
+                .bind(purpose.as_str())
+                .execute(&mut *tx)
+                .await?;
+        } else {
+            sqlx::query(
+                "UPDATE email_codes SET attempts = attempts + 1 \
+                 WHERE user_id = $1 AND purpose = $2",
+            )
+            .bind(user_id)
+            .bind(purpose.as_str())
+            .execute(&mut *tx)
+            .await?;
+        }
+        tx.commit().await?;
+        Ok(valid)
+    }
+
+    #[tracing::instrument(name = "db UPDATE users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "users"))]
+    async fn mark_email_verified(&self, user_id: i64) -> Result<(), RepoError> {
+        sqlx::query(
+            "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    #[tracing::instrument(name = "db UPDATE users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "users"))]
+    async fn reset_password(
+        &self,
+        user_id: i64,
+        password_hash: &str,
+    ) -> Result<Vec<i64>, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        sqlx::query(
+            "UPDATE users SET password_hash = $2, \
+               email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(password_hash)
+        .execute(&mut *tx)
+        .await?;
+        let revoked: Vec<i64> = sqlx::query_scalar(
+            "UPDATE devices SET revoked_at = now() \
+             WHERE user_id = $1 AND revoked_at IS NULL RETURNING id",
+        )
+        .bind(user_id)
+        .fetch_all(&mut *tx)
+        .await?;
+        tx.commit().await?;
+        Ok(revoked)
     }
 
     #[tracing::instrument(name = "db INSERT devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "devices"))]
