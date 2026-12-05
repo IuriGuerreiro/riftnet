@@ -3,7 +3,7 @@ import {
   loginSchema,
   PASSWORD_RULES,
   registerSchema,
-} from "@adept/app-shared/schemas/auth";
+} from "@adept/client-core/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { type ComponentRef, useRef, useState } from "react";
 import { Controller, useForm, useWatch } from "react-hook-form";

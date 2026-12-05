@@ -1,4 +1,4 @@
-import { PASSWORD_RULES } from "@adept/app-shared/schemas/auth";
+import { PASSWORD_RULES } from "@adept/client-core/schemas/auth";
 import { Check } from "lucide-react";
 
 import { cn } from "@/lib/utils";

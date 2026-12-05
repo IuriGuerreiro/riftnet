@@ -1,4 +1,4 @@
-import type { User as JsonUser } from "@adept/app-shared/api-types";
+import type { User as JsonUser } from "@adept/client-core/api-types";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";

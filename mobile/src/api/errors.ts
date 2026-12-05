@@ -1,4 +1,4 @@
-import { ApiError } from "@adept/app-shared/http";
+import { ApiError } from "@adept/client-core/http";
 
 export function errorText(err: unknown): string {
   if (err instanceof ApiError) {

@@ -1,4 +1,4 @@
-import type { Friend } from "@adept/app-shared/api-types";
+import type { Friend } from "@adept/client-core/api-types";
 import { Inbox, PhoneCall, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 

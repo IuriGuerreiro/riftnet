@@ -5,7 +5,7 @@ import {
   MAX_PRONOUNS,
   type ProfileForm,
   profileSchema,
-} from "@adept/app-shared/schemas/profile";
+} from "@adept/client-core/schemas/profile";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
