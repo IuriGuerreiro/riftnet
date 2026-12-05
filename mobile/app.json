@@ -1,0 +1,13 @@
+{
+  "expo": {
+    "name": "Riftnet",
+    "slug": "riftnet",
+    "version": "0.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "android": {
+      "package": "net.riftnet.app",
+      "predictiveBackGestureEnabled": false
+    }
+  }
+}

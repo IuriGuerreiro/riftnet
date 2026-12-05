@@ -1,7 +1,7 @@
+import type { Friend } from "@adept/app-shared/api-types";
 import { Inbox, PhoneCall, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
-import type { Friend } from "@/api/types";
 import { Avatar } from "@/components/Avatar";
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
 import { useAddFriend, useUserSearch } from "@/features/friends/useUserSearch";

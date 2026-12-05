@@ -1,3 +1,9 @@
+import {
+  type ForgotForm,
+  forgotSchema,
+  type ResetForm,
+  resetSchema,
+} from "@adept/app-shared/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";
@@ -13,7 +19,6 @@ import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { SubmitButton } from "@/components/form/SubmitButton";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
-import { type ForgotForm, forgotSchema, type ResetForm, resetSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 
 export function ForgotPasswordPage() {

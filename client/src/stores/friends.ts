@@ -1,7 +1,11 @@
+import type {
+  Friend,
+  FriendsList,
+  FriendState as JsonFriendState,
+} from "@adept/app-shared/api-types";
 import { create } from "zustand";
 
 import { http } from "../api/http";
-import type { Friend, FriendsList, FriendState as JsonFriendState } from "../api/types";
 import type { WsClient } from "../api/ws";
 import { FriendState, type FriendUpdated } from "../gen/v1/friends_pb";
 

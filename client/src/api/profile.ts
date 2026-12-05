@@ -1,9 +1,9 @@
+import type { User } from "@adept/app-shared/api-types";
 import { useMutation, useQuery } from "@tanstack/react-query";
 
 import { useAuth } from "../stores/auth";
 import { fromJson, useProfiles } from "../stores/profiles";
 import { http } from "./http";
-import type { User } from "./types";
 
 export type AvatarSize = 128 | 512;
 
