@@ -52,6 +52,6 @@
 ### Product
 
 - [ ] Getting the first users (chicken and egg)
-- [ ] Moderation and abuse
+- [ ] Moderation and abuse — user blocking and reports shipped ([safety.md](features/safety.md)); a review tool is still open
 - [ ] LFG / coaches
 - [ ] MVP platforms: Windows first, or all three?

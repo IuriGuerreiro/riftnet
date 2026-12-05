@@ -18,3 +18,10 @@ enum FriendState {
   FRIEND_STATE_OUTGOING = 2; // I sent them a request
   FRIEND_STATE_FRIEND = 3;
 }
+
+// Sent only to the blocker's own devices when they block or unblock someone.
+// The blocked person is never told.
+message BlockUpdated {
+  User user = 1; // the person blocked or unblocked
+  bool blocked = 2;
+}

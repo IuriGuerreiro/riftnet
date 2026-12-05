@@ -14,6 +14,7 @@ import { useConnection } from "../../stores/connection";
 import { groupMessages } from "../chat/groupMessages";
 import { DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
 import { Composer } from "../composer/Composer";
+import { BlockedMessage } from "../safety/BlockedMessage";
 
 export function ChannelChat({
   channelId: id,
@@ -146,16 +147,18 @@ export function ChannelChat({
               {rows.map(({ message, time, header, dayDivider }) => (
                 <div key={message.id.toString()}>
                   {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
-                  <MessageFrame
-                    head={header}
-                    authorId={message.authorId}
-                    authorName={message.authorName}
-                    time={time}
-                  >
-                    <MessageText>
-                      <Markdown text={message.text} />
-                    </MessageText>
-                  </MessageFrame>
+                  <BlockedMessage authorId={message.authorId}>
+                    <MessageFrame
+                      head={header}
+                      authorId={message.authorId}
+                      authorName={message.authorName}
+                      time={time}
+                    >
+                      <MessageText>
+                        <Markdown text={message.text} />
+                      </MessageText>
+                    </MessageFrame>
+                  </BlockedMessage>
                 </div>
               ))}
               <div ref={bottom} />

@@ -9,6 +9,7 @@ use protocol::v1::{self, Envelope, envelope::Payload};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::conversations::repository::ConversationRepo;
+use crate::features::safety::repository::BlockRepo;
 
 pub const THROTTLE: Duration = Duration::from_secs(3);
 
@@ -17,15 +18,21 @@ pub const INGRESS_WINDOW: Duration = Duration::from_secs(10);
 
 pub struct TypingService {
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     last_sent: Mutex<HashMap<(i64, i64), Instant>>,
     ingress: Mutex<HashMap<i64, (Instant, u32)>>,
 }
 
 impl TypingService {
-    pub fn new(conversations: Arc<dyn ConversationRepo>, events: Arc<dyn EventBus>) -> Self {
+    pub fn new(
+        conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
+        events: Arc<dyn EventBus>,
+    ) -> Self {
         Self {
             conversations,
+            blocks,
             events,
             last_sent: Mutex::new(HashMap::new()),
             ingress: Mutex::new(HashMap::new()),
@@ -54,10 +61,12 @@ impl TypingService {
             return Ok(());
         }
 
+        // INVARIANT: typing never crosses a block, in either direction.
+        let blocked = self.blocks.related(me).await?;
         let others: Vec<i64> = conversation
             .member_ids
             .into_iter()
-            .filter(|id| *id != me)
+            .filter(|id| *id != me && !blocked.contains(id))
             .collect();
         if others.is_empty() {
             return Ok(());
@@ -115,6 +124,7 @@ mod tests {
     use super::*;
     use crate::common::error::RepoError;
     use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
@@ -206,10 +216,25 @@ mod tests {
         let events = Arc::new(FakeEvents::default());
         let repo = Arc::new(FakeConversations::default());
         (
-            TypingService::new(repo.clone(), events.clone()),
+            TypingService::new(
+                repo.clone(),
+                Arc::new(MemoryBlockRepo::default()),
+                events.clone(),
+            ),
             events,
             repo,
         )
+    }
+
+    fn setup_with_blocks() -> (TypingService, Arc<FakeEvents>, Arc<MemoryBlockRepo>) {
+        let events = Arc::new(FakeEvents::default());
+        let blocks = Arc::new(MemoryBlockRepo::default());
+        let svc = TypingService::new(
+            Arc::new(FakeConversations::default()),
+            blocks.clone(),
+            events.clone(),
+        );
+        (svc, events, blocks)
     }
 
     fn gets(repo: &FakeConversations) -> usize {
@@ -298,5 +323,19 @@ mod tests {
         }
         svc.start_at(ALICE, DM, t0).await.unwrap();
         assert_eq!(sent(&events), [(BOB, DM as u64, ALICE as u64)]);
+    }
+
+    #[tokio::test]
+    async fn typing_never_crosses_a_block() {
+        let (svc, events, blocks) = setup_with_blocks();
+        blocks.block(BOB, ALICE).await.unwrap();
+        let t0 = Instant::now();
+        svc.start_at(ALICE, DM, t0).await.unwrap();
+        svc.start_at(BOB, DM, t0).await.unwrap();
+        assert!(sent(&events).is_empty());
+
+        svc.start_at(ALICE, GROUP, t0).await.unwrap();
+        let recipients: Vec<i64> = sent(&events).iter().map(|s| s.0).collect();
+        assert_eq!(recipients, [CAROL]);
     }
 }
