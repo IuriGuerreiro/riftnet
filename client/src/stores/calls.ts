@@ -36,6 +36,7 @@ import {
 import type { Envelope } from "../gen/v1/envelope_pb";
 import { JoinFriendCallSchema } from "../gen/v1/presence_pb";
 import { platform } from "../platform";
+import { invoke, listen } from "../platform/desktop";
 
 interface CallsState {
   current: Call | null;
@@ -126,8 +127,7 @@ export function myId() {
 
 async function tauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (platform.kind !== "desktop") return null;
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
+  return (await invoke(cmd, args)) as T;
 }
 
 function canHost(): Promise<boolean> {
@@ -450,11 +450,10 @@ export const useCalls = create<CallsState>((set, get) => {
       if (platform.kind === "desktop") {
         unlistenHotkey?.();
         unlistenHotkey = null;
-        void import("@tauri-apps/api/event").then(async ({ listen }) => {
-          const off = await listen("share-play://revoked", () => {
-            hostLost("Remote control ended");
-            void get().revokeControl(ws);
-          });
+        void listen("share-play://revoked", () => {
+          hostLost("Remote control ended");
+          void get().revokeControl(ws);
+        }).then((off) => {
           unlistenHotkey = off;
         });
       }
@@ -902,12 +901,10 @@ function bindPushToTalk() {
   window.addEventListener("keyup", key, { signal });
   window.addEventListener("blur", resetPushToTalk, { signal });
   if (platform.kind === "desktop")
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen<[string, boolean]>("voice://push-to-talk", ({ payload: [key, pressed] }) => {
-          if (!signal.aborted && shortcutKey === key) setPushToTalk(pressed);
-        }),
-      )
+    void listen("voice://push-to-talk", (payload) => {
+      const [key, pressed] = payload as [string, boolean];
+      if (!signal.aborted && shortcutKey === key) setPushToTalk(pressed);
+    })
       .then((off) => {
         if (signal.aborted) off();
         else unlisten = off;

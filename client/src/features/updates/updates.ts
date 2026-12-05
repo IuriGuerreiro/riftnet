@@ -3,10 +3,9 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import { Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
-import { platform } from "../../platform";
+import { isTauri } from "../../platform/desktop";
 
-export const desktopUpdatesEnabled =
-  platform.kind === "desktop" && import.meta.env.VITE_DESKTOP_UPDATES === "1";
+export const desktopUpdatesEnabled = isTauri && import.meta.env.VITE_DESKTOP_UPDATES === "1";
 
 export type UpdateChannel = "stable" | "nightly";
 

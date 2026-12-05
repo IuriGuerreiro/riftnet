@@ -1,0 +1,21 @@
+# Local packaging only for now; release targets + CI come later in feat/electron-port.
+appId: app.riftnet.desktop
+productName: Riftnet
+executableName: riftnet
+directories:
+  output: release
+files:
+  - dist/**
+  - electron/main.mjs
+  - electron/preload.cjs
+  - package.json
+linux:
+  target: [AppImage, deb]
+  category: Network
+  icon: src-tauri/icons/icon.png
+win:
+  target: nsis
+  icon: src-tauri/icons/icon.ico
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
