@@ -69,7 +69,7 @@ impl CallService {
         };
         let call = match self.store.insert_if_none(call).await {
             Ok(new) => new,
-            Err(existing) => return self.member_call(me, existing.id).await,
+            Err(existing) => return self.member_call(me, existing.id, false).await,
         };
 
         let current = self.conversations.get(conversation_id).await;
@@ -117,7 +117,7 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.accept", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn accept(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        self.open_call(me, call_id).await?;
+        self.member_call(me, call_id, true).await?;
         let call = self
             .store
             .update(
@@ -137,7 +137,7 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.decline", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn decline(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, false).await?;
         if call.caller_id != me {
             self.end_if(
                 call_id,
@@ -160,7 +160,7 @@ impl CallService {
         call_id: i64,
         sdp_offer: String,
     ) -> Result<(Call, String), ApiError> {
-        let call = self.open_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, true).await?;
         if call.participants.iter().any(|p| p.user_id == me) {
             return Err(already_in());
         }
@@ -200,7 +200,7 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.leave", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn leave(&self, me: i64, connection_id: u64, call_id: i64) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
+        self.member_call(me, call_id, false).await?;
         self.remove_connection(call_id, connection_id)
             .await
             .ok_or_else(not_found)
@@ -215,7 +215,7 @@ impl CallService {
         sharing: bool,
         controllable: bool,
     ) -> Result<Call, ApiError> {
-        let call = self.open_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, true).await?;
         if !call
             .participants
             .iter()
@@ -279,7 +279,7 @@ impl CallService {
         call_id: i64,
         action: ControlAction,
     ) -> Result<Call, ApiError> {
-        self.open_call(me, call_id).await?;
+        self.member_call(me, call_id, true).await?;
         let new_id = self.ids.next_id() as i64;
         let (tx, rx) = std::sync::mpsc::channel();
         let call = self
@@ -430,8 +430,8 @@ impl CallService {
             .into_iter()
             .next()
             .ok_or_else(not_found)?;
-        self.member_call(friend, call.id).await?;
-        self.member_call(me, call.id).await
+        self.member_call(friend, call.id, false).await?;
+        self.member_call(me, call.id, false).await
     }
 
     pub async fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
@@ -448,40 +448,39 @@ impl CallService {
 
     pub async fn end_dm_call(&self, a: i64, b: i64) {
         for call in self.store.with_member(a).await {
-            if !is_dm_pair(&call, a, b) {
-                continue;
-            }
-            let is_dm = matches!(
-                self.conversations.get(call.conversation_id).await,
-                Ok(Some(c)) if c.kind == Kind::Dm
-            );
-            if is_dm {
+            if call.member_ids.len() == 2
+                && call.member_ids.contains(&b)
+                && matches!(self.conversations.get(call.conversation_id).await,
+                    Ok(Some(c)) if c.kind == Kind::Dm)
+            {
                 self.end(call.id, EndReason::Hangup).await;
             }
         }
     }
 
-    // INVARIANT: leave and decline use member_call, so a user can always get out of a call.
-    async fn open_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        let call = self.member_call(me, call_id).await?;
-        if let Some(conversation) = self.conversations.get(call.conversation_id).await? {
-            guard::check_dm(&*self.blocks, me, &conversation).await?;
-        }
-        Ok(call)
-    }
-
-    async fn member_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
+    // INVARIANT: leave, decline and friend_call pass check_block = false, so a user
+    // can always get out of a call.
+    async fn member_call(
+        &self,
+        me: i64,
+        call_id: i64,
+        check_block: bool,
+    ) -> Result<Call, ApiError> {
         let call = self
             .store
             .get(call_id)
             .await
             .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
-        self.conversations
+        let conversation = self
+            .conversations
             .get(call.conversation_id)
             .await?
             .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
+        if check_block {
+            guard::check_dm(&*self.blocks, me, &conversation).await?;
+        }
         Ok(call)
     }
 
@@ -512,10 +511,6 @@ impl CallService {
             tracing::warn!(error = %e, "call push failed");
         }
     }
-}
-
-fn is_dm_pair(call: &Call, a: i64, b: i64) -> bool {
-    call.member_ids.len() == 2 && call.member_ids.contains(&a) && call.member_ids.contains(&b)
 }
 
 fn still_ringing(c: &Call) -> bool {

@@ -293,59 +293,53 @@ impl PresenceService {
     // invisible, so the client drops a stale dot without learning about the block.
     #[tracing::instrument(name = "presence.refresh_pair", skip_all)]
     pub async fn refresh_pair(&self, a: i64, b: i64) {
-        for (subject, viewer) in [(a, b), (b, a)] {
-            if let Err(err) = self.send_view(subject, viewer).await {
-                tracing::warn!(error = %err, "presence pair refresh failed");
-            }
+        if let Err(err) = self.try_refresh_pair(a, b).await {
+            tracing::warn!(error = %err, "presence pair refresh failed");
         }
     }
 
-    async fn send_view(&self, subject: i64, viewer: i64) -> anyhow::Result<()> {
-        // SAFETY: only viewers who share a chat with the subject can have a dot on
-        // screen. Pushing to anyone else would be an unexplained event that hints at the block.
-        let shares_chat = self
-            .conversations
-            .list_for_user(subject)
-            .await?
-            .iter()
-            .any(|c| c.member_ids.contains(&viewer));
-        if !shares_chat {
+    async fn try_refresh_pair(&self, a: i64, b: i64) -> anyhow::Result<()> {
+        // SAFETY: only a pair that shares a chat can have a dot on screen. Pushing to
+        // anyone else would be an unexplained event that hints at the block.
+        let chats = self.conversations.list_for_user(a).await?;
+        if !chats.iter().any(|c| c.member_ids.contains(&b)) {
             return Ok(());
         }
-        let Some(mut snapshot) = self.store.snapshots(&[subject]).await?.pop() else {
-            return Ok(());
-        };
-        if !snapshot.preference_loaded || !self.audience(subject).await?.contains(&viewer) {
-            snapshot.status = super::models::Status::Offline;
+        let blocked = self.blocks.between(a, b).await?;
+        let snapshots = self.store.snapshots(&[a, b]).await?;
+        for ((subject, viewer), mut snapshot) in [(a, b), (b, a)].into_iter().zip(snapshots) {
+            if blocked || !snapshot.preference_loaded {
+                snapshot.status = super::models::Status::Offline;
+            }
+            self.push(&[viewer], subject, snapshot).await?;
         }
+        Ok(())
+    }
+
+    async fn push(
+        &self,
+        receivers: &[i64],
+        user_id: i64,
+        snapshot: Snapshot,
+    ) -> anyhow::Result<()> {
         let envelope = Envelope {
             id: 0,
-            payload: Some(Payload::PresenceUpdated(update(subject, snapshot))),
+            payload: Some(Payload::PresenceUpdated(update(user_id, snapshot))),
         };
         self.events
-            .publish_to_users(&[viewer], envelope.encode_to_vec().into())
-            .await?;
-        Ok(())
+            .publish_to_users(receivers, envelope.encode_to_vec().into())
+            .await
     }
 
     async fn announce(&self, user_id: i64, change: Change) -> anyhow::Result<()> {
         let mut receivers: Vec<i64> = self.audience(user_id).await?.into_iter().collect();
         receivers.push(user_id);
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::PresenceUpdated(update(
-                user_id,
-                Snapshot {
-                    status: change.after,
-                    revision: change.revision,
-                    preference_loaded: change.preference_loaded,
-                },
-            ))),
+        let snapshot = Snapshot {
+            status: change.after,
+            revision: change.revision,
+            preference_loaded: change.preference_loaded,
         };
-        self.events
-            .publish_to_users(&receivers, envelope.encode_to_vec().into())
-            .await?;
-        Ok(())
+        self.push(&receivers, user_id, snapshot).await
     }
 
     async fn audience(&self, user_id: i64) -> Result<HashSet<i64>, ApiError> {
