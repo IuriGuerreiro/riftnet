@@ -1,3 +1,8 @@
+import {
+  type ChangePasswordForm,
+  changePasswordSchema,
+  codeSchema,
+} from "@adept/app-shared/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Globe, Loader2, Monitor, Smartphone } from "lucide-react";
 import { useState } from "react";
@@ -21,7 +26,6 @@ import { PasswordRules } from "@/components/form/PasswordRules";
 import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { Input } from "@/components/ui/input";
 import { formatStamp } from "@/lib/time";
-import { type ChangePasswordForm, changePasswordSchema, codeSchema } from "@/schemas/auth";
 
 export function AccountSettings() {
   return (

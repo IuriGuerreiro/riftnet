@@ -1,38 +1,11 @@
-import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { type AuthState, createAuthStore } from "@adept/app-shared/auth-store";
+import { useStore } from "zustand";
 
-import type { Session, User } from "../api/types";
+const store = createAuthStore(localStorage);
 
-interface AuthState {
-  accessToken: string | null;
-  accessExpiresAt: number | null;
-  refreshToken: string | null;
-  user: User | null;
-  setSession: (s: Session) => void;
-  setUser: (u: User) => void;
-  clear: () => void;
-}
-
-export const useAuth = create<AuthState>()(
-  persist(
-    (set) => ({
-      accessToken: null,
-      accessExpiresAt: null,
-      refreshToken: null,
-      user: null,
-      setSession: (s) =>
-        set({
-          accessToken: s.access_token,
-          accessExpiresAt: s.access_expires_at,
-          refreshToken: s.refresh_token,
-          user: s.user,
-        }),
-      setUser: (user) => set({ user }),
-      clear: () =>
-        set({ accessToken: null, accessExpiresAt: null, refreshToken: null, user: null }),
-    }),
-    { name: "auth" },
-  ),
+export const useAuth = Object.assign(
+  <T>(selector: (state: AuthState) => T): T => useStore(store, selector),
+  store,
 );
 
 window.addEventListener("storage", (e) => {

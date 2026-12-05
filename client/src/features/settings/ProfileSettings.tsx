@@ -1,3 +1,11 @@
+import {
+  AVATAR_TYPES,
+  avatarFileProblem,
+  MAX_BIO,
+  MAX_PRONOUNS,
+  type ProfileForm,
+  profileSchema,
+} from "@adept/app-shared/schemas/profile";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
@@ -13,14 +21,6 @@ import {
 import { Avatar } from "@/components/Avatar";
 import { Button, ErrorText, Input, Textarea } from "@/components/form";
 import { ProfileCardBody } from "@/features/profile/ProfileCard";
-import {
-  AVATAR_TYPES,
-  avatarFileProblem,
-  MAX_BIO,
-  MAX_PRONOUNS,
-  type ProfileForm,
-  profileSchema,
-} from "@/schemas/profile";
 import { useProfile } from "@/stores/profiles";
 
 const DEFAULT_ACCENT = "#8b45ff";

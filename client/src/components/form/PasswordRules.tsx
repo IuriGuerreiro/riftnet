@@ -1,7 +1,7 @@
+import { PASSWORD_RULES } from "@adept/app-shared/schemas/auth";
 import { Check } from "lucide-react";
 
 import { cn } from "@/lib/utils";
-import { PASSWORD_RULES } from "@/schemas/auth";
 
 export function PasswordRules({ password }: { password: string }) {
   return (

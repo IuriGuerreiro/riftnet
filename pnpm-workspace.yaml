@@ -1,5 +1,7 @@
 packages:
   - client
+  - mobile
+  - libs/app-shared
   - site
   - tools/mock
   - tools/loadtest
@@ -8,3 +10,7 @@ allowBuilds:
   esbuild: true
   "@bufbuild/buf": true
   workerd: false
+
+overrides:
+  "cross-spawn@7": ^7.1.1
+  "@expo/fingerprint>minimatch": ^11.0.8

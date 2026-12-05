@@ -1,0 +1,27 @@
+{
+  "name": "@adept/app-shared",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "TypeScript shared by the desktop/web client and the mobile app. No DOM, Tauri or React Native code here.",
+  "exports": {
+    "./api-types": "./src/api-types.ts",
+    "./schemas/auth": "./src/schemas/auth.ts",
+    "./schemas/profile": "./src/schemas/profile.ts",
+    "./auth-store": "./src/auth-store.ts",
+    "./http": "./src/http.ts"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "zod": "^4.6.7",
+    "zustand": "^5.1.0"
+  },
+  "devDependencies": {
+    "typescript": "~5.8.3",
+    "vitest": "^5.1.0"
+  },
+  "license": "AGPL-3.0-only"
+}
