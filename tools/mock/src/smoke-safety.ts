@@ -9,7 +9,7 @@ interface ApiJson {
   code?: string;
   state?: string;
   friends?: unknown[];
-  user?: { id: string };
+  id?: string;
 }
 
 async function api(token: string, method: string, path: string, body?: unknown) {
@@ -84,3 +84,5 @@ check("requests work again", r.status === 200 && r.json.state === "outgoing");
 
 console.log(failed ? `\n${failed} failed` : "\nall good");
 process.exit(failed ? 1 : 0);
+
+export {};
