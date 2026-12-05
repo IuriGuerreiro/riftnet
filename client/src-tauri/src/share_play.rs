@@ -1,5 +1,3 @@
-//! Tauri glue for the shared `share-play` crate. Goes away with src-tauri.
-
 use share_play::{InputEvent, REVOKE_EVENT, REVOKE_HOTKEY, Rect, Tag, parse_id};
 use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 

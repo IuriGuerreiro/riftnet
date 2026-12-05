@@ -1,6 +1,3 @@
-//! Share Play host side: applies a remote controller's input to this machine.
-//! UI-shell agnostic; the desktop app (Electron addon, Tauri) wraps it.
-
 mod input;
 mod keymap;
 mod mapping;
@@ -44,6 +41,7 @@ pub struct SharePlay {
     ctrl: Sender<Ctrl>,
     input: SyncSender<QueuedInput>,
     revoking: Arc<AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 pub fn linux_supported(session_type: Option<&str>, wayland: bool, x11: bool) -> bool {
@@ -208,8 +206,6 @@ impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
 }
 
 impl SharePlay {
-    /// Starts the input thread. `on_revoked` runs (on that thread) whenever
-    /// control ends locally: lease expiry, host mouse, native failure.
     pub fn start(on_revoked: impl Fn(&'static str) + Send + 'static) -> Self {
         let (ctrl, ctrl_rx) = mpsc::channel();
         let (input, input_rx) = mpsc::sync_channel(INPUT_QUEUE);
@@ -245,13 +241,24 @@ impl SharePlay {
                 };
                 w.run(ctrl_rx, input_rx)
             });
-        if let Err(e) = spawned {
-            log::warn!("share play: input thread failed: {e}");
-        }
+        let thread = spawned
+            .inspect_err(|e| log::warn!("share play: input thread failed: {e}"))
+            .ok();
         Self {
             ctrl,
             input,
             revoking,
+            thread,
+        }
+    }
+
+    // INVARIANT: closing the channels makes the worker release held input and exit; join waits for it.
+    pub fn stop(mut self) {
+        self.revoke();
+        let thread = self.thread.take();
+        drop(self);
+        if let Some(t) = thread {
+            let _ = t.join();
         }
     }
 
@@ -260,7 +267,6 @@ impl SharePlay {
         let _ = self.ctrl.send(Ctrl::Revoke);
     }
 
-    /// Queues one remote input event. A full queue revokes control.
     pub fn push(&self, from: Tag, event: InputEvent) -> Result<(), &'static str> {
         match self.input.try_send((from, event, Instant::now())) {
             Ok(()) => Ok(()),
@@ -272,7 +278,6 @@ impl SharePlay {
         }
     }
 
-    /// The host approved `controller_id` for `target` (a monitor in physical pixels).
     pub fn approve(&self, controller_id: u64, request_id: u64, target: Rect) {
         let _ = self.ctrl.send(Ctrl::Approve {
             controller_id,
@@ -281,7 +286,6 @@ impl SharePlay {
         });
     }
 
-    /// Arms a server-issued grant. Blocks for up to a second waiting on the input thread.
     pub fn arm(&self, grant_id: u64, controller_id: u64, request_id: u64) -> Result<(), String> {
         let (reply, rx) = mpsc::channel();
         let _ = self.ctrl.send(Ctrl::Arm {
@@ -441,6 +445,16 @@ mod tests {
     }
 
     #[test]
+    fn stop_joins_input_thread() {
+        let (tx, rx) = mpsc::channel();
+        let sp = SharePlay::start(move |why| {
+            let _ = tx.send(why);
+        });
+        sp.stop();
+        assert!(rx.try_recv().is_err(), "idle stop isn't a revocation");
+    }
+
+    #[test]
     fn full_queue_revokes() {
         let (ctrl, ctrl_rx) = mpsc::channel();
         let (input, _input_rx) = mpsc::sync_channel(1);
@@ -448,6 +462,7 @@ mod tests {
             ctrl,
             input,
             revoking: Arc::new(AtomicBool::new(false)),
+            thread: None,
         };
         assert!(sp.push(FROM, InputEvent::Ping).is_ok());
         assert_eq!(sp.push(FROM, InputEvent::Ping), Err("overload"));

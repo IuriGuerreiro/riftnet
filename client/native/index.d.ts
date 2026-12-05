@@ -6,6 +6,7 @@ export interface NativeRect {
   height: number;
 }
 export function sharePlayStart(onRevoked: (err: Error | null, why: string) => void): void;
+export function sharePlayStop(): void;
 export function sharePlaySupported(): boolean;
 export function sharePlaySuggest(
   monitors: NativeRect[],
@@ -28,5 +29,5 @@ export function sharePlayInput(
   grantId: string,
   lossy: boolean,
   event: unknown,
-): void;
+): boolean;
 export function corePing(): Buffer;

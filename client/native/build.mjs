@@ -13,6 +13,10 @@ const lib = {
   win32: "riftnet_native.dll",
   darwin: "libriftnet_native.dylib",
 }[process.platform];
+if (!lib) throw new Error(`unsupported platform: ${process.platform}`);
+const targetDir = process.env.CARGO_TARGET_DIR
+  ? path.resolve(root, process.env.CARGO_TARGET_DIR)
+  : path.join(root, "target");
 const out = path.join(import.meta.dirname, "riftnet-native.node");
-copyFileSync(path.join(root, "target", release ? "release" : "debug", lib), out);
+copyFileSync(path.join(targetDir, release ? "release" : "debug", lib), out);
 console.log(`native addon -> ${out}`);
