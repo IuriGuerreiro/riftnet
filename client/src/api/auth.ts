@@ -1,5 +1,5 @@
-import type { Session, User } from "@adept/app-shared/api-types";
-import type { Credentials } from "@adept/app-shared/schemas/auth";
+import type { Session, User } from "@adept/client-core/api-types";
+import type { Credentials } from "@adept/client-core/schemas/auth";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { platform } from "../platform";

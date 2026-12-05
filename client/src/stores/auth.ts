@@ -1,4 +1,4 @@
-import { type AuthState, createAuthStore } from "@adept/app-shared/auth-store";
+import { type AuthState, createAuthStore } from "@adept/client-core/auth-store";
 import { useStore } from "zustand";
 
 const store = createAuthStore(localStorage);

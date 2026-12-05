@@ -41,7 +41,7 @@ export default tseslint.config(
           "./tools/mock/tsconfig.json",
           "./site/tsconfig.json",
           "./mobile/tsconfig.json",
-          "./libs/app-shared/tsconfig.json",
+          "./libs/client-core/tsconfig.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },

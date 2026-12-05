@@ -1,4 +1,4 @@
-import type { Friend } from "@adept/app-shared/api-types";
+import type { Friend } from "@adept/client-core/api-types";
 import { MessageSquare, MoreHorizontal, UserMinus, UserPlus } from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 

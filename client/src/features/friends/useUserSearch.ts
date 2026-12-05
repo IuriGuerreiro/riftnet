@@ -1,4 +1,4 @@
-import type { User } from "@adept/app-shared/api-types";
+import type { User } from "@adept/client-core/api-types";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 

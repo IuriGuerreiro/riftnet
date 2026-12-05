@@ -22,7 +22,7 @@ One React codebase for desktop (Tauri) and web. The Android app lives in `mobile
 flowchart TD
     UI["📄 Page / component"] -->|server data| Q["TanStack Query hook<br/>src/api/*.ts"]
     UI -->|app state| S["Zustand store<br/>src/stores/*.ts"]
-    UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts, libs/app-shared"]
+    UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts, libs/client-core"]
     Q --> H["http.ts / ws client"]
     H --> API["API over HTTP / WebSocket"]
     UI --> P["Platform adapters<br/>desktop: Tauri commands<br/>web: browser APIs"]
@@ -52,7 +52,7 @@ client/src/
   gen/           generated protobuf types (don't edit)
 ```
 
-`libs/app-shared/` holds the TypeScript both apps use: API types, the auth and profile Zod schemas, the auth store and the HTTP client. Each app passes in its own server URL and storage. Keep DOM, Tauri and React Native code out of it.
+`libs/client-core/` is the shared TypeScript core for desktop, web and mobile, and the base for the SDK: API types, the auth and profile Zod schemas, the auth store and the HTTP client. Each app passes in its own server URL and storage. Keep DOM, Tauri and React Native code out of it.
 
 ## Auth in the UI
 
@@ -68,6 +68,6 @@ stateDiagram-v2
 
 The router sends you to the right page for each state: `/login`, `/username`, `/`.
 
-- The HTTP client (`libs/app-shared/src/http.ts`, set up in `src/api/http.ts`) adds the token and **refreshes automatically** (before expiry, and once on a 401).
+- The HTTP client (`libs/client-core/src/http.ts`, set up in `src/api/http.ts`) adds the token and **refreshes automatically** (before expiry, and once on a 401).
 - If refresh fails, the auth store is cleared and the app goes back to `/login`.
 - Tokens live in `localStorage` for now (`src/stores/auth.ts`, built on the shared auth store). TODO: OS keychain on desktop.

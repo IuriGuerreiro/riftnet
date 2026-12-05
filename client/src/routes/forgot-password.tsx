@@ -3,7 +3,7 @@ import {
   forgotSchema,
   type ResetForm,
   resetSchema,
-} from "@adept/app-shared/schemas/auth";
+} from "@adept/client-core/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";

@@ -4,11 +4,6 @@ mod voice_shortcut;
 
 use tauri::Manager;
 
-#[tauri::command]
-fn core_ping() -> Vec<u8> {
-    client_core::encode_ping(1)
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -32,7 +27,6 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            core_ping,
             voice_shortcut::voice_shortcut,
             share_play::share_play_supported,
             share_play::share_play_monitors,

@@ -1,4 +1,4 @@
-import { type UsernameForm, usernameSchema } from "@adept/app-shared/schemas/auth";
+import { type UsernameForm, usernameSchema } from "@adept/client-core/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { CircleAlert } from "lucide-react";

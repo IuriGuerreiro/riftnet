@@ -14,7 +14,7 @@
 
 - **React + TypeScript + Vite**, one UI codebase for desktop (Tauri) and web. Never Electron.
 - A `Platform` interface hides the difference: desktop uses the Rust core; web uses browser APIs (WebSocket, browser WebRTC, `getDisplayMedia`). Web screen share is lower quality; desktop is the real 60fps.
-- **Rust core** inside the app does the heavy work: networking, media, capture, encode, decode.
+- **Rust core** inside the app does the heavy work: networking, media, capture, encode, decode. It will be its own crate (e.g. `libs/media-native`), separate from the TypeScript `libs/client-core`.
 
 ### Tauri vs Electron
 
@@ -27,7 +27,7 @@
 
 - **React Native** with Expo dev builds (not Expo Go), in `mobile/`. Android first; iOS later.
 - **Nitro** (Margelo): fast JS ↔ native calls (JSI). Used through Nitro libraries: Unistyles (styling) and MMKV (storage). Own Nitro modules only where speed matters.
-- **`libs/app-shared`:** TypeScript shared with the desktop/web client (API types, schemas). No DOM, Tauri or React Native code in it.
+- **`libs/client-core`:** the shared TypeScript core (API client, auth, schemas), used by desktop, web and mobile, and the base for the SDK. The apps are thin UI layers on top. No DOM, Tauri or React Native code in it.
 - Run it: see [mobile/README.md](../../mobile/README.md).
 
 ## Media

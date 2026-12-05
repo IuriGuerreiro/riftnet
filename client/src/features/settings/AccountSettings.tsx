@@ -2,7 +2,7 @@ import {
   type ChangePasswordForm,
   changePasswordSchema,
   codeSchema,
-} from "@adept/app-shared/schemas/auth";
+} from "@adept/client-core/schemas/auth";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Globe, Loader2, Monitor, Smartphone } from "lucide-react";
 import { useState } from "react";

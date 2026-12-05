@@ -54,9 +54,9 @@ importers:
 
   client:
     dependencies:
-      '@adept/app-shared':
+      '@adept/client-core':
         specifier: workspace:*
-        version: link:../libs/app-shared
+        version: link:../libs/client-core
       '@bufbuild/protobuf':
         specifier: ^2.17.0
         version: 2.17.0
@@ -170,7 +170,7 @@ importers:
         specifier: ^5.1.0
         version: 5.1.0(@types/node@26.6.6)(vite@6.4.6(@types/node@26.6.6)(jiti@2.7.0)(lightningcss@1.33.0)(terser@5.51.4)(tsx@4.23.15)(yaml@2.9.1))
 
-  libs/app-shared:
+  libs/client-core:
     dependencies:
       zod:
         specifier: ^4.6.7
@@ -188,9 +188,9 @@ importers:
 
   mobile:
     dependencies:
-      '@adept/app-shared':
+      '@adept/client-core':
         specifier: workspace:*
-        version: link:../libs/app-shared
+        version: link:../libs/client-core
       '@hookform/resolvers':
         specifier: ^5.9.2
         version: 5.9.2(@sinclair/typebox@0.27.12)(react-hook-form@7.92.0(@types/react@19.3.0)(react@19.3.0))(zod@4.6.7)
