@@ -172,7 +172,9 @@ impl AuthRepo for PgAuthRepo {
     async fn find_account(&self, user_id: i64) -> Result<Option<Account>, RepoError> {
         Ok(sqlx::query_as(
             "SELECT email, email_verified_at IS NOT NULL AS email_verified, \
-                    password_hash IS NOT NULL AS has_password \
+                    password_hash IS NOT NULL AS has_password, \
+                    ARRAY(SELECT provider FROM oauth_identities o \
+                          WHERE o.user_id = users.id ORDER BY provider) AS providers \
              FROM users WHERE id = $1",
         )
         .bind(user_id)

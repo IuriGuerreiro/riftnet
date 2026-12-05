@@ -41,6 +41,7 @@ pub struct AccountDto {
     pub email: Option<String>,
     pub email_verified: bool,
     pub has_password: bool,
+    pub providers: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -79,6 +80,30 @@ pub struct SessionDto {
 #[derive(Serialize)]
 pub struct RevokedSessions {
     pub revoked: usize,
+}
+
+#[derive(Serialize)]
+pub struct ProvidersDto {
+    pub providers: Vec<&'static str>,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthStartQuery {
+    pub redirect_uri: String,
+    pub code_challenge: String,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthCallbackQuery {
+    pub state: Option<String>,
+    pub code: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthExchangeRequest {
+    pub code: String,
+    pub code_verifier: String,
+    pub device: DeviceInfo,
 }
 
 #[derive(Deserialize)]

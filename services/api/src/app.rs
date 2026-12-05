@@ -18,6 +18,9 @@ use crate::common::user_limits::{SocketSlots, UserLimiter};
 use crate::config::Config;
 use crate::features::attachments::repository::PgAttachmentRepo;
 use crate::features::attachments::service::{AttachmentService, Limits};
+use crate::features::auth::oauth::{Provider, ProviderKind};
+use crate::features::auth::oauth_repo::PgOAuthRepo;
+use crate::features::auth::oauth_service::OAuthService;
 use crate::features::auth::passwords::Passwords;
 use crate::features::auth::repository::PgAuthRepo;
 use crate::features::auth::service::AuthService;
@@ -59,6 +62,7 @@ pub struct AppState {
     pub channel_messages: Arc<ChannelMessageService>,
     pub attachments: Arc<AttachmentService>,
     pub auth: Arc<AuthService>,
+    pub oauth: Arc<OAuthService>,
     pub users: Arc<UserService>,
     pub conversations: Arc<ConversationService>,
     pub friends: Arc<FriendService>,
@@ -193,6 +197,16 @@ pub async fn build(
         block_repo.clone(),
         events.clone(),
     ));
+
+    let auth = Arc::new(AuthService::new(
+        passwords,
+        user_repo.clone(),
+        auth_repo,
+        tokens.clone(),
+        ids.clone(),
+        events.clone(),
+        mailer,
+    ));
     let state = AppState {
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
@@ -215,14 +229,26 @@ pub async fn build(
             ids.clone(),
         )),
         attachments: attachment_service.clone(),
-        auth: Arc::new(AuthService::new(
-            passwords,
-            user_repo.clone(),
-            auth_repo,
-            tokens.clone(),
+        auth: auth.clone(),
+        oauth: Arc::new(OAuthService::new(
+            [
+                config
+                    .google
+                    .clone()
+                    .map(|c| Provider::new(ProviderKind::Google, c)),
+                config
+                    .github
+                    .clone()
+                    .map(|c| Provider::new(ProviderKind::GitHub, c)),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+            Arc::new(PgOAuthRepo::new(pool.clone())),
+            auth,
             ids.clone(),
-            events.clone(),
-            mailer,
+            &config.api_public_url,
+            &config.cors_origins,
         )),
         messages: Arc::new(MessageService::new(
             message_repo.clone(),
