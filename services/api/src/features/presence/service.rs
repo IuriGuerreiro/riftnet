@@ -12,6 +12,7 @@ use crate::common::events::EventBus;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
+use crate::features::safety::repository::BlockRepo;
 use crate::features::settings::{PresencePreference, PresenceSettings};
 
 pub const MAX_PRESENCE_IDS: usize = 200;
@@ -21,6 +22,7 @@ pub struct PresenceService {
     preferences: Arc<dyn PreferenceRepository>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
 }
 
@@ -30,6 +32,7 @@ impl PresenceService {
         preferences: Arc<dyn PreferenceRepository>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
@@ -37,6 +40,7 @@ impl PresenceService {
             preferences,
             friends,
             conversations,
+            blocks,
             events,
         }
     }
@@ -285,6 +289,45 @@ impl PresenceService {
         }
     }
 
+    // SAFETY: a hidden user is sent as offline at the current revision, like going
+    // invisible, so the client drops a stale dot without learning about the block.
+    #[tracing::instrument(name = "presence.refresh_pair", skip_all)]
+    pub async fn refresh_pair(&self, a: i64, b: i64) {
+        for (subject, viewer) in [(a, b), (b, a)] {
+            if let Err(err) = self.send_view(subject, viewer).await {
+                tracing::warn!(error = %err, "presence pair refresh failed");
+            }
+        }
+    }
+
+    async fn send_view(&self, subject: i64, viewer: i64) -> anyhow::Result<()> {
+        // SAFETY: only viewers who share a chat with the subject can have a dot on
+        // screen. Pushing to anyone else would be an unexplained event that hints at the block.
+        let shares_chat = self
+            .conversations
+            .list_for_user(subject)
+            .await?
+            .iter()
+            .any(|c| c.member_ids.contains(&viewer));
+        if !shares_chat {
+            return Ok(());
+        }
+        let Some(mut snapshot) = self.store.snapshots(&[subject]).await?.pop() else {
+            return Ok(());
+        };
+        if !snapshot.preference_loaded || !self.audience(subject).await?.contains(&viewer) {
+            snapshot.status = super::models::Status::Offline;
+        }
+        let envelope = Envelope {
+            id: 0,
+            payload: Some(Payload::PresenceUpdated(update(subject, snapshot))),
+        };
+        self.events
+            .publish_to_users(&[viewer], envelope.encode_to_vec().into())
+            .await?;
+        Ok(())
+    }
+
     async fn announce(&self, user_id: i64, change: Change) -> anyhow::Result<()> {
         let mut receivers: Vec<i64> = self.audience(user_id).await?.into_iter().collect();
         receivers.push(user_id);
@@ -306,7 +349,7 @@ impl PresenceService {
     }
 
     async fn audience(&self, user_id: i64) -> Result<HashSet<i64>, ApiError> {
-        audience(&*self.friends, &*self.conversations, user_id).await
+        audience(&*self.friends, &*self.conversations, &*self.blocks, user_id).await
     }
 }
 
@@ -518,6 +561,7 @@ mod tests {
             Arc::new(TestPreferences),
             Arc::new(friends),
             Arc::new(conversations),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
         Setup {
@@ -778,6 +822,7 @@ mod tests {
             preferences.clone(),
             t.service.friends.clone(),
             t.service.conversations.clone(),
+            t.service.blocks.clone(),
             t.events.clone(),
         ));
         (

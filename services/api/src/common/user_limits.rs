@@ -26,6 +26,11 @@ pub const FRIEND_REQUEST: Rule = Rule {
     max: 10,
     window: Duration::from_secs(60),
 };
+pub const REPORT: Rule = Rule {
+    name: "report",
+    max: 10,
+    window: Duration::from_secs(60 * 60),
+};
 
 const HIT: &str = r"
 local n = redis.call('INCR', KEYS[1])

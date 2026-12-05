@@ -9,6 +9,8 @@ use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGO
 use super::repository::FriendRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
+use crate::features::safety::models::blocked_friend_request;
+use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
@@ -23,6 +25,7 @@ pub struct FriendEntry {
 pub struct FriendService {
     repo: Arc<dyn FriendRepo>,
     users: Arc<dyn UserRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
 }
 
@@ -30,11 +33,13 @@ impl FriendService {
     pub fn new(
         repo: Arc<dyn FriendRepo>,
         users: Arc<dyn UserRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
             repo,
             users,
+            blocks,
             events,
         }
     }
@@ -70,6 +75,10 @@ impl FriendService {
             ));
         }
 
+        if self.blocks.between(me, target.id).await? {
+            return Err(blocked_friend_request());
+        }
+
         if let Some(existing) = self.repo.find(me, target.id).await? {
             return self.answer_existing(me, target, existing).await;
         }
@@ -101,6 +110,9 @@ impl FriendService {
             .find_by_id(requester_id)
             .await?
             .ok_or(ApiError::NotFound)?;
+        if self.blocks.between(me, requester_id).await? {
+            return Err(ApiError::NotFound);
+        }
         match self.repo.accept(me, requester_id).await? {
             Some(row) => {
                 self.announce(&row, me, requester_id).await;
@@ -125,6 +137,13 @@ impl FriendService {
     pub async fn remove_friend(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
         self.delete_if(me, other_id, FriendshipStatus::Accepted)
             .await
+    }
+
+    pub async fn sever(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
+        if self.repo.delete(me, other_id).await?.is_some() {
+            self.announce_gone(me, other_id).await;
+        }
+        Ok(())
     }
 
     async fn delete_if(
@@ -243,6 +262,7 @@ mod tests {
 
     use super::*;
     use crate::features::friends::models::ordered_pair;
+    use crate::features::safety::repository::MemoryBlockRepo;
 
     #[derive(Default)]
     struct FakeFriendRepo {
@@ -417,12 +437,20 @@ mod tests {
     }
 
     fn setup() -> (FriendService, Arc<FakeEvents>) {
+        setup_with_blocks(Arc::new(MemoryBlockRepo::default()))
+    }
+
+    fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<FakeEvents>) {
         let events = Arc::new(FakeEvents::default());
         let users = Arc::new(FakeUserRepo {
             users: vec![user(ANA, "ana"), user(BOB, "bob")],
         });
-        let service =
-            FriendService::new(Arc::new(FakeFriendRepo::default()), users, events.clone());
+        let service = FriendService::new(
+            Arc::new(FakeFriendRepo::default()),
+            users,
+            blocks,
+            events.clone(),
+        );
         (service, events)
     }
 
@@ -522,5 +550,28 @@ mod tests {
 
         let last = events.sent.lock().unwrap().last().cloned().unwrap();
         assert_eq!(last.1.state, v1::FriendState::None as i32);
+    }
+
+    #[tokio::test]
+    async fn blocks_stop_requests_both_ways() {
+        let blocks = Arc::new(MemoryBlockRepo::default());
+        let (service, _) = setup_with_blocks(blocks.clone());
+        service.send_request(ANA, "bob").await.unwrap();
+
+        blocks.block(BOB, ANA).await.unwrap();
+        service.sever(BOB, ANA).await.unwrap();
+        assert!(service.list(ANA).await.unwrap().is_empty());
+
+        assert_eq!(
+            code(service.send_request(ANA, "bob").await.unwrap_err()),
+            "friend_request_failed"
+        );
+        assert_eq!(
+            code(service.send_request(BOB, "ana").await.unwrap_err()),
+            "friend_request_failed"
+        );
+
+        blocks.unblock(BOB, ANA).await.unwrap();
+        service.send_request(ANA, "bob").await.unwrap();
     }
 }

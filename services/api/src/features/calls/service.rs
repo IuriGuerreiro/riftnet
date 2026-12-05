@@ -12,11 +12,15 @@ use super::models::{
 use super::store::{AddError, CallStore};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::features::conversations::models::Kind;
 use crate::features::conversations::repository::ConversationRepo;
+use crate::features::safety::models::blocked_dm;
+use crate::features::safety::repository::BlockRepo;
 
 pub struct CallService {
     store: Arc<dyn CallStore>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     media: Arc<dyn MediaClient>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
@@ -26,6 +30,7 @@ impl CallService {
     pub fn new(
         store: Arc<dyn CallStore>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         media: Arc<dyn MediaClient>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
@@ -33,6 +38,7 @@ impl CallService {
         Self {
             store,
             conversations,
+            blocks,
             media,
             events,
             ids,
@@ -49,6 +55,12 @@ impl CallService {
             .ok_or_else(|| {
                 ApiError::bad_request("conversation_not_found", "conversation not found")
             })?;
+        if conversation.kind == Kind::Dm
+            && let Some(&other) = conversation.member_ids.iter().find(|id| **id != me)
+            && self.blocks.between(me, other).await?
+        {
+            return Err(blocked_dm());
+        }
 
         let call = Call {
             revision: 1,
@@ -69,6 +81,12 @@ impl CallService {
         if !matches!(&current, Ok(Some(group)) if group.member_ids == call.member_ids) {
             self.end(call.id, EndReason::Hangup).await;
             return Err(current.err().map_or_else(not_found, Into::into));
+        }
+        // INVARIANT: a block that landed between the first check and the insert
+        // may have run end_dm_call before this call existed, so check again.
+        if let Err(e) = self.check_dm_open(me, &call).await {
+            self.end(call.id, EndReason::Hangup).await;
+            return Err(e);
         }
         let call = self
             .store
@@ -104,7 +122,7 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.accept", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn accept(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
+        self.open_call(me, call_id).await?;
         let call = self
             .store
             .update(
@@ -147,7 +165,7 @@ impl CallService {
         call_id: i64,
         sdp_offer: String,
     ) -> Result<(Call, String), ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.open_call(me, call_id).await?;
         if call.participants.iter().any(|p| p.user_id == me) {
             return Err(already_in());
         }
@@ -202,7 +220,7 @@ impl CallService {
         sharing: bool,
         controllable: bool,
     ) -> Result<Call, ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.open_call(me, call_id).await?;
         if !call
             .participants
             .iter()
@@ -266,7 +284,7 @@ impl CallService {
         call_id: i64,
         action: ControlAction,
     ) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
+        self.open_call(me, call_id).await?;
         let new_id = self.ids.next_id() as i64;
         let (tx, rx) = std::sync::mpsc::channel();
         let call = self
@@ -433,6 +451,43 @@ impl CallService {
             })
     }
 
+    pub async fn end_dm_call(&self, a: i64, b: i64) {
+        for call in self.store.with_member(a).await {
+            if !is_dm_pair(&call, a, b) {
+                continue;
+            }
+            let is_dm = matches!(
+                self.conversations.get(call.conversation_id).await,
+                Ok(Some(c)) if c.kind == Kind::Dm
+            );
+            if is_dm {
+                self.end(call.id, EndReason::Hangup).await;
+            }
+        }
+    }
+
+    // INVARIANT: leave and decline use member_call, so a user can always get out of a call.
+    async fn open_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
+        let call = self.member_call(me, call_id).await?;
+        self.check_dm_open(me, &call).await?;
+        Ok(call)
+    }
+
+    async fn check_dm_open(&self, me: i64, call: &Call) -> Result<(), ApiError> {
+        if call.member_ids.len() == 2
+            && let Some(&other) = call.member_ids.iter().find(|id| **id != me)
+            && self.blocks.between(me, other).await?
+            && self
+                .conversations
+                .get(call.conversation_id)
+                .await?
+                .is_some_and(|c| c.kind == Kind::Dm)
+        {
+            return Err(blocked_dm());
+        }
+        Ok(())
+    }
+
     async fn member_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
         let call = self
             .store
@@ -475,6 +530,10 @@ impl CallService {
             tracing::warn!(error = %e, "call push failed");
         }
     }
+}
+
+fn is_dm_pair(call: &Call, a: i64, b: i64) -> bool {
+    call.member_ids.len() == 2 && call.member_ids.contains(&a) && call.member_ids.contains(&b)
 }
 
 fn still_ringing(c: &Call) -> bool {
@@ -634,6 +693,7 @@ mod tests {
         let svc = Arc::new(CallService::new(
             Arc::new(MemoryCallStore::default()),
             Arc::new(FakeConversations(members)),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             media.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
@@ -1150,5 +1210,33 @@ mod tests {
         svc.screen_share(ALICE, 10, id, false, true).await.unwrap();
         let call = svc.screen_share(ALICE, 10, id, true, true).await.unwrap();
         assert_eq!(call.control, None);
+    }
+
+    #[tokio::test]
+    async fn a_block_ends_the_dm_call_and_it_cannot_be_picked_up() {
+        let (svc, events, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.blocks.block(BOB, ALICE).await.unwrap();
+
+        let err = svc.accept(BOB, call.id).await.unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+        let err = svc
+            .join(ALICE, 10, 100, call.id, "offer".into())
+            .await
+            .unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+
+        svc.end_dm_call(BOB, ALICE).await;
+        assert!(svc.store.get(call.id).await.is_none());
+        assert!(pushes(&events, ALICE).contains(&"ended".to_string()));
+        assert!(pushes(&events, BOB).contains(&"ended".to_string()));
+    }
+
+    #[tokio::test]
+    async fn end_dm_call_leaves_other_calls_alone() {
+        let (svc, _, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.end_dm_call(ALICE, EVE).await;
+        assert!(svc.store.get(call.id).await.is_some());
     }
 }

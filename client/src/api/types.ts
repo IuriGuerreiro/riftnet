@@ -36,3 +36,10 @@ export interface FriendsList {
   incoming: Friend[];
   outgoing: Friend[];
 }
+
+export interface BlockedUser {
+  user: User;
+  since: string;
+}
+
+export type ReportReason = "spam" | "harassment" | "other";

@@ -3,8 +3,10 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDay } from "../../lib/time";
 import { type ChatMessage, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
+import { BlockedMessage } from "../safety/BlockedMessage";
 import { DeleteDialog } from "./DeleteDialog";
 import { groupMessages } from "./groupMessages";
+import { messageDomId } from "./jumpTo";
 import { DayDivider } from "./MessageFrame";
 import { MessageRow } from "./MessageRow";
 
@@ -53,14 +55,19 @@ export function MessageList({
         {rows.map(({ message: m, time, header, dayDivider }) => (
           <div key={m.nonce ?? m.id.toString()}>
             {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
-            <MessageRow
-              m={m}
-              mine={m.authorId === myId}
-              header={header}
-              time={time}
-              conversationId={conversationId}
-              onDelete={setDeleting}
-            />
+            <BlockedMessage
+              authorId={m.authorId === myId ? undefined : m.authorId}
+              domId={m.id !== 0n ? messageDomId(m.id) : undefined}
+            >
+              <MessageRow
+                m={m}
+                mine={m.authorId === myId}
+                header={header}
+                time={time}
+                conversationId={conversationId}
+                onDelete={setDeleting}
+              />
+            </BlockedMessage>
           </div>
         ))}
       </div>
