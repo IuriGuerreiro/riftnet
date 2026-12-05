@@ -23,6 +23,8 @@ pub struct Config {
     pub attachment_max_bytes: i64,
     pub attachment_ttl_hours: u64,
     pub rate_limits: bool,
+    pub smtp_url: Option<String>,
+    pub mail_from: String,
 }
 
 impl Config {
@@ -35,8 +37,13 @@ impl Config {
             "AUTH_CONCURRENCY must be 1..=1024"
         );
 
+        let env = env_or("APP_ENV", "development");
+        let smtp_url = std::env::var("SMTP_URL").ok().filter(|s| !s.is_empty());
+
         Ok(Self {
-            env: env_or("APP_ENV", "development"),
+            smtp_url,
+            mail_from: env_or("MAIL_FROM", "Riftnet <no-reply@localhost>"),
+            env,
             addr: env_or("API_ADDR", "127.0.0.1:7100").parse()?,
             database_url: env_or("DATABASE_URL", "postgres://app:app@127.0.0.1:55432/app"),
             nats_url: env_or("NATS_URL", "nats://127.0.0.1:4222"),

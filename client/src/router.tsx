@@ -1,5 +1,6 @@
 import { createRootRoute, createRoute, createRouter, redirect } from "@tanstack/react-router";
 
+import { ForgotPasswordPage } from "./routes/forgot-password";
 import { HomePage } from "./routes/home";
 import { LoginPage } from "./routes/login";
 import { RootLayout } from "./routes/root";
@@ -26,6 +27,12 @@ const routeTree = rootRoute.addChildren([
     path: "/login",
     beforeLoad: ({ search }) => guard("login", readWorkspaceSearch(search).invite),
     component: LoginPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/forgot-password",
+    beforeLoad: ({ search }) => guard("login", readWorkspaceSearch(search).invite),
+    component: ForgotPasswordPage,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

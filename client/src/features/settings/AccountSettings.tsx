@@ -5,10 +5,13 @@ import { useForm, useWatch } from "react-hook-form";
 
 import {
   type DeviceSession,
+  useAccount,
   useChangePassword,
   useRevokeOtherSessions,
   useRevokeSession,
+  useSendVerification,
   useSessions,
+  useVerifyEmail,
 } from "@/api/auth";
 import { ApiError } from "@/api/http";
 import { Button, ConfirmDialog, ErrorText } from "@/components/form";
@@ -16,15 +19,95 @@ import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
 import { PasswordRules } from "@/components/form/PasswordRules";
 import { PasswordStrength } from "@/components/form/PasswordStrength";
+import { Input } from "@/components/ui/input";
 import { formatStamp } from "@/lib/time";
-import { type ChangePasswordForm, changePasswordSchema } from "@/schemas/auth";
+import { type ChangePasswordForm, changePasswordSchema, codeSchema } from "@/schemas/auth";
 
 export function AccountSettings() {
   return (
     <div className="space-y-10">
+      <EmailStatus />
       <ChangePassword />
       <Devices />
     </div>
+  );
+}
+
+function EmailStatus() {
+  const account = useAccount();
+  const send = useSendVerification();
+  const verify = useVerifyEmail();
+  const [code, setCode] = useState("");
+  const [codeError, setCodeError] = useState<string | null>(null);
+  const a = account.data;
+
+  const submit = () => {
+    const parsed = codeSchema.safeParse(code);
+    if (!parsed.success) {
+      setCodeError(parsed.error.issues[0]?.message ?? "Invalid code");
+      return;
+    }
+    setCodeError(null);
+    verify.mutate(parsed.data, { onSuccess: () => setCode("") });
+  };
+
+  return (
+    <section className="space-y-4">
+      <div>
+        <h3 className="text-[15px] font-semibold">Email</h3>
+        <p className="text-sm text-muted-foreground">Used to log in and to reset your password.</p>
+      </div>
+      <ErrorText error={account.error} />
+      {a && (
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.03] px-4 py-3">
+          <span className="min-w-0 truncate text-sm">{a.email ?? "No email"}</span>
+          {a.email_verified ? (
+            <span className="rounded-full bg-success/10 px-2 py-0.5 text-[11px] text-success">
+              Verified
+            </span>
+          ) : (
+            <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">
+              Not verified
+            </span>
+          )}
+        </div>
+      )}
+      {a && !a.email_verified && a.email && (
+        <div className="grid max-w-md gap-3">
+          <p className="text-sm text-muted-foreground">
+            {send.isSuccess
+              ? "We sent a new code. It expires in 15 minutes."
+              : "We emailed you a 6-digit code when you signed up. Enter it here, or send a new one."}
+          </p>
+          <form
+            noValidate
+            className="flex gap-2"
+            onSubmit={(e) => {
+              e.preventDefault();
+              submit();
+            }}
+          >
+            <Input
+              aria-label="Verification code"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              maxLength={6}
+              placeholder="123456"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="w-36 font-mono tracking-[0.3em]"
+            />
+            <Button type="submit" disabled={verify.isPending}>
+              Verify
+            </Button>
+            <Button variant="ghost" disabled={send.isPending} onClick={() => send.mutate()}>
+              Send new code
+            </Button>
+          </form>
+          <ErrorText error={codeError ?? verify.error ?? send.error} />
+        </div>
+      )}
+    </section>
   );
 }
 

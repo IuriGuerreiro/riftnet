@@ -53,6 +53,50 @@ export interface DeviceSession {
 }
 
 const sessionsKey = ["auth", "sessions"] as const;
+const accountKey = ["auth", "account"] as const;
+
+export interface Account {
+  email: string | null;
+  email_verified: boolean;
+  has_password: boolean;
+}
+
+export function useAccount() {
+  return useQuery({ queryKey: accountKey, queryFn: () => http<Account>("/auth/account") });
+}
+
+export function useSendVerification() {
+  return useMutation({
+    mutationFn: () => http<undefined>("/auth/email/verify/send", { method: "POST" }),
+  });
+}
+
+export function useVerifyEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (code: string) =>
+      http<undefined>("/auth/email/verify", { method: "POST", body: { code } }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountKey }),
+  });
+}
+
+export function useForgotPassword() {
+  return useMutation({
+    mutationFn: (email: string) =>
+      http<undefined>("/auth/password/forgot", { method: "POST", auth: false, body: { email } }),
+  });
+}
+
+export function useResetPassword() {
+  return useMutation({
+    mutationFn: (v: { email: string; code: string; next: string }) =>
+      http<undefined>("/auth/password/reset", {
+        method: "POST",
+        auth: false,
+        body: { email: v.email, code: v.code, new_password: v.next },
+      }),
+  });
+}
 
 export function useSessions() {
   return useQuery({

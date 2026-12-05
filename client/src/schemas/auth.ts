@@ -40,6 +40,19 @@ export const changePasswordSchema = z
   });
 export type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
 
+export const codeSchema = z
+  .string()
+  .trim()
+  .regex(/^\d{6}$/, "Enter the 6-digit code from the email");
+
+export const forgotSchema = z.object({ email });
+export type ForgotForm = z.infer<typeof forgotSchema>;
+
+export const resetSchema = z
+  .object({ code: codeSchema, next: newPassword, confirm: z.string() })
+  .refine((v) => v.next === v.confirm, { path: ["confirm"], message: "Passwords don't match" });
+export type ResetForm = z.infer<typeof resetSchema>;
+
 export type Credentials = z.infer<typeof loginSchema>;
 
 export const usernameSchema = z.object({

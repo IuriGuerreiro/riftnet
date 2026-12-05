@@ -18,6 +18,28 @@ pub struct Credentials {
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
+pub struct Account {
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub has_password: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CodePurpose {
+    VerifyEmail,
+    ResetPassword,
+}
+
+impl CodePurpose {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::VerifyEmail => "verify_email",
+            Self::ResetPassword => "reset_password",
+        }
+    }
+}
+
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct DeviceRecord {
     pub id: i64,
     pub name: String,

@@ -9,6 +9,7 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use tower_http::cors::CorsLayer;
 
 use crate::common::events::{EventBus, NatsEventBus};
+use crate::common::mailer::{LogMailer, Mailer, SmtpMailer};
 use crate::common::middleware::http_metrics;
 use crate::common::middleware::rate_limit::RateLimiter;
 use crate::common::shutdown::Shutdown;
@@ -96,6 +97,15 @@ pub async fn build(
     let user_repo: Arc<dyn UserRepo> = Arc::new(PgUserRepo::new(pool.clone()));
     let auth_repo = Arc::new(PgAuthRepo::new(pool.clone()));
     let passwords = Arc::new(Passwords::new(config.auth_concurrency));
+    let mailer: Arc<dyn Mailer> = match &config.smtp_url {
+        Some(url) => Arc::new(SmtpMailer::new(url, &config.mail_from)?),
+        None => {
+            tracing::warn!("SMTP_URL unset: emails are not sent");
+            Arc::new(LogMailer {
+                show_body: !config.is_production(),
+            })
+        }
+    };
 
     let scylla_conversations = Arc::new(ScyllaConversationRepo::new(scylla.clone()).await?);
     let conversation_repo: Arc<dyn ConversationRepo> = scylla_conversations.clone();
@@ -191,6 +201,7 @@ pub async fn build(
             tokens.clone(),
             ids.clone(),
             events.clone(),
+            mailer,
         )),
         messages: Arc::new(MessageService::new(
             message_repo.clone(),
