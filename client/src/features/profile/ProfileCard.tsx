@@ -1,4 +1,12 @@
-import { MessageSquare, MoreHorizontal, UserMinus, UserPlus } from "lucide-react";
+import {
+  Ban,
+  Flag,
+  MessageSquare,
+  MoreHorizontal,
+  ShieldCheck,
+  UserMinus,
+  UserPlus,
+} from "lucide-react";
 import { type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { useBannerUrl, useLoadProfile } from "@/api/profile";
@@ -18,6 +26,7 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOpenPlace } from "@/features/shell/useOpen";
@@ -25,6 +34,7 @@ import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { useProfileCard } from "@/stores/profileCard";
 import { nameOf, type Profile, useProfile } from "@/stores/profiles";
+import { useIsBlocked, useSafety } from "@/stores/safety";
 
 import { ActivityLine } from "./ActivityLine";
 import { bannerStyle } from "./helpers";
@@ -199,7 +209,10 @@ export function ProfileActions({
   const { sendRequest, accept, deleteRequest, removeFriend } = useFriends();
   const profile = useProfile(userId);
   const go = useOpenPlace();
-  const [confirm, setConfirm] = useState(false);
+  const [confirm, setConfirm] = useState<"remove" | "block" | null>(null);
+  const blocked = useIsBlocked(userId);
+  const { block, unblock } = useSafety();
+  const openReport = useSafety((s) => s.openReport);
   if (me?.id.toString() === userId) return null;
   const has = (l: Friend[]) => l.some((f) => f.user.id === userId);
   const state = has(list.friends)
@@ -213,7 +226,17 @@ export function ProfileActions({
 
   return (
     <div className={className}>
-      {message && (
+      {blocked && (
+        <Button
+          size="sm"
+          variant="secondary"
+          className="flex-1"
+          onClick={() => void unblock(userId)}
+        >
+          <ShieldCheck /> Unblock
+        </Button>
+      )}
+      {message && !blocked && (
         <Button
           size="sm"
           className="flex-1"
@@ -226,7 +249,7 @@ export function ProfileActions({
           <MessageSquare /> Message
         </Button>
       )}
-      {state !== "friend" && (
+      {state !== "friend" && !blocked && (
         <Button
           size="sm"
           variant="secondary"
@@ -244,40 +267,61 @@ export function ProfileActions({
           {state === "outgoing" ? "Cancel request" : state === "incoming" ? "Accept" : "Add friend"}
         </Button>
       )}
-      {state === "friend" && (
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button size="icon-sm" variant="secondary" aria-label="More">
-              <MoreHorizontal />
-            </Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" className="w-44">
-            <DropdownMenuItem variant="destructive" onSelect={() => setConfirm(true)}>
-              <UserMinus /> Remove friend
+      <DropdownMenu>
+        <DropdownMenuTrigger asChild>
+          <Button size="icon-sm" variant="secondary" aria-label="More">
+            <MoreHorizontal />
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" className="w-44">
+          {state === "friend" && (
+            <>
+              <DropdownMenuItem variant="destructive" onSelect={() => setConfirm("remove")}>
+                <UserMinus /> Remove friend
+              </DropdownMenuItem>
+              <DropdownMenuSeparator />
+            </>
+          )}
+          {!blocked && (
+            <DropdownMenuItem variant="destructive" onSelect={() => setConfirm("block")}>
+              <Ban /> Block
             </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      )}
-      <Dialog open={confirm} onOpenChange={setConfirm}>
+          )}
+          <DropdownMenuItem
+            variant="destructive"
+            onSelect={() => {
+              openReport({ userId });
+              onDone?.();
+            }}
+          >
+            <Flag /> Report
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <Dialog open={confirm !== null} onOpenChange={(open) => !open && setConfirm(null)}>
         <DialogContent className="sm:max-w-sm">
           <DialogHeader>
-            <DialogTitle>Remove {nameOf(profile)}?</DialogTitle>
+            <DialogTitle>
+              {confirm === "block" ? "Block" : "Remove"} {nameOf(profile)}?
+            </DialogTitle>
             <DialogDescription>
-              They won't be told. You can send a new request later.
+              {confirm === "block"
+                ? "You won't be able to DM each other or send friend requests, and you'll stop being friends. Their messages in group chats will be hidden. They won't be told."
+                : "They won't be told. You can send a new request later."}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
-            <Button variant="ghost" onClick={() => setConfirm(false)}>
+            <Button variant="ghost" onClick={() => setConfirm(null)}>
               Cancel
             </Button>
             <Button
               variant="destructive"
               onClick={() => {
-                void removeFriend(userId);
-                setConfirm(false);
+                void (confirm === "block" ? block(userId) : removeFriend(userId));
+                setConfirm(null);
               }}
             >
-              Remove friend
+              {confirm === "block" ? "Block" : "Remove friend"}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -18,6 +18,8 @@ use crate::common::events::EventBus;
 use crate::features::attachments::service::AttachmentLinker;
 use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
+use crate::features::safety::guard;
+use crate::features::safety::repository::BlockRepo;
 
 #[derive(Debug, Default)]
 pub struct SyncResult {
@@ -36,6 +38,7 @@ pub struct MessageService {
     reactions: Arc<dyn ReactionRepo>,
     reaction_rate: Mutex<HashMap<i64, (Instant, u32)>>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
     attachments: Arc<dyn AttachmentLinker>,
@@ -46,6 +49,7 @@ impl MessageService {
         repo: Arc<dyn MessageRepo>,
         reactions: Arc<dyn ReactionRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
         attachments: Arc<dyn AttachmentLinker>,
@@ -55,6 +59,7 @@ impl MessageService {
             reactions,
             reaction_rate: Mutex::new(HashMap::new()),
             conversations,
+            blocks,
             events,
             ids,
             attachments,
@@ -78,7 +83,7 @@ impl MessageService {
                 "nonce must be 1-64 characters",
             ));
         }
-        let conversation = self.member_conversation(me, conversation_id).await?;
+        let conversation = self.writable_conversation(me, conversation_id).await?;
 
         let (id, is_first_send) = self
             .repo
@@ -237,7 +242,8 @@ impl MessageService {
         message_id: i64,
         content: Vec<u8>,
     ) -> Result<(Message, i64), ApiError> {
-        let conversation = self.member_conversation(me, conversation_id).await?;
+        // INVARIANT: edits deliver new text, so they follow the same DM block rule as sends.
+        let conversation = self.writable_conversation(me, conversation_id).await?;
         let mut message = self
             .repo
             .get(conversation_id, message_id)
@@ -321,7 +327,7 @@ impl MessageService {
         if !is_valid_emoji(emoji) {
             return Err(ApiError::bad_request("bad_emoji", "not an emoji"));
         }
-        let conversation = self.member_conversation(me, conversation_id).await?;
+        let conversation = self.writable_conversation(me, conversation_id).await?;
         if !self.reaction_allowed(me, now) {
             return Err(ApiError::TooManyRequests);
         }
@@ -466,6 +472,17 @@ impl MessageService {
             .ok_or_else(|| {
                 ApiError::bad_request("conversation_not_found", "conversation not found")
             })
+    }
+
+    // INVARIANT: a block stops new DM messages and reactions both ways. Groups are not affected.
+    async fn writable_conversation(
+        &self,
+        me: i64,
+        conversation_id: i64,
+    ) -> Result<ConversationRecord, ApiError> {
+        let conversation = self.member_conversation(me, conversation_id).await?;
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
+        Ok(conversation)
     }
 }
 
@@ -784,16 +801,19 @@ mod tests {
         repo: Arc<FakeMessages>,
         conversations: Arc<FakeConversations>,
         events: Arc<FakeEvents>,
+        blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
         let repo = Arc::new(FakeMessages::default());
         let events = Arc::new(FakeEvents::default());
         let conversations = Arc::new(FakeConversations::default());
+        let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let svc = MessageService::new(
             repo.clone(),
             Arc::new(FakeReactions::default()),
             conversations.clone(),
+            blocks.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
             Arc::new(NoAttachments),
@@ -803,6 +823,7 @@ mod tests {
             repo,
             conversations,
             events,
+            blocks,
         }
     }
 
@@ -1246,5 +1267,50 @@ mod tests {
         let history = t.svc.history(BOB, DM, None, 50).await.unwrap();
         assert_eq!(history.len(), 1);
         assert_eq!(history[0].reply_to, original.id);
+    }
+
+    #[tokio::test]
+    async fn a_block_stops_dm_messages_and_reactions_both_ways() {
+        let t = setup();
+        let m = t.send(ALICE, "hi").await;
+        t.blocks.block(BOB, ALICE).await.unwrap();
+
+        for from in [ALICE, BOB] {
+            let err = t
+                .svc
+                .send(from, DM, b"again".to_vec(), &[], 0, &format!("b-{from}"))
+                .await
+                .unwrap_err();
+            assert_eq!(err.describe().1, "cannot_message");
+        }
+        let err = t
+            .svc
+            .react(ALICE, DM, m.id, THUMBS, true)
+            .await
+            .unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+
+        t.blocks.unblock(BOB, ALICE).await.unwrap();
+        t.send(ALICE, "back").await;
+    }
+
+    #[tokio::test]
+    async fn a_block_stops_dm_edits() {
+        let t = setup();
+        let m = t.send(ALICE, "hi").await;
+        t.blocks.block(BOB, ALICE).await.unwrap();
+
+        let err = t
+            .svc
+            .edit(ALICE, DM, m.id, b"new harassment".to_vec())
+            .await
+            .unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+
+        t.blocks.unblock(BOB, ALICE).await.unwrap();
+        t.svc
+            .edit(ALICE, DM, m.id, b"fixed".to_vec())
+            .await
+            .unwrap();
     }
 }

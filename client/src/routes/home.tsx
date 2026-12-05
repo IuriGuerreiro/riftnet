@@ -8,6 +8,7 @@ import { ControlBanner } from "@/call/SharePlay";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
 import { ProfileCardHost } from "@/features/profile/ProfileCard";
+import { ReportDialogHost } from "@/features/safety/ReportDialog";
 import { ServerSidebar } from "@/features/servers/ServerSidebar";
 import { ServerPanel } from "@/features/servers/ServerView";
 import {
@@ -93,6 +94,7 @@ export function HomePage() {
         <SettingsScreen tab={settings} onTab={setSettings} onClose={() => setSettings(null)} />
       )}
       <ProfileCardHost />
+      <ReportDialogHost />
       {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
 
       <ConnectionBanner />

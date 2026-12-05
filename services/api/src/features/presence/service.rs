@@ -12,6 +12,7 @@ use crate::common::events::EventBus;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
+use crate::features::safety::repository::BlockRepo;
 use crate::features::settings::{PresencePreference, PresenceSettings};
 
 pub const MAX_PRESENCE_IDS: usize = 200;
@@ -21,6 +22,7 @@ pub struct PresenceService {
     preferences: Arc<dyn PreferenceRepository>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
 }
 
@@ -30,6 +32,7 @@ impl PresenceService {
         preferences: Arc<dyn PreferenceRepository>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
@@ -37,6 +40,7 @@ impl PresenceService {
             preferences,
             friends,
             conversations,
+            blocks,
             events,
         }
     }
@@ -285,28 +289,61 @@ impl PresenceService {
         }
     }
 
-    async fn announce(&self, user_id: i64, change: Change) -> anyhow::Result<()> {
-        let mut receivers: Vec<i64> = self.audience(user_id).await?.into_iter().collect();
-        receivers.push(user_id);
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::PresenceUpdated(update(
-                user_id,
-                Snapshot {
-                    status: change.after,
-                    revision: change.revision,
-                    preference_loaded: change.preference_loaded,
-                },
-            ))),
-        };
-        self.events
-            .publish_to_users(&receivers, envelope.encode_to_vec().into())
-            .await?;
+    // SAFETY: a hidden user is sent as offline at the current revision, like going
+    // invisible, so the client drops a stale dot without learning about the block.
+    #[tracing::instrument(name = "presence.refresh_pair", skip_all)]
+    pub async fn refresh_pair(&self, a: i64, b: i64) {
+        if let Err(err) = self.try_refresh_pair(a, b).await {
+            tracing::warn!(error = %err, "presence pair refresh failed");
+        }
+    }
+
+    async fn try_refresh_pair(&self, a: i64, b: i64) -> anyhow::Result<()> {
+        // SAFETY: only a pair that shares a chat can have a dot on screen. Pushing to
+        // anyone else would be an unexplained event that hints at the block.
+        let chats = self.conversations.list_for_user(a).await?;
+        if !chats.iter().any(|c| c.member_ids.contains(&b)) {
+            return Ok(());
+        }
+        let blocked = self.blocks.between(a, b).await?;
+        let snapshots = self.store.snapshots(&[a, b]).await?;
+        for ((subject, viewer), mut snapshot) in [(a, b), (b, a)].into_iter().zip(snapshots) {
+            if blocked || !snapshot.preference_loaded {
+                snapshot.status = super::models::Status::Offline;
+            }
+            self.push(&[viewer], subject, snapshot).await?;
+        }
         Ok(())
     }
 
+    async fn push(
+        &self,
+        receivers: &[i64],
+        user_id: i64,
+        snapshot: Snapshot,
+    ) -> anyhow::Result<()> {
+        let envelope = Envelope {
+            id: 0,
+            payload: Some(Payload::PresenceUpdated(update(user_id, snapshot))),
+        };
+        self.events
+            .publish_to_users(receivers, envelope.encode_to_vec().into())
+            .await
+    }
+
+    async fn announce(&self, user_id: i64, change: Change) -> anyhow::Result<()> {
+        let mut receivers: Vec<i64> = self.audience(user_id).await?.into_iter().collect();
+        receivers.push(user_id);
+        let snapshot = Snapshot {
+            status: change.after,
+            revision: change.revision,
+            preference_loaded: change.preference_loaded,
+        };
+        self.push(&receivers, user_id, snapshot).await
+    }
+
     async fn audience(&self, user_id: i64) -> Result<HashSet<i64>, ApiError> {
-        audience(&*self.friends, &*self.conversations, user_id).await
+        audience(&*self.friends, &*self.conversations, &*self.blocks, user_id).await
     }
 }
 
@@ -518,6 +555,7 @@ mod tests {
             Arc::new(TestPreferences),
             Arc::new(friends),
             Arc::new(conversations),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
         Setup {
@@ -778,6 +816,7 @@ mod tests {
             preferences.clone(),
             t.service.friends.clone(),
             t.service.conversations.clone(),
+            t.service.blocks.clone(),
             t.events.clone(),
         ));
         (

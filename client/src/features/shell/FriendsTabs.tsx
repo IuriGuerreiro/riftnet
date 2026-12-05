@@ -1,4 +1,4 @@
-import { Inbox, PhoneCall, UserPlus } from "lucide-react";
+import { ChevronDown, Inbox, PhoneCall, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { Friend } from "@/api/types";
@@ -14,6 +14,7 @@ import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { PresenceStatus, usePresence } from "@/stores/presence";
 import { fromJson, nameOf, useProfiles } from "@/stores/profiles";
+import { useSafety } from "@/stores/safety";
 import { useUi } from "@/stores/ui";
 
 import { SectionLabel } from "./parts";
@@ -225,6 +226,47 @@ export function FriendsTab() {
           {onlineOnly ? "No one's around right now." : "Add someone by username to get started."}
         </p>
       )}
+      <BlockedList />
+    </>
+  );
+}
+
+function BlockedList() {
+  const blocked = useSafety((s) => s.blocked);
+  const unblock = useSafety((s) => s.unblock);
+  const profiles = useProfiles((s) => s.byId);
+  const [open, setOpen] = useState(false);
+  if (blocked.length === 0) return null;
+
+  return (
+    <>
+      <SectionLabel
+        action={
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? "Hide blocked users" : "Show blocked users"}
+            onClick={() => setOpen(!open)}
+            className="hover:text-foreground"
+          >
+            <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
+          </button>
+        }
+      >
+        Blocked — {blocked.length}
+      </SectionLabel>
+      {open &&
+        blocked.map((b) => (
+          <div key={b.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+            <Avatar userId={b.id} size="xs" />
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              {nameOf(profiles[b.id] ?? fromJson(b))}
+            </span>
+            <button type="button" onClick={() => void unblock(b.id)} className={smallButton}>
+              Unblock
+            </button>
+          </div>
+        ))}
     </>
   );
 }

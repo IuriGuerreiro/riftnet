@@ -33,6 +33,7 @@ pub trait CallStore: Send + Sync {
     ) -> Option<(Call, Option<Participant>)>;
     async fn with_connection(&self, connection_id: u64) -> Vec<Call>;
     async fn with_user(&self, user_id: i64) -> Vec<Call>;
+    async fn with_member(&self, user_id: i64) -> Vec<Call>;
     async fn with_peer(&self, peer_id: u64) -> Vec<Call>;
 }
 
@@ -128,6 +129,16 @@ impl CallStore for MemoryCallStore {
             .collect();
         calls.sort_by_key(|c| std::cmp::Reverse(c.id));
         calls
+    }
+
+    async fn with_member(&self, user_id: i64) -> Vec<Call> {
+        self.calls
+            .lock()
+            .unwrap()
+            .values()
+            .filter(|c| c.member_ids.contains(&user_id))
+            .cloned()
+            .collect()
     }
 
     async fn with_connection(&self, connection_id: u64) -> Vec<Call> {

@@ -13,8 +13,11 @@ use super::models::{
 use super::repository::AttachmentRepo;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
+use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::messages::models::{MAX_ATTACHMENTS, MessageAttachment, is_media_type};
+use crate::features::safety::guard;
+use crate::features::safety::repository::BlockRepo;
 
 #[async_trait]
 pub trait AttachmentLinker: Send + Sync {
@@ -52,6 +55,7 @@ pub struct NewUpload<'a> {
 pub struct AttachmentService {
     repo: Arc<dyn AttachmentRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     store: Arc<dyn FileStore>,
     ids: Arc<Snowflake>,
     limits: Limits,
@@ -62,6 +66,7 @@ impl AttachmentService {
     pub fn new(
         repo: Arc<dyn AttachmentRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         store: Arc<dyn FileStore>,
         ids: Arc<Snowflake>,
         limits: Limits,
@@ -69,6 +74,7 @@ impl AttachmentService {
         Self {
             repo,
             conversations,
+            blocks,
             store,
             ids,
             limits,
@@ -87,7 +93,8 @@ impl AttachmentService {
         let filename = clean_filename(new.filename)?;
         let content_type = clean_content_type(new.content_type);
         let blake3 = parse_hash(new.blake3_hex)?;
-        self.check_member(me, new.conversation_id).await?;
+        let conversation = self.check_member(me, new.conversation_id).await?;
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
 
         let id = self.ids.next_id() as i64;
         let object_key = object_key(new.conversation_id, id);
@@ -296,12 +303,15 @@ impl AttachmentService {
     }
 
     // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.
-    async fn check_member(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+    async fn check_member(
+        &self,
+        me: i64,
+        conversation_id: i64,
+    ) -> Result<ConversationRecord, ApiError> {
         self.conversations
             .get(conversation_id)
             .await?
             .filter(|c| c.member_ids.contains(&me))
-            .map(|_| ())
             .ok_or(ApiError::NotFound)
     }
 
@@ -462,6 +472,7 @@ mod tests {
     use super::*;
     use crate::common::error::RepoError;
     use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
@@ -728,6 +739,7 @@ mod tests {
         let svc = AttachmentService::new(
             repo.clone(),
             Arc::new(FakeConversations),
+            Arc::new(MemoryBlockRepo::default()),
             store.clone(),
             Arc::new(Snowflake::new(1)),
             Limits {
@@ -1064,5 +1076,17 @@ mod tests {
         assert_eq!(preview_ttl(5_000, 0), Some(Duration::from_secs(5)));
         assert_eq!(preview_ttl(0, 0), None);
         assert_eq!(preview_ttl(0, 1), None);
+    }
+
+    #[tokio::test]
+    async fn a_block_stops_new_dm_uploads() {
+        let (svc, _, _) = service(100 << 20);
+        let h = blake3::hash(b"hello").to_hex();
+        svc.blocks.block(BOB, ALICE).await.unwrap();
+        let err = svc.start(ALICE, upload(5, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+
+        svc.blocks.unblock(BOB, ALICE).await.unwrap();
+        svc.start(ALICE, upload(5, &h)).await.unwrap();
     }
 }

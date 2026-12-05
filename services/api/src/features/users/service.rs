@@ -15,6 +15,7 @@ use crate::common::storage::FileStore;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
+use crate::features::safety::repository::BlockRepo;
 
 pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
@@ -37,6 +38,7 @@ pub struct UserService {
     store: Arc<dyn FileStore>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     image_slots: Arc<Semaphore>,
 }
@@ -47,6 +49,7 @@ impl UserService {
         store: Arc<dyn FileStore>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
@@ -54,6 +57,7 @@ impl UserService {
             store,
             friends,
             conversations,
+            blocks,
             events,
             image_slots: Arc::new(Semaphore::new(IMAGES_IN_FLIGHT)),
         }
@@ -242,7 +246,7 @@ impl UserService {
 
     async fn announce(&self, user: &User) {
         let mut receivers: Vec<i64> =
-            match audience(&*self.friends, &*self.conversations, user.id).await {
+            match audience(&*self.friends, &*self.conversations, &*self.blocks, user.id).await {
                 Ok(set) => set.into_iter().collect(),
                 Err(err) => {
                     tracing::warn!(error = ?err, "profile push skipped: audience lookup failed");
@@ -670,6 +674,7 @@ mod tests {
                 member_ids: vec![ANA, CAT],
                 last_message_at: 0,
             }])),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
         Setup { svc, store, events }
