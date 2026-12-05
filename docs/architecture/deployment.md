@@ -204,11 +204,12 @@ The `design/` mock app was removed after its screens moved into `client/`. Its C
 
 ## Update / redeploy
 
-- **API and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
-- **Web**: not automated. On the server: `up -d --build --no-deps web`.
+- **API, web and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
+  Web needs a one-time setup on the main box (see below).
+  The web build reads the `PROD_API_HTTP` and `PROD_API_WS` repository variables.
 - **Desktop app**: see section 5.
 - **Landing site**: merge `main` into `prod`. Cloudflare Workers Builds does the rest.
-- Changing the domain: rebuild `web` and the desktop app (URLs baked in).
+- Changing the domain: update `PROD_API_HTTP` and `PROD_API_WS`, then redeploy web and rebuild the desktop app (URLs baked in).
 
 Always pass `--no-deps <service>`. A plain `up -d --build` would replace the
 deployed API with a local build.
@@ -241,7 +242,10 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
 
    ```sh
    sudo infra/prod/setup-deploy.sh api /path/to/live/infra/prod/.env
+   sudo infra/prod/setup-deploy.sh web /path/to/live/infra/prod/.env
    ```
+
+   Web installs into `/opt/adept-deploy-web`, so the API setup is untouched.
 
    The script also sets `ip_nonlocal_bind`, so NATS can start before Tailscale
    after a reboot. `.env` is used where it is. Keep that folder.

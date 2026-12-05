@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Sets up one machine for CI deploys. Safe to run again. Restarts nothing.
-# Usage: sudo infra/prod/setup-deploy.sh api|media /absolute/path/to/live/.env
+# Usage: sudo infra/prod/setup-deploy.sh api|web|media /absolute/path/to/live/.env
+# api and web share a machine; each gets its own folder and sudo rule.
 set -euo pipefail
 umask 022
 
@@ -9,7 +10,6 @@ fail() { echo "ERROR: $*" >&2; exit 1; }
 service=${1:-}
 env_file=${2:-}
 here=$(dirname -- "$(realpath -- "$0")")
-target=/opt/adept-deploy
 
 [[ $EUID == 0 ]] || fail 'Run with sudo.'
 [[ "$env_file" =~ ^/[A-Za-z0-9._/-]+$ && -s "$env_file" ]] || fail 'Give the absolute path of the live .env.'
@@ -24,12 +24,25 @@ case "$service" in
     [[ -n "$domain" ]] || fail "DOMAIN is missing in $env_file."
     health_url="https://api.$domain/health"
     ;;
+  web)
+    project=discord2-prod wait_seconds=90
+    compose="$here/compose.yml" override="$here/compose.web-deploy.yml"
+    domain=$(sed -nE 's/^DOMAIN=([A-Za-z0-9.-]+).*/\1/p' "$env_file")
+    [[ -n "$domain" ]] || fail "DOMAIN is missing in $env_file."
+    health_url="https://app.$domain/health"
+    ;;
   media)
     project=discord2-media wait_seconds=90 health_url=
     compose="$here/media/compose.yml" override="$here/media/compose.deploy.yml"
     ;;
-  *) fail 'Usage: setup-deploy.sh api|media /absolute/path/to/live/.env' ;;
+  *) fail 'Usage: setup-deploy.sh api|web|media /absolute/path/to/live/.env' ;;
 esac
+
+# api and media keep the original folder name so existing setups still work.
+target=/opt/adept-deploy sudo_rule=/etc/sudoers.d/adept-deploy
+if [[ "$service" == web ]]; then
+  target=/opt/adept-deploy-web sudo_rule=/etc/sudoers.d/adept-deploy-web
+fi
 
 [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service") ]] \
   || fail "No $service container in project $project on this machine."
@@ -68,7 +81,7 @@ rule=$(mktemp)
 trap 'rm -f -- "${rule:?}"' EXIT
 echo "adept-deploy ALL=(root) NOPASSWD: $target/deploy.sh \"\"" > "$rule"
 visudo -cqf "$rule" || fail 'The sudo rule is invalid.'
-install -o root -g root -m 0440 "$rule" /etc/sudoers.d/adept-deploy
+install -o root -g root -m 0440 "$rule" "$sudo_rule"
 
 echo status | "$target/deploy.sh"
 echo "Done. $service is ready for CI deploys."
