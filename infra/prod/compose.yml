@@ -24,6 +24,10 @@ services:
       args:
         VITE_API_HTTP: https://api.${DOMAIN}
         VITE_API_WS: wss://api.${DOMAIN}/ws
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 10s
+      retries: 6
     networks: [edge]
 
   api:
