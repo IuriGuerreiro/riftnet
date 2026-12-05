@@ -10,21 +10,18 @@ use crate::config::OAuthClient;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProviderKind {
     Google,
-    GitHub,
 }
 
 impl ProviderKind {
     pub fn name(self) -> &'static str {
         match self {
             Self::Google => "google",
-            Self::GitHub => "github",
         }
     }
 
     pub fn parse(name: &str) -> Option<Self> {
         match name {
             "google" => Some(Self::Google),
-            "github" => Some(Self::GitHub),
             _ => None,
         }
     }
@@ -50,11 +47,6 @@ impl Endpoints {
                 authorize: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
                 api: "https://openidconnect.googleapis.com".into(),
-            },
-            ProviderKind::GitHub => Self {
-                authorize: "https://github.com/login/oauth/authorize".into(),
-                token: "https://github.com/login/oauth/access_token".into(),
-                api: "https://api.github.com".into(),
             },
         }
     }
@@ -86,23 +78,16 @@ impl Provider {
     }
 
     pub fn authorize_url(&self, callback: &str, state: &str, verifier: &str) -> String {
-        let scope = match self.kind {
-            ProviderKind::Google => "openid email",
-            ProviderKind::GitHub => "read:user user:email",
-        };
         let mut url = reqwest::Url::parse(&self.endpoints.authorize).expect("valid authorize URL");
         url.query_pairs_mut()
             .append_pair("client_id", &self.client.id)
             .append_pair("redirect_uri", callback)
             .append_pair("response_type", "code")
-            .append_pair("scope", scope)
+            .append_pair("scope", "openid email")
             .append_pair("state", state)
             .append_pair("code_challenge", &pkce_challenge(verifier))
-            .append_pair("code_challenge_method", "S256");
-        if self.kind == ProviderKind::Google {
-            url.query_pairs_mut()
-                .append_pair("prompt", "select_account");
-        }
+            .append_pair("code_challenge_method", "S256")
+            .append_pair("prompt", "select_account");
         url.into()
     }
 
@@ -136,7 +121,6 @@ impl Provider {
             .await?;
         match self.kind {
             ProviderKind::Google => self.google_identity(&token.access_token).await,
-            ProviderKind::GitHub => self.github_identity(&token.access_token).await,
         }
     }
 
@@ -170,27 +154,6 @@ impl Provider {
             subject: info.sub,
             email: info.email,
             email_verified: info.email_verified,
-        })
-    }
-
-    async fn github_identity(&self, token: &str) -> anyhow::Result<Identity> {
-        #[derive(Deserialize)]
-        struct User {
-            id: u64,
-        }
-        #[derive(Deserialize)]
-        struct Email {
-            email: String,
-            primary: bool,
-            verified: bool,
-        }
-        let user: User = self.get("/user", token).await?;
-        let emails: Vec<Email> = self.get("/user/emails", token).await?;
-        let primary = emails.into_iter().find(|e| e.primary);
-        Ok(Identity {
-            subject: user.id.to_string(),
-            email_verified: primary.as_ref().is_some_and(|e| e.verified),
-            email: primary.map(|e| e.email),
         })
     }
 }
@@ -229,7 +192,7 @@ mod tests {
     #[test]
     fn authorize_url_carries_state_and_challenge() {
         let p = Provider::new(
-            ProviderKind::GitHub,
+            ProviderKind::Google,
             OAuthClient {
                 id: "cid".into(),
                 secret: "unused".into(),
@@ -274,37 +237,6 @@ mod tests {
                 Json(json!({ "access_token": "at" }))
             },
         )
-    }
-
-    #[tokio::test]
-    async fn github_uses_primary_verified_email() {
-        let base = mock(
-            Router::new()
-                .route("/token", token_route())
-                .route("/user", get(|| async { Json(json!({ "id": 42 })) }))
-                .route(
-                    "/user/emails",
-                    get(|| async {
-                        Json(json!([
-                            { "email": "old@example.com", "primary": false, "verified": true },
-                            { "email": "me@example.com", "primary": true, "verified": true },
-                        ]))
-                    }),
-                ),
-        )
-        .await;
-        let id = provider(ProviderKind::GitHub, &base)
-            .identity("the-code", "https://api/cb", "ver")
-            .await
-            .unwrap();
-        assert_eq!(
-            id,
-            Identity {
-                subject: "42".into(),
-                email: Some("me@example.com".into()),
-                email_verified: true,
-            }
-        );
     }
 
     #[tokio::test]

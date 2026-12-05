@@ -7,11 +7,10 @@ import { useAuth } from "../stores/auth";
 import { http } from "./http";
 import type { Session } from "./types";
 
-export type OAuthProvider = "google" | "github";
+export type OAuthProvider = "google";
 
 export const PROVIDER_LABEL: Record<OAuthProvider, string> = {
   google: "Google",
-  github: "GitHub",
 };
 
 const VERIFIER_KEY = "riftnet.oauth.verifier";

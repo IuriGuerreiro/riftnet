@@ -166,7 +166,7 @@ function ChangePassword() {
         <p className="text-sm text-muted-foreground">
           {hasPassword
             ? "Changing it logs you out on every other device."
-            : "You log in with Google or GitHub. Set a password to also log in with your email."}
+            : "You log in with Google. Set a password to also log in with your email."}
         </p>
       </div>
       <form onSubmit={onSubmit} noValidate className="grid max-w-md gap-4">

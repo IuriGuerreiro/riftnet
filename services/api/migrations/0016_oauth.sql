@@ -1,4 +1,4 @@
--- Google / GitHub login. See docs/architecture/identity-auth.md.
+-- Google login. See docs/architecture/identity-auth.md.
 CREATE TABLE oauth_identities (
     provider    TEXT NOT NULL,
     subject     TEXT NOT NULL,                     -- the provider's stable user id
