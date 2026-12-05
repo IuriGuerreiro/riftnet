@@ -12,6 +12,6 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app /usr/local/bin/app
-# Runs as root for now: it shares the secrets volume with Zitadel.
+# Runs as root for now: the secrets volume is root-owned.
 ENV APP_ENV=production LOG_FORMAT=json
 ENTRYPOINT ["/usr/local/bin/app"]

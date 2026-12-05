@@ -96,10 +96,10 @@ jobs:
         with:
           command: check advisories bans licenses sources
       - uses: pnpm/action-setup@v4
+      # No pnpm cache here: nothing is installed, so a cache miss fails the save step.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
       - run: pnpm audit --prod
 
   images:

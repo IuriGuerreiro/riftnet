@@ -317,17 +317,8 @@ mod tests {
 
     #[async_trait]
     impl UserRepo for FakeUserRepo {
-        async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
         async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
             Ok(self.users.iter().find(|u| u.id == id).cloned())
-        }
-        async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
-            Ok(None)
         }
         async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
             Ok(self
@@ -351,9 +342,6 @@ mod tests {
             _: i64,
             _: i64,
         ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
             unimplemented!()
         }
         async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
@@ -403,7 +391,6 @@ mod tests {
     fn user(id: i64, name: &str) -> User {
         User {
             id,
-            zitadel_id: format!("z{id}"),
             username: Some(name.into()),
             display_name: None,
             bio: None,
