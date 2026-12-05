@@ -9,6 +9,7 @@ use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGO
 use super::repository::FriendRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
+use crate::features::safety::guard;
 use crate::features::safety::models::blocked_friend_request;
 use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
@@ -75,9 +76,7 @@ impl FriendService {
             ));
         }
 
-        if self.blocks.between(me, target.id).await? {
-            return Err(blocked_friend_request());
-        }
+        guard::check_pair(&*self.blocks, me, target.id, blocked_friend_request).await?;
 
         if let Some(existing) = self.repo.find(me, target.id).await? {
             return self.answer_existing(me, target, existing).await;
@@ -110,9 +109,7 @@ impl FriendService {
             .find_by_id(requester_id)
             .await?
             .ok_or(ApiError::NotFound)?;
-        if self.blocks.between(me, requester_id).await? {
-            return Err(ApiError::NotFound);
-        }
+        guard::check_pair(&*self.blocks, me, requester_id, || ApiError::NotFound).await?;
         match self.repo.accept(me, requester_id).await? {
             Some(row) => {
                 self.announce(&row, me, requester_id).await;

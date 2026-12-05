@@ -13,10 +13,10 @@ use super::models::{
 use super::repository::AttachmentRepo;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
-use crate::features::conversations::models::Kind;
+use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::messages::models::{MAX_ATTACHMENTS, MessageAttachment, is_media_type};
-use crate::features::safety::models::blocked_dm;
+use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 
 #[async_trait]
@@ -301,29 +301,21 @@ impl AttachmentService {
         }
     }
 
-    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.
     async fn check_writable(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
-        let conversation = self
-            .conversations
-            .get(conversation_id)
-            .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or(ApiError::NotFound)?;
-        if conversation.kind == Kind::Dm
-            && let Some(&other) = conversation.member_ids.iter().find(|id| **id != me)
-            && self.blocks.between(me, other).await?
-        {
-            return Err(blocked_dm());
-        }
-        Ok(())
+        let conversation = self.check_member(me, conversation_id).await?;
+        guard::check_dm(&*self.blocks, me, &conversation).await
     }
 
-    async fn check_member(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.
+    async fn check_member(
+        &self,
+        me: i64,
+        conversation_id: i64,
+    ) -> Result<ConversationRecord, ApiError> {
         self.conversations
             .get(conversation_id)
             .await?
             .filter(|c| c.member_ids.contains(&me))
-            .map(|_| ())
             .ok_or(ApiError::NotFound)
     }
 

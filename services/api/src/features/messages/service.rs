@@ -16,9 +16,9 @@ use super::repository::{MessageRepo, ReactionRepo};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::attachments::service::AttachmentLinker;
-use crate::features::conversations::models::{ConversationRecord, Kind};
+use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
-use crate::features::safety::models::blocked_dm;
+use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 
 #[derive(Debug, Default)]
@@ -481,12 +481,7 @@ impl MessageService {
         conversation_id: i64,
     ) -> Result<ConversationRecord, ApiError> {
         let conversation = self.member_conversation(me, conversation_id).await?;
-        if conversation.kind == Kind::Dm
-            && let Some(&other) = conversation.member_ids.iter().find(|id| **id != me)
-            && self.blocks.between(me, other).await?
-        {
-            return Err(blocked_dm());
-        }
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
         Ok(conversation)
     }
 }

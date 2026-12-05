@@ -14,6 +14,7 @@ use super::repository::{ConversationRepo, ReadStateRepo, UnreadCounter};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::calls::service::CallService;
+use crate::features::safety::guard;
 use crate::features::safety::models::blocked_dm;
 use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
@@ -67,9 +68,7 @@ impl ConversationService {
                 "you can't DM yourself",
             ));
         }
-        if self.blocks.between(me, other.id).await? {
-            return Err(blocked_dm());
-        }
+        guard::check_pair(&*self.blocks, me, other.id, blocked_dm).await?;
 
         let record = self
             .repo
@@ -328,13 +327,10 @@ impl ConversationService {
 
     // INVARIANT: a block can't be bypassed by pulling the other person into a group.
     async fn check_can_add(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
-        if other_id != me && self.blocks.between(me, other_id).await? {
-            return Err(ApiError::bad_request(
-                "cannot_add_member",
-                "couldn't add that user to the group",
-            ));
-        }
-        Ok(())
+        guard::check_pair(&*self.blocks, me, other_id, || {
+            ApiError::bad_request("cannot_add_member", "couldn't add that user to the group")
+        })
+        .await
     }
 
     async fn find_user(&self, username: &str) -> Result<User, ApiError> {

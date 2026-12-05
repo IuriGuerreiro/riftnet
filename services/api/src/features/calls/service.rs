@@ -14,7 +14,7 @@ use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::conversations::models::Kind;
 use crate::features::conversations::repository::ConversationRepo;
-use crate::features::safety::models::blocked_dm;
+use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 
 pub struct CallService {
@@ -55,12 +55,7 @@ impl CallService {
             .ok_or_else(|| {
                 ApiError::bad_request("conversation_not_found", "conversation not found")
             })?;
-        if conversation.kind == Kind::Dm
-            && let Some(&other) = conversation.member_ids.iter().find(|id| **id != me)
-            && self.blocks.between(me, other).await?
-        {
-            return Err(blocked_dm());
-        }
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
 
         let call = Call {
             revision: 1,
@@ -68,7 +63,7 @@ impl CallService {
             conversation_id,
             caller_id: me,
             state: CallState::Ringing,
-            member_ids: conversation.member_ids,
+            member_ids: conversation.member_ids.clone(),
             participants: Vec::new(),
             control: None,
         };
@@ -84,7 +79,7 @@ impl CallService {
         }
         // INVARIANT: a block that landed between the first check and the insert
         // may have run end_dm_call before this call existed, so check again.
-        if let Err(e) = self.check_dm_open(me, &call).await {
+        if let Err(e) = guard::check_dm(&*self.blocks, me, &conversation).await {
             self.end(call.id, EndReason::Hangup).await;
             return Err(e);
         }
@@ -469,23 +464,10 @@ impl CallService {
     // INVARIANT: leave and decline use member_call, so a user can always get out of a call.
     async fn open_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
         let call = self.member_call(me, call_id).await?;
-        self.check_dm_open(me, &call).await?;
-        Ok(call)
-    }
-
-    async fn check_dm_open(&self, me: i64, call: &Call) -> Result<(), ApiError> {
-        if call.member_ids.len() == 2
-            && let Some(&other) = call.member_ids.iter().find(|id| **id != me)
-            && self.blocks.between(me, other).await?
-            && self
-                .conversations
-                .get(call.conversation_id)
-                .await?
-                .is_some_and(|c| c.kind == Kind::Dm)
-        {
-            return Err(blocked_dm());
+        if let Some(conversation) = self.conversations.get(call.conversation_id).await? {
+            guard::check_dm(&*self.blocks, me, &conversation).await?;
         }
-        Ok(())
+        Ok(call)
     }
 
     async fn member_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
