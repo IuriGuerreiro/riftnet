@@ -5,6 +5,7 @@ const EVENTS = new Set([
   "share-play://revoked",
   "updates://progress",
   "display-media://pick",
+  "display-media://thumbnails",
 ]);
 
 contextBridge.exposeInMainWorld("riftnet", {

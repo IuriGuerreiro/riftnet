@@ -1,24 +1,11 @@
-import { AppWindow,Monitor } from "lucide-react";
+import { AppWindow, Monitor } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import { Button, Modal } from "@/components/form";
 import { cn } from "@/lib/utils";
 
 import { invoke, isDesktop, listen } from "../../platform/desktop";
-
-export interface PickSource {
-  id: string;
-  name: string;
-  kind: "screen" | "window";
-  thumbnail: string | null;
-  icon: string | null;
-}
-
-export interface PickRequest {
-  requestId: string;
-  audio: boolean;
-  sources: PickSource[];
-}
+import { type PickRequest, type ThumbnailUpdate, withThumbnails } from "./pickerState";
 
 function choose(requestId: string, sourceId: string | null) {
   void invoke("display_media_choose", { requestId, sourceId }).catch(() => {});
@@ -46,9 +33,17 @@ export function ScreenPicker() {
       if (cancelled) o();
       else off = o;
     });
+    let offThumbs: (() => void) | undefined;
+    void listen("display-media://thumbnails", (payload) => {
+      setRequest((prev) => (prev ? withThumbnails(prev, payload as ThumbnailUpdate) : prev));
+    }).then((o) => {
+      if (cancelled) o();
+      else offThumbs = o;
+    });
     return () => {
       cancelled = true;
       off?.();
+      offThumbs?.();
     };
   }, []);
 

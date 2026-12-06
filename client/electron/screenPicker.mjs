@@ -1,6 +1,7 @@
 import { desktopCapturer } from "electron";
 
 export const PICK_EVENT = "display-media://pick";
+export const THUMBS_EVENT = "display-media://thumbnails";
 const PICK_TIMEOUT_MS = 120_000;
 
 // WARN: on Wayland the xdg portal shows its own picker; a second in-app picker would double-prompt.
@@ -26,20 +27,48 @@ function withTimeout(promise) {
   });
 }
 
-// WARN: thumbnail capture can hang on some X servers; fall back to a list without thumbnails.
+// WARN: capture can hang on some X servers; retry with different options, or Electron joins the stuck call.
 async function getSources(options) {
   const sources = await withTimeout(desktopCapturer.getSources(options));
   if (sources) return sources;
+  const { width } = options.thumbnailSize;
+  const retrySize = width > 16 ? { width: 0, height: 0 } : { width: 16, height: 9 };
   const plain = await withTimeout(
-    desktopCapturer.getSources({ ...options, thumbnailSize: { width: 0, height: 0 } }),
+    desktopCapturer.getSources({ ...options, fetchWindowIcons: false, thumbnailSize: retrySize }),
   );
   if (plain) return plain;
   throw new Error("desktopCapturer.getSources timed out");
 }
 
+function imageUrl(image) {
+  return image && !image.isEmpty() ? image.toDataURL() : null;
+}
+
 export function screenPicker() {
   const pending = new Map();
   let nextId = 0;
+  let generation = 0;
+
+  async function sendThumbnails(frame, requestId) {
+    const kinds = [
+      { types: ["screen"], thumbnailSize: { width: 320, height: 180 } },
+      { types: ["window"], thumbnailSize: { width: 320, height: 180 }, fetchWindowIcons: true },
+    ];
+    await Promise.all(
+      kinds.map(async (options) => {
+        const sources = await getSources(options).catch(() => []);
+        if (!pending.has(requestId) || frame.isDestroyed?.()) return;
+        frame.send(THUMBS_EVENT, {
+          requestId,
+          sources: sources.map((s) => ({
+            id: s.id,
+            thumbnail: imageUrl(s.thumbnail),
+            icon: imageUrl(s.appIcon),
+          })),
+        });
+      }),
+    );
+  }
 
   function finish(requestId, choice) {
     const p = pending.get(requestId);
@@ -68,11 +97,15 @@ export function screenPicker() {
         done(source);
         return;
       }
+      const gen = generation;
       const sources = await getSources({
         types: ["screen", "window"],
-        thumbnailSize: { width: 320, height: 180 },
-        fetchWindowIcons: true,
+        thumbnailSize: { width: 0, height: 0 },
       });
+      if (gen !== generation || !request.frame || request.frame.isDestroyed?.()) {
+        done(null);
+        return;
+      }
       if (sources.length === 0) {
         done(null);
         return;
@@ -89,10 +122,11 @@ export function screenPicker() {
           id: s.id,
           name: s.name,
           kind: s.id.startsWith("screen:") ? "screen" : "window",
-          thumbnail: s.thumbnail.isEmpty() ? null : s.thumbnail.toDataURL(),
-          icon: s.appIcon && !s.appIcon.isEmpty() ? s.appIcon.toDataURL() : null,
+          thumbnail: null,
+          icon: null,
         })),
       });
+      void sendThumbnails(request.frame, requestId);
       const sourceId = await choice;
       const p = sources.find((s) => s.id === sourceId);
       done(p ?? null);
@@ -104,6 +138,7 @@ export function screenPicker() {
   return {
     handle,
     cancelAll() {
+      generation++;
       for (const id of [...pending.keys()]) finish(id, null);
     },
     commands: {
