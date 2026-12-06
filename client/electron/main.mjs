@@ -16,11 +16,8 @@ import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
 
-// WARN: the dev URL is honoured only in unpackaged runs, or any env var could load a page with the bridge.
 const DEV_ORIGIN =
-  !app.isPackaged && process.env.ELECTRON_DEV_URL
-    ? new URL(process.env.ELECTRON_DEV_URL).origin
-    : null;
+  !app.isPackaged && process.env.ELECTRON_DEV_URL ? originOf(process.env.ELECTRON_DEV_URL) : null;
 const DIST = path.join(import.meta.dirname, "..", "dist");
 const APP_ORIGIN = "app://riftnet";
 
@@ -41,9 +38,11 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 }
 
+// WARN: URL.origin is "null" for custom schemes like app://, so build it from protocol + host.
 function originOf(url) {
   try {
-    return new URL(url).origin;
+    const u = new URL(url);
+    return u.host ? `${u.protocol}//${u.host}` : null;
   } catch {
     return null;
   }
