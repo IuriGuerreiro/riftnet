@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createRequire } from "node:module";
 import {
   copyFileSync,
   existsSync,
@@ -90,15 +91,11 @@ function pack() {
   ];
   if (process.env.RELEASE_NOTES?.trim())
     overrides.push(`-c.releaseInfo.releaseNotes=${process.env.RELEASE_NOTES.trim()}`);
-  execFileSync(
-    "pnpm",
-    ["exec", "electron-builder", t.flag, t.target, "--publish", "never", ...overrides],
-    {
-      cwd: client,
-      stdio: "inherit",
-      shell: process.platform === "win32",
-    },
-  );
+  const cli = createRequire(path.join(client, "package.json")).resolve("electron-builder/cli.js");
+  execFileSync(process.execPath, [cli, t.flag, t.target, "--publish", "never", ...overrides], {
+    cwd: client,
+    stdio: "inherit",
+  });
 
   const dist = path.join(client, "release");
   const feed = t.feed(feedChannel);

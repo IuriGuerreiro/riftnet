@@ -1,26 +1,15 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import {
-  app,
-  BrowserWindow,
-  desktopCapturer,
-  ipcMain,
-  net,
-  protocol,
-  session,
-  shell,
-} from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
+import { screenPicker } from "./screenPicker.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
 
-// WARN: the dev URL is honoured only in unpackaged runs, or any env var could load a page with the bridge.
 const DEV_ORIGIN =
-  !app.isPackaged && process.env.ELECTRON_DEV_URL
-    ? new URL(process.env.ELECTRON_DEV_URL).origin
-    : null;
+  !app.isPackaged && process.env.ELECTRON_DEV_URL ? originOf(process.env.ELECTRON_DEV_URL) : null;
 const DIST = path.join(import.meta.dirname, "..", "dist");
 const APP_ORIGIN = "app://riftnet";
 
@@ -41,9 +30,11 @@ if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 }
 
+// WARN: URL.origin is "null" for custom schemes like app://, so build it from protocol + host.
 function originOf(url) {
   try {
-    return new URL(url).origin;
+    const u = new URL(url);
+    return u.host ? `${u.protocol}//${u.host}` : null;
   } catch {
     return null;
   }
@@ -61,13 +52,19 @@ function emit(event, payload) {
 let commands = {};
 let sharePlay = null;
 let voiceShortcut = null;
+const picker = screenPicker();
 
 function registerCommands() {
   sharePlay = sharePlayCommands((why) => {
     emit(REVOKE_EVENT, why);
   });
   voiceShortcut = voiceShortcutCommands(emit);
-  commands = { ...sharePlay.commands, ...voiceShortcut.commands, ...updaterCommands(emit) };
+  commands = {
+    ...sharePlay.commands,
+    ...voiceShortcut.commands,
+    ...updaterCommands(emit),
+    ...picker.commands,
+  };
 }
 
 ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
@@ -98,25 +95,7 @@ function setupMedia() {
   );
 
   ses.setDisplayMediaRequestHandler((request, cb) => {
-    if (!isAppUrl(request.frame?.url)) {
-      cb({});
-      return;
-    }
-    const types = process.platform === "linux" ? ["screen", "window"] : ["screen"];
-    desktopCapturer
-      .getSources({ types, thumbnailSize: { width: 0, height: 0 } })
-      .then((sources) => {
-        const pick = sources.find((s) => s.id.startsWith("screen:")) ?? sources[0];
-        if (!pick) {
-          cb({});
-          return;
-        }
-        const loopback = request.audioRequested && process.platform === "win32";
-        cb(loopback ? { video: pick, audio: "loopback" } : { video: pick });
-      })
-      .catch(() => {
-        cb({});
-      });
+    void picker.handle(request, cb, isAppUrl);
   });
 }
 
@@ -150,6 +129,7 @@ function createWindow() {
   const release = () => {
     sharePlay?.release();
     voiceShortcut?.release();
+    picker.cancelAll();
   };
   win.webContents.on("did-start-navigation", (details) => {
     if (details.isMainFrame && !details.isSameDocument) release();
