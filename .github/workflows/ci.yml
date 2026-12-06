@@ -79,18 +79,18 @@ jobs:
       - name: Xvfb and xdotool
         run: |
           sudo apt-get update
-          sudo apt-get install -y xvfb xdotool
+          sudo apt-get install -y xvfb xdotool libfuse2t64
       - run: pnpm install --frozen-lockfile
       - name: Build the app, native addon and main process
         run: |
           pnpm --filter client build
           node client/native/build.mjs
           node client/electron/build.mjs
-      - name: Package (unpacked)
+      - name: Package the AppImage
         working-directory: client
-        run: pnpm exec electron-builder --linux dir --publish never
-      - name: Smoke test the packaged app
-        run: xvfb-run -a node tools/desktop-smoke.mjs
+        run: pnpm exec electron-builder --linux AppImage --publish never
+      - name: Smoke test the AppImage with the sandbox on
+        run: xvfb-run -a node tools/desktop-smoke.mjs client/release/*.AppImage
 
   proto:
     runs-on: ubuntu-24.04

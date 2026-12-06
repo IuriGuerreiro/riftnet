@@ -2,7 +2,7 @@ import { execFileSync, spawn } from "node:child_process";
 import path from "node:path";
 
 const root = path.join(import.meta.dirname, "..");
-const binary = path.join(root, "client", "release", "linux-unpacked", "riftnet");
+const binary = process.argv[2] ?? path.join(root, "client", "release", "linux-unpacked", "riftnet");
 const PORT = 9333;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -10,12 +10,7 @@ const env = { ...process.env, XDG_SESSION_TYPE: "x11" };
 delete env.WAYLAND_DISPLAY;
 const app = spawn(
   binary,
-  [
-    "--no-sandbox",
-    "--disable-gpu",
-    `--remote-debugging-port=${PORT}`,
-    "--use-fake-device-for-media-stream",
-  ],
+  ["--disable-gpu", `--remote-debugging-port=${PORT}`, "--use-fake-device-for-media-stream"],
   { env, stdio: ["ignore", "ignore", "inherit"] },
 );
 
@@ -74,6 +69,14 @@ try {
       );
     });
 
+  for (let i = 0; i < 40; i++) {
+    const ready = await ev(
+      `return document.readyState === "complete" && location.origin === "app://riftnet"`,
+    );
+    if (ready === true) break;
+    await sleep(250);
+  }
+
   const basics = await ev(
     `return { origin: location.origin, bridge: typeof window.riftnet, node: typeof require }`,
   );
@@ -84,13 +87,22 @@ try {
     basics,
   );
 
+  const csp = await ev(
+    `const s = document.createElement("script"); s.textContent = "window.__inline = 1"; document.head.append(s); return window.__inline === 1 ? "inline script ran" : "blocked"`,
+  );
+  check("CSP blocks inline scripts", csp === "blocked", csp);
+
   const supported = await ev(`return await window.riftnet.invoke("share_play_supported")`);
   check("IPC from the packaged app is trusted", typeof supported === "boolean", supported);
 
   const unknown = await ev(
-    `try { await window.riftnet.invoke("nope"); return "accepted" } catch (e) { return String(e) }`,
+    `try { await window.riftnet.invoke("nope"); return "accepted" } catch (e) { return e.message }`,
   );
-  check("unknown commands are rejected", /Unknown command/.test(String(unknown)), unknown);
+  check(
+    "unknown commands are rejected with a clean message",
+    unknown === "Unknown command: nope",
+    unknown,
+  );
 
   const mic = await ev(
     `const s = await navigator.mediaDevices.getUserMedia({ audio: true }); const n = s.getAudioTracks().length; s.getTracks().forEach((t) => t.stop()); return n`,

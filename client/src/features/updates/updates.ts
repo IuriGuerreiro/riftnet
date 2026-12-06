@@ -8,7 +8,6 @@ export const desktopUpdatesEnabled = isDesktop && import.meta.env.VITE_DESKTOP_U
 export type UpdateChannel = "stable" | "nightly";
 
 const CHANNEL_KEY = "riftnet.updateChannel";
-const NO_RELEASE = "no-release";
 
 function savedChannel(): UpdateChannel | null {
   try {
@@ -25,6 +24,10 @@ function saveChannel(channel: UpdateChannel) {
   } catch {
     return;
   }
+}
+
+function isNoRelease(result: unknown): boolean {
+  return typeof result === "object" && result !== null && "noRelease" in result;
 }
 
 function toUpdate(metadata: unknown): Update | null {
@@ -93,18 +96,19 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
     set({ status: { kind: "checking" } });
     try {
       const channel = await get().loadChannel();
-      const update = toUpdate(await invoke("check_update", { channel, timeoutMs: 15_000 }));
+      const result = await invoke("check_update", { channel });
+      if (check === latestCheck && isNoRelease(result)) {
+        set({ status: { kind: "current", empty: true } });
+        return;
+      }
+      const update = isNoRelease(result) ? null : toUpdate(result);
       if (check !== latestCheck) {
         if (update) releaseResource(update);
         return;
       }
       set({ status: update ? { kind: "available", update } : { kind: "current" } });
-    } catch (error) {
+    } catch {
       if (check !== latestCheck) return;
-      if (error === NO_RELEASE) {
-        set({ status: { kind: "current", empty: true } });
-        return;
-      }
       set({
         status: background
           ? { kind: "idle" }

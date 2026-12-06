@@ -68,6 +68,19 @@ jobs:
           cache: pnpm
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
+      - name: Check production API URLs
+        shell: bash
+        run: |
+          node <<'JS'
+          for (const [name, value, protocol] of [
+            ['PROD_API_HTTP', process.env.VITE_API_HTTP, 'https:'],
+            ['PROD_API_WS', process.env.VITE_API_WS, 'wss:'],
+          ]) {
+            if (URL.parse(value)?.protocol !== protocol) {
+              throw new Error(`Set ${name} to the production ${protocol.slice(0, -1).toUpperCase()} URL.`);
+            }
+          }
+          JS
       - run: pnpm install --frozen-lockfile
       - name: Build the app, native addon and main process
         shell: bash
@@ -80,6 +93,7 @@ jobs:
         env:
           VERSION: ${{ needs.gate.outputs.version }}
           TAG: ${{ needs.gate.outputs.tag }}
+          RIFTNET_UPDATE_SIGNING_KEY: ${{ secrets.RIFTNET_UPDATE_SIGNING_KEY }}
         run: node tools/release/electron.mjs pack --channel nightly --platform ${{ matrix.platform }} --version "$VERSION" --tag "$TAG" --out nightly-assets
       - uses: actions/upload-artifact@v4
         with:
@@ -113,7 +127,7 @@ jobs:
         working-directory: nightly-assets
         run: |
           shopt -s nullglob
-          gh release create "$TAG" ./*.exe ./*.AppImage ./*.blockmap \
+          gh release create "$TAG" ./*.exe ./*.AppImage ./*.blockmap ./*.sig \
             --target "$GITHUB_SHA" \
             --prerelease \
             --latest=false \

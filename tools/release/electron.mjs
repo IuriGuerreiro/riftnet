@@ -1,4 +1,5 @@
 import { execFileSync } from "node:child_process";
+import { createPrivateKey, sign } from "node:crypto";
 import { createRequire } from "node:module";
 import {
   copyFileSync,
@@ -73,6 +74,9 @@ function pack() {
   if (channel === "stable" && !STABLE.test(version))
     throw new Error("Stable releases need major.minor.patch.");
   const out = path.resolve(need("--out", arg("out")));
+  const signingKey = createPrivateKey(
+    need("RIFTNET_UPDATE_SIGNING_KEY", process.env.RIFTNET_UPDATE_SIGNING_KEY),
+  );
 
   const releases = releasesUrl();
   const prefix = channel === "nightly" ? "riftnet-nightly" : "riftnet";
@@ -107,13 +111,13 @@ function pack() {
   }
   const blockmap = path.join(dist, `${asset}.blockmap`);
   if (existsSync(blockmap)) copyFileSync(blockmap, path.join(out, `${asset}.blockmap`));
+  const signature = sign(null, readFileSync(path.join(out, asset)), signingKey);
+  writeFileSync(path.join(out, `${asset}.sig`), signature.toString("base64"));
   const text = readFileSync(path.join(out, feed), "utf8");
   if (!text.includes(`version: ${version}`))
     throw new Error(`${feed} is not for version ${version}.`);
-  if (channel === "nightly") {
-    const tag = need("--tag", arg("tag"));
-    absolutize(path.join(out, feed), `${releases}/download/${tag}`);
-  }
+  const tag = channel === "nightly" ? need("--tag", arg("tag")) : `v${version}`;
+  absolutize(path.join(out, feed), `${releases}/download/${tag}`);
   console.log(`${channel} ${platform} ${version} -> ${out}`);
 }
 

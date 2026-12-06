@@ -6,10 +6,15 @@ const EVENTS = new Set([
   "updates://progress",
   "display-media://pick",
   "display-media://thumbnails",
+  "display-media://cancel",
 ]);
 
 contextBridge.exposeInMainWorld("riftnet", {
-  invoke: (cmd, args) => ipcRenderer.invoke("riftnet:invoke", cmd, args),
+  invoke: (cmd, args) =>
+    ipcRenderer.invoke("riftnet:invoke", cmd, args).catch((e) => {
+      const message = e instanceof Error ? e.message : String(e);
+      throw new Error(message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
+    }),
   on: (event, cb) => {
     if (!EVENTS.has(event)) throw new Error(`Unknown event: ${event}`);
     const handler = (_e, payload) => cb(payload);

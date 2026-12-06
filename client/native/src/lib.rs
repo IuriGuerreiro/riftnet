@@ -1,6 +1,6 @@
 pub mod voice;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
@@ -9,11 +9,11 @@ use share_play::{InputEvent, Rect, Tag, parse_id};
 
 type OnRevoked = ThreadsafeFunction<String, Unknown<'static>, String, Status, true, true>;
 
-static HOST: Mutex<Option<share_play::SharePlay>> = Mutex::new(None);
+static HOST: Mutex<Option<Arc<share_play::SharePlay>>> = Mutex::new(None);
 
 fn with_host<T>(f: impl FnOnce(&share_play::SharePlay) -> Result<T>) -> Result<T> {
-    let guard = HOST.lock().map_err(err)?;
-    match guard.as_ref() {
+    let host = HOST.lock().map_err(err)?.clone();
+    match host.as_deref() {
         Some(h) => f(h),
         None => Err(Error::from_reason("share play not started")),
     }
@@ -46,9 +46,9 @@ impl From<&NativeRect> for Rect {
 pub fn share_play_start(on_revoked: OnRevoked) -> Result<()> {
     let mut guard = HOST.lock().map_err(err)?;
     if guard.is_none() {
-        *guard = Some(share_play::SharePlay::start(move |why| {
+        *guard = Some(Arc::new(share_play::SharePlay::start(move |why| {
             on_revoked.call(Ok(why.to_string()), ThreadsafeFunctionCallMode::NonBlocking);
-        }));
+        })));
     }
     Ok(())
 }
@@ -57,7 +57,10 @@ pub fn share_play_start(on_revoked: OnRevoked) -> Result<()> {
 pub fn share_play_stop() -> Result<()> {
     let host = HOST.lock().map_err(err)?.take();
     if let Some(h) = host {
-        h.stop();
+        match Arc::try_unwrap(h) {
+            Ok(h) => h.stop(),
+            Err(h) => h.revoke(),
+        }
     }
     Ok(())
 }
@@ -122,7 +125,8 @@ pub fn share_play_arm(
 
 #[napi]
 pub fn share_play_revoke() -> Result<()> {
-    if let Some(h) = HOST.lock().map_err(err)?.as_ref() {
+    let host = HOST.lock().map_err(err)?.clone();
+    if let Some(h) = host {
         h.revoke();
     }
     Ok(())

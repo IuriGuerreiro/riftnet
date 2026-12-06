@@ -1,5 +1,6 @@
 {
   "name": "client",
+  "productName": "Riftnet",
   "private": true,
   "version": "0.0.2",
   "type": "module",
