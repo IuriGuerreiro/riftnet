@@ -1,6 +1,6 @@
 # Adept
 
-Open source voice, chat, and screen-sharing app for gamers and coaches. Rust backend, Tauri + React client.
+Open source voice, chat, and screen-sharing app for gamers and coaches. Rust backend, Electron + React client.
 Screen share at 60fps in source quality, a light app, no file size limits.
 
 > See the [project idea](docs/product/README.md), [feature map](docs/features/README.md), and [documentation index](docs/README.md).
@@ -16,15 +16,17 @@ libs/             code that gets imported
   client-core/    reserved for SDK work; currently a ping encoder
   common/         Snowflake IDs, tracing setup
   protocol/       Rust types generated from proto/
+  share-play/     Share Play host input (used by client/native)
 client/
   src/            React UI (Tailwind)
-  src-tauri/      desktop shell, thin glue to client-core
+  electron/       desktop shell (Electron main + preload)
+  native/         Node addon: Share Play input, push-to-talk hotkey
 site/             Riftnet marketing website (Cloudflare Worker)
 tools/
   mock/           retained WebSocket mock and real API smoke tests
   loadtest/       service load tests
   lint/           repository lint rules
-  release/        desktop release manifests and signing config
+  release/        desktop release builds and update feeds
 scripts/          smoke checks and deployment helpers
 .agents/skills/   verification instructions and auth smoke helper
 infra/            local dependencies, production, and load-test stacks
@@ -34,7 +36,6 @@ docs/             architecture and product docs
 ## Requirements
 
 - Rust (stable), Node 24, pnpm 11, Docker
-- Linux desktop builds: `libwebkit2gtk-4.1-dev` (see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
 - No `protoc` needed: Rust uses `protox`, TS uses `buf` from npm.
 
 ## Quick start
@@ -51,7 +52,7 @@ cargo run -p api            # http://127.0.0.1:7100: /auth/*, /me, /health, /met
 
 # In separate terminals, with the real API running
 pnpm dev                    # web UI on http://localhost:7104
-pnpm desktop                # same UI in the Tauri window
+pnpm desktop                # same UI in the Electron window
 
 # In another terminal
 scripts/smoke-auth.sh       # end-to-end auth checks

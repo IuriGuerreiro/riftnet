@@ -8,7 +8,6 @@ members = [
     "libs/protocol",
     "libs/share-play",
     "client/native",
-    "client/src-tauri",
     "tools/loadtest",
 ]
 

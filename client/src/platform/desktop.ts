@@ -9,26 +9,20 @@ declare global {
   }
 }
 
-export const isElectron = typeof window !== "undefined" && "riftnet" in window;
-export const isTauri = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
-export const isDesktop = isElectron || isTauri;
-
 function bridge(): RiftnetBridge | undefined {
   return typeof window === "undefined" ? undefined : window.riftnet;
 }
 
-export async function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
+export const isDesktop = bridge() !== undefined;
+
+export function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   const b = bridge();
-  if (b) return b.invoke(cmd, args);
-  const core = await import("@tauri-apps/api/core");
-  return core.invoke(cmd, args);
+  if (!b) return Promise.reject(new Error("Not running in the desktop app"));
+  return b.invoke(cmd, args);
 }
 
-export async function listen(event: string, cb: (payload: unknown) => void): Promise<() => void> {
+export function listen(event: string, cb: (payload: unknown) => void): Promise<() => void> {
   const b = bridge();
-  if (b) return b.on(event, cb);
-  const { listen } = await import("@tauri-apps/api/event");
-  return listen(event, ({ payload }) => {
-    cb(payload);
-  });
+  if (!b) return Promise.reject(new Error("Not running in the desktop app"));
+  return Promise.resolve(b.on(event, cb));
 }

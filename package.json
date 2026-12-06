@@ -5,7 +5,7 @@
   "scripts": {
     "gen": "pnpm --filter client gen",
     "dev": "pnpm --filter client dev",
-    "desktop": "pnpm --filter client tauri dev",
+    "desktop": "pnpm --filter client desktop:dev",
     "mock": "pnpm --filter mock start",
     "lint": "eslint .",
     "build": "pnpm -r build",

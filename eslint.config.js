@@ -17,7 +17,6 @@ export default tseslint.config(
       "**/dist",
       "**/node_modules",
       "client/src/gen",
-      "client/src-tauri",
       "client/native/index.d.ts",
       "target",
       "tools/loadtest",

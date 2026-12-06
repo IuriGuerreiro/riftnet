@@ -1,13 +1,9 @@
-import { relaunch } from "@tauri-apps/plugin-process";
-import { Update as TauriUpdate } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
-import { invoke, isDesktop, isElectron } from "../../platform/desktop";
-import { ElectronUpdate, type ElectronUpdateMetadata } from "./electronUpdate";
+import { invoke, isDesktop } from "../../platform/desktop";
+import { ElectronUpdate as Update, type ElectronUpdateMetadata } from "./electronUpdate";
 
 export const desktopUpdatesEnabled = isDesktop && import.meta.env.VITE_DESKTOP_UPDATES === "1";
-
-type Update = TauriUpdate | ElectronUpdate;
 
 export type UpdateChannel = "stable" | "nightly";
 
@@ -31,13 +27,8 @@ function saveChannel(channel: UpdateChannel) {
   }
 }
 
-type UpdateMetadata = ConstructorParameters<typeof TauriUpdate>[0];
-
 function toUpdate(metadata: unknown): Update | null {
-  if (!metadata) return null;
-  return isElectron
-    ? new ElectronUpdate(metadata as ElectronUpdateMetadata)
-    : new TauriUpdate(metadata as UpdateMetadata);
+  return metadata ? new Update(metadata as ElectronUpdateMetadata) : null;
 }
 
 type UpdateStatus =
@@ -138,27 +129,24 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
 
     set({ status: { kind: "installing", percent: null } });
     try {
-      await update.downloadAndInstall(
-        (event) => {
-          if (get().status.kind !== "installing") return;
-          switch (event.event) {
-            case "Started":
-              total = event.data.contentLength;
-              break;
-            case "Progress":
-              received += event.data.chunkLength;
-              if (total) {
-                const percent = Math.min(99, Math.floor((received / total) * 100));
-                set({ status: { kind: "installing", percent } });
-              }
-              break;
-            case "Finished":
-              set({ status: { kind: "installing", percent: 100 } });
-              break;
-          }
-        },
-        { timeout: 15 * 60_000 },
-      );
+      await update.downloadAndInstall((event) => {
+        if (get().status.kind !== "installing") return;
+        switch (event.event) {
+          case "Started":
+            total = event.data.contentLength;
+            break;
+          case "Progress":
+            received += event.data.chunkLength;
+            if (total) {
+              const percent = Math.min(99, Math.floor((received / total) * 100));
+              set({ status: { kind: "installing", percent } });
+            }
+            break;
+          case "Finished":
+            set({ status: { kind: "installing", percent: 100 } });
+            break;
+        }
+      });
       set({ status: { kind: "installed", restartFailed: false } });
     } catch {
       set({
@@ -172,8 +160,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   async restart() {
     if (get().status.kind !== "installed") return;
     try {
-      if (isElectron) await invoke("update_restart");
-      else await relaunch();
+      await invoke("update_restart");
     } catch {
       set({ status: { kind: "installed", restartFailed: true } });
     }

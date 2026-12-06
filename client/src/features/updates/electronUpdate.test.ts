@@ -7,7 +7,7 @@ describe("ElectronUpdate", () => {
     vi.unstubAllGlobals();
   });
 
-  it("turns main-process progress into Tauri-style download events", async () => {
+  it("turns main-process progress into download events", async () => {
     let progress: ((p: unknown) => void) | undefined;
     const off = vi.fn();
     const invoke = vi.fn(() => {
