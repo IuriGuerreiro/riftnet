@@ -56,7 +56,8 @@ export function screenPicker() {
     ];
     await Promise.all(
       kinds.map(async (options) => {
-        const sources = await getSources(options).catch(() => []);
+        const sources =
+          (await withTimeout(desktopCapturer.getSources(options)).catch(() => null)) ?? [];
         if (!pending.has(requestId) || frame.isDestroyed?.()) return;
         frame.send(THUMBS_EVENT, {
           requestId,
