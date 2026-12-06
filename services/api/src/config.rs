@@ -69,7 +69,7 @@ impl Config {
             rate_limits: parse_switch("RATE_LIMITS", &env_or("RATE_LIMITS", "on"))?,
             cors_origins: env_or(
                 "CORS_ORIGINS",
-                "http://localhost:7104,https://server.tailcbbc1b.ts.net:7103,tauri://localhost,http://tauri.localhost",
+                "http://localhost:7104,http://127.0.0.1:7104,https://server.tailcbbc1b.ts.net:7103,tauri://localhost,http://tauri.localhost,app://riftnet",
             )
             .split(',')
             .map(|s| s.trim().to_string())

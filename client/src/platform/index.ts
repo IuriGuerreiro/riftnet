@@ -1,3 +1,5 @@
+import { isDesktop } from "./desktop";
+
 export interface Platform {
   kind: "desktop" | "web";
   httpUrl: string;
@@ -6,12 +8,11 @@ export interface Platform {
   deviceName: string;
 }
 
-const isTauri = "__TAURI_INTERNALS__" in window;
 const httpUrl = import.meta.env.VITE_API_HTTP ?? defaultHttpUrl();
 
 function webUrl(): string {
   if (import.meta.env.VITE_WEB_URL) return new URL(import.meta.env.VITE_WEB_URL).origin;
-  if (!isTauri) return window.location.origin;
+  if (!isDesktop) return window.location.origin;
   const url = new URL(httpUrl, window.location.href);
   if (url.hostname.startsWith("api.")) {
     url.hostname = `app.${url.hostname.slice(4)}`;
@@ -21,12 +22,12 @@ function webUrl(): string {
 }
 
 export const platform: Platform = {
-  kind: isTauri ? "desktop" : "web",
+  kind: isDesktop ? "desktop" : "web",
   httpUrl,
   webUrl: webUrl(),
   wsUrl: import.meta.env.VITE_API_WS ?? defaultHttpUrl().replace(/^http/, "ws") + "/ws",
   // eslint-disable-next-line @typescript-eslint/no-deprecated
-  deviceName: isTauri ? "Desktop app" : `Web (${navigator.platform || "browser"})`,
+  deviceName: isDesktop ? "Desktop app" : `Web (${navigator.platform || "browser"})`,
 };
 
 function defaultHttpUrl(): string {

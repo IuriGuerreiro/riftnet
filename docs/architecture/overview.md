@@ -27,7 +27,7 @@ A node is one community server. Three ways to run one:
 
 1. **Hosted by us:** free or premium. Creating one is one click.
 2. **Self-hosted:** Docker, or a single Rust binary + `node.toml`.
-3. **"Use my PC":** a node embedded in the Tauri app, with a tunnel/relay for NAT.
+3. **"Use my PC":** a node embedded in the desktop app, with a tunnel/relay for NAT.
 
 Same binary, different **profiles** (Small / Medium / Big). See [messaging.md](messaging.md).
 

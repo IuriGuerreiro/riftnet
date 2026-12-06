@@ -6,7 +6,8 @@ members = [
     "libs/client-core",
     "libs/common",
     "libs/protocol",
-    "client/src-tauri",
+    "libs/share-play",
+    "client/native",
     "tools/loadtest",
 ]
 

@@ -48,7 +48,7 @@ services:
       S3_PUBLIC_ENDPOINT: https://files.${DOMAIN}
       S3_ACCESS_KEY: ${MINIO_ROOT_USER}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost
+      CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost,app://riftnet
       SMTP_URL: ${SMTP_URL:-}
       MAIL_FROM: ${MAIL_FROM:-Riftnet <no-reply@${DOMAIN}>}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
