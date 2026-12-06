@@ -40,10 +40,19 @@ export function ScreenPicker() {
       if (cancelled) o();
       else offThumbs = o;
     });
+    let offCancel: (() => void) | undefined;
+    void listen("display-media://cancel", (payload) => {
+      const { requestId } = payload as { requestId: string };
+      setRequest((prev) => (prev?.requestId === requestId ? null : prev));
+    }).then((o) => {
+      if (cancelled) o();
+      else offCancel = o;
+    });
     return () => {
       cancelled = true;
       off?.();
       offThumbs?.();
+      offCancel?.();
     };
   }, []);
 
@@ -101,6 +110,7 @@ export function ScreenPicker() {
             disabled={counts[kind] === 0}
             onClick={() => {
               setTab(kind);
+              setSelected(request.sources.find((s) => s.kind === kind)?.id ?? null);
             }}
           >
             {kind === "screen" ? "Screens" : "Windows"} ({counts[kind]})

@@ -2,9 +2,10 @@ import { desktopCapturer } from "electron";
 
 export const PICK_EVENT = "display-media://pick";
 export const THUMBS_EVENT = "display-media://thumbnails";
+export const CANCEL_EVENT = "display-media://cancel";
 const PICK_TIMEOUT_MS = 120_000;
 
-// WARN: on Wayland the xdg portal shows its own picker; a second in-app picker would double-prompt.
+// WARN: on Wayland the portal picker waits on the user (no timeout); >1 source back means no portal ran.
 function portalPicks() {
   return (
     process.platform === "linux" &&
@@ -76,6 +77,7 @@ export function screenPicker() {
     if (!p) return false;
     pending.delete(requestId);
     clearTimeout(p.timer);
+    if (choice === null && !p.frame.isDestroyed?.()) p.frame.send(CANCEL_EVENT, { requestId });
     p.resolve(choice);
     return true;
   }
@@ -91,31 +93,32 @@ export function screenPicker() {
       else cb(loopback ? { video, audio: "loopback" } : { video });
     };
     try {
-      if (portalPicks()) {
-        const [source] = await getSources({
+      const gen = generation;
+      const stale = () => gen !== generation || !request.frame || request.frame.isDestroyed?.();
+      const portal = portalPicks()
+        ? await desktopCapturer.getSources({
+            types: ["screen", "window"],
+            thumbnailSize: { width: 0, height: 0 },
+          })
+        : null;
+      if (portal && portal.length <= 1) {
+        done(stale() ? null : portal[0]);
+        return;
+      }
+      const sources =
+        portal ??
+        (await getSources({
           types: ["screen", "window"],
           thumbnailSize: { width: 0, height: 0 },
-        });
-        done(source);
-        return;
-      }
-      const gen = generation;
-      const sources = await getSources({
-        types: ["screen", "window"],
-        thumbnailSize: { width: 0, height: 0 },
-      });
-      if (gen !== generation || !request.frame || request.frame.isDestroyed?.()) {
-        done(null);
-        return;
-      }
-      if (sources.length === 0) {
+        }));
+      if (stale() || sources.length === 0) {
         done(null);
         return;
       }
       const requestId = String(++nextId);
       const choice = new Promise((resolve) => {
         const timer = setTimeout(() => finish(requestId, null), PICK_TIMEOUT_MS);
-        pending.set(requestId, { resolve, timer, sources });
+        pending.set(requestId, { resolve, timer, sources, frame: request.frame });
       });
       request.frame.send(PICK_EVENT, {
         requestId,

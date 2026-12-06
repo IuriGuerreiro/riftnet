@@ -57,15 +57,19 @@ pub fn voice_shortcut_set(key: Option<String>, on_key: OnKey) -> Result<()> {
     {
         return Err(Error::from_reason("Unsupported push-to-talk key"));
     }
+    if key.is_some() && cfg!(target_os = "linux") && !share_play::supported() {
+        return Err(Error::from_reason("Global shortcuts need an X11 session"));
+    }
     let same = ACTIVE.with_borrow(|a| a.as_ref().map(|a| &a.key) == key.as_ref());
     if same {
         return Ok(());
     }
     HANDLER.call_once(|| GlobalHotKeyEvent::set_event_handler(Some(on_event)));
     manager(|m| {
-        if let Some(old) = ACTIVE.take() {
+        if let Some(hotkey) = ACTIVE.with_borrow(|a| a.as_ref().map(|a| a.hotkey)) {
+            m.unregister(hotkey).map_err(err)?;
+            ACTIVE.set(None);
             *LISTENER.lock().map_err(err)? = None;
-            m.unregister(old.hotkey).map_err(err)?;
         }
         let Some(key) = key else { return Ok(()) };
         let hotkey: HotKey = key.parse().map_err(err)?;

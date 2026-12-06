@@ -129,8 +129,7 @@ describe("desktop updates", () => {
   it("reports an empty channel instead of failing", async () => {
     vi.mocked(invoke).mockImplementation((command) => {
       if (command === "update_channel") return Promise.resolve("nightly");
-      // eslint-disable-next-line @typescript-eslint/prefer-promise-reject-errors
-      return Promise.reject("no-release");
+      return Promise.resolve({ noRelease: true });
     });
 
     await useDesktopUpdates.getState().checkForUpdate();

@@ -85,6 +85,8 @@ jobs:
           node client/electron/build.mjs
       - name: Package the installer and update feed
         shell: bash
+        env:
+          RIFTNET_UPDATE_SIGNING_KEY: ${{ secrets.RIFTNET_UPDATE_SIGNING_KEY }}
         run: node tools/release/electron.mjs pack --channel stable --platform ${{ matrix.platform }} --out release-assets
       - uses: actions/upload-artifact@v4
         with:
@@ -136,7 +138,7 @@ jobs:
           notes_file="$(mktemp)"
           printf '%s\n\n%s\n' "$RELEASE_NOTES" "$marker" > "$notes_file"
           shopt -s nullglob
-          assets=(riftnet-*.exe riftnet-*.AppImage riftnet-*.blockmap latest.yml latest-linux.yml)
+          assets=(riftnet-*.exe riftnet-*.AppImage riftnet-*.blockmap riftnet-*.sig latest.yml latest-linux.yml)
           if release=$(gh release view "$tag" --json body,isDraft); then
             if ! jq -e --arg marker "$marker" '.isDraft and (.body | contains($marker))' <<< "$release" > /dev/null; then
               echo "$tag already belongs to a published release or a different commit. Bump the app version." >&2

@@ -12,6 +12,20 @@ const DEV_ORIGIN =
   !app.isPackaged && process.env.ELECTRON_DEV_URL ? originOf(process.env.ELECTRON_DEV_URL) : null;
 const DIST = path.join(import.meta.dirname, "..", "dist");
 const APP_ORIGIN = "app://riftnet";
+const CSP = [
+  "default-src 'self'",
+  "script-src 'self' 'wasm-unsafe-eval'",
+  "worker-src 'self' blob:",
+  "style-src 'self' 'unsafe-inline'",
+  "img-src * data: blob:",
+  "media-src * data: blob:",
+  "font-src 'self' data:",
+  "connect-src *",
+  "frame-src https:",
+  "object-src 'none'",
+  "base-uri 'none'",
+  "form-action 'none'",
+].join("; ");
 
 protocol.registerSchemesAsPrivileged([
   {
@@ -141,7 +155,7 @@ function createWindow() {
 }
 
 function serveDist() {
-  protocol.handle("app", (req) => {
+  protocol.handle("app", async (req) => {
     const url = new URL(req.url);
     if (url.host !== "riftnet") return new Response("Not found", { status: 404 });
     let pathname;
@@ -153,7 +167,13 @@ function serveDist() {
     const file = path.normalize(path.join(DIST, pathname));
     const inside = file.startsWith(DIST + path.sep);
     const target = inside && path.extname(file) ? file : path.join(DIST, "index.html");
-    return net.fetch(pathToFileURL(target).toString());
+    const res = await net.fetch(pathToFileURL(target).toString());
+    const headers = new Headers(res.headers);
+    headers.set("Content-Security-Policy", CSP);
+    if (!target.endsWith(".html")) return new Response(res.body, { status: res.status, headers });
+    const meta = `<meta http-equiv="Content-Security-Policy" content="${CSP}">`;
+    const html = (await res.text()).replace("<head>", `<head>${meta}`);
+    return new Response(html, { status: res.status, headers });
   });
 }
 

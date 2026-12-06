@@ -1,14 +1,19 @@
-import { readFileSync } from "node:fs";
+import { createPublicKey, verify } from "node:crypto";
+import { readFileSync, rmSync } from "node:fs";
 import path from "node:path";
 
-import { app } from "electron";
+import { app, net } from "electron";
 import updater from "electron-updater";
 
 const { autoUpdater } = updater;
 
 export const PROGRESS_EVENT = "updates://progress";
-const NO_RELEASE = "no-release";
 const CHECK_TIMEOUT_MS = 15_000;
+const UPDATE_KEY = createPublicKey({
+  key: Buffer.from("MCowBQYDK2VwAyEAZB5wOwny3Uw+81ceLgrGZqZap+famqBKhYVZfKTb/D8=", "base64"),
+  format: "der",
+  type: "spki",
+});
 
 function buildFeed() {
   try {
@@ -31,10 +36,28 @@ function feedUrl(releases, channel) {
 }
 
 function withTimeout(promise, ms) {
+  let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => setTimeout(() => reject(new Error("update check timed out")), ms)),
-  ]);
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("update check timed out")), ms);
+    }),
+  ]).finally(() => clearTimeout(timer));
+}
+
+function updateFileUrl(info, releases) {
+  const url = info?.files?.[0]?.url;
+  if (typeof url !== "string" || !url.startsWith(`${releases}/download/`))
+    throw new Error("Update file is not from this app's releases.");
+  return url;
+}
+
+async function verifyDownload(file, url) {
+  const res = await net.fetch(`${url}.sig`);
+  if (!res.ok) throw new Error("Update signature is missing.");
+  const sig = Buffer.from((await res.text()).trim(), "base64");
+  if (!verify(null, readFileSync(file), UPDATE_KEY, sig))
+    throw new Error("Update signature is invalid.");
 }
 
 export function updaterCommands(emit) {
@@ -46,8 +69,47 @@ export function updaterCommands(emit) {
     emit(PROGRESS_EVENT, { transferred: p.transferred, total: p.total });
   });
 
-  let available = false;
+  let available = null;
+  let verified = false;
   let downloading = null;
+  let checking = Promise.resolve();
+
+  async function check(channel) {
+    if (channel !== "stable" && channel !== "nightly")
+      throw new Error(`Unknown update channel: ${channel}`);
+    const { releases } = needFeed();
+    // WARN: switching channel may install a lower version (nightly 0.0.3-nightly.x → stable 0.0.2).
+    const currentIsNightly = app.getVersion().includes("-nightly");
+    autoUpdater.allowDowngrade = currentIsNightly !== (channel === "nightly");
+    autoUpdater.allowPrerelease = channel === "nightly";
+    autoUpdater.setFeedURL({
+      provider: "generic",
+      url: feedUrl(releases, channel),
+      channel: channel === "nightly" ? "nightly" : "latest",
+    });
+    available = null;
+    verified = false;
+    let result;
+    try {
+      result = await withTimeout(autoUpdater.checkForUpdates(), CHECK_TIMEOUT_MS);
+    } catch (e) {
+      if (
+        e?.code === "ERR_UPDATER_CHANNEL_FILE_NOT_FOUND" ||
+        e?.statusCode === 404 ||
+        /\b404\b/.test(String(e?.message))
+      )
+        return { noRelease: true };
+      throw e;
+    }
+    if (!result?.isUpdateAvailable) return null;
+    available = updateFileUrl(result.updateInfo, releases);
+    const notes = result.updateInfo.releaseNotes;
+    return {
+      currentVersion: app.getVersion(),
+      version: result.updateInfo.version,
+      body: typeof notes === "string" ? notes : null,
+    };
+  }
 
   function needFeed() {
     if (!feed) throw new Error("This build has no update feed.");
@@ -56,49 +118,49 @@ export function updaterCommands(emit) {
 
   return {
     update_channel: () => needFeed().channel,
-    check_update: async ({ channel }) => {
-      if (channel !== "stable" && channel !== "nightly")
-        throw new Error(`Unknown update channel: ${channel}`);
-      const { releases } = needFeed();
-      // WARN: switching channel may install a lower version (nightly 0.0.3-nightly.x → stable 0.0.2).
-      const currentIsNightly = app.getVersion().includes("-nightly");
-      autoUpdater.allowDowngrade = currentIsNightly !== (channel === "nightly");
-      autoUpdater.allowPrerelease = channel === "nightly";
-      autoUpdater.setFeedURL({
-        provider: "generic",
-        url: feedUrl(releases, channel),
-        channel: channel === "nightly" ? "nightly" : "latest",
-      });
-      available = false;
-      let result;
-      try {
-        result = await withTimeout(autoUpdater.checkForUpdates(), CHECK_TIMEOUT_MS);
-      } catch (e) {
-        if (e?.statusCode === 404 || /\b404\b/.test(String(e?.message))) throw NO_RELEASE;
-        throw e;
-      }
-      if (!result?.isUpdateAvailable) return null;
-      available = true;
-      const notes = result.updateInfo.releaseNotes;
-      return {
-        currentVersion: app.getVersion(),
-        version: result.updateInfo.version,
-        body: typeof notes === "string" ? notes : null,
-      };
+    check_update: ({ channel }) => {
+      const run = checking.catch(() => {}).then(() => check(channel));
+      checking = run;
+      return run;
     },
     update_install: async () => {
       if (!available) throw new Error("No update to install. Check again.");
-      downloading ??= autoUpdater.downloadUpdate().finally(() => {
-        downloading = null;
-      });
+      const url = available;
+      downloading ??= autoUpdater
+        .downloadUpdate()
+        .then(async ([file]) => {
+          try {
+            await verifyDownload(file, url);
+            verified = true;
+          } catch (e) {
+            rmSync(file, { force: true });
+            throw e;
+          }
+        })
+        .finally(() => {
+          downloading = null;
+        });
       await downloading;
       return null;
     },
-    update_restart: () => {
-      setImmediate(() => {
-        autoUpdater.quitAndInstall(false, true);
-      });
-      return null;
-    },
+    update_restart: () =>
+      new Promise((resolve, reject) => {
+        if (!verified) {
+          reject(new Error("No verified update to install."));
+          return;
+        }
+        const quitting = () => {
+          clearTimeout(timer);
+          resolve(null);
+        };
+        const timer = setTimeout(() => {
+          app.off("before-quit", quitting);
+          app.requestSingleInstanceLock();
+          reject(new Error("Couldn't restart to install the update."));
+        }, 3000);
+        app.once("before-quit", quitting);
+        app.releaseSingleInstanceLock();
+        autoUpdater.quitAndInstall(true, true);
+      }),
   };
 }
