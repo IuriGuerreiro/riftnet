@@ -98,7 +98,7 @@ function setupMedia() {
 
   ses.setDisplayMediaRequestHandler((request, cb) => {
     if (!isAppUrl(request.frame?.url)) {
-      cb({});
+      cb();
       return;
     }
     const types = process.platform === "linux" ? ["screen", "window"] : ["screen"];
@@ -107,14 +107,14 @@ function setupMedia() {
       .then((sources) => {
         const pick = sources.find((s) => s.id.startsWith("screen:")) ?? sources[0];
         if (!pick) {
-          cb({});
+          cb();
           return;
         }
         const loopback = request.audioRequested && process.platform === "win32";
         cb(loopback ? { video: pick, audio: "loopback" } : { video: pick });
       })
       .catch(() => {
-        cb({});
+        cb();
       });
   });
 }
