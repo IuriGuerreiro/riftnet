@@ -80,9 +80,10 @@ export function sharePlayCommands(emitRevoked) {
         throw new Error("that monitor is gone");
       const options = {
         type: "warning",
-        buttons: ["Allow control", "Deny"],
-        defaultId: 1,
-        cancelId: 1,
+        buttons: ["Deny", "Allow control"],
+        defaultId: 0,
+        cancelId: 0,
+        noLink: true,
         title: "Share Play",
         message: "Let someone control your mouse and keyboard?",
         detail: "Press Ctrl+Shift+F12 at any time to take control back.",
@@ -91,7 +92,7 @@ export function sharePlayCommands(emitRevoked) {
       const { response } = await (win
         ? dialog.showMessageBox(win, options)
         : dialog.showMessageBox(options));
-      if (response !== 0) throw new Error("Share Play request denied");
+      if (response !== 1) throw new Error("Share Play request denied");
       n.sharePlayApprove(String(controllerId), String(requestId), monitor);
       return null;
     },

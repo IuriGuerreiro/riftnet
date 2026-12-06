@@ -69,6 +69,14 @@ try {
       );
     });
 
+  for (let i = 0; i < 40; i++) {
+    const ready = await ev(
+      `return document.readyState === "complete" && location.origin === "app://riftnet"`,
+    );
+    if (ready === true) break;
+    await sleep(250);
+  }
+
   const basics = await ev(
     `return { origin: location.origin, bridge: typeof window.riftnet, node: typeof require }`,
   );
@@ -88,9 +96,13 @@ try {
   check("IPC from the packaged app is trusted", typeof supported === "boolean", supported);
 
   const unknown = await ev(
-    `try { await window.riftnet.invoke("nope"); return "accepted" } catch (e) { return String(e) }`,
+    `try { await window.riftnet.invoke("nope"); return "accepted" } catch (e) { return e.message }`,
   );
-  check("unknown commands are rejected", /Unknown command/.test(String(unknown)), unknown);
+  check(
+    "unknown commands are rejected with a clean message",
+    unknown === "Unknown command: nope",
+    unknown,
+  );
 
   const mic = await ev(
     `const s = await navigator.mediaDevices.getUserMedia({ audio: true }); const n = s.getAudioTracks().length; s.getTracks().forEach((t) => t.stop()); return n`,

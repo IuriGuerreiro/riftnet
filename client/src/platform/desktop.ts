@@ -18,10 +18,7 @@ export const isDesktop = bridge() !== undefined;
 export function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {
   const b = bridge();
   if (!b) return Promise.reject(new Error("Not running in the desktop app"));
-  return b.invoke(cmd, args).catch((e: unknown) => {
-    const message = e instanceof Error ? e.message : String(e);
-    throw new Error(message.replace(/^Error invoking remote method '[^']*': (Error: )?/, ""));
-  });
+  return b.invoke(cmd, args);
 }
 
 export function listen(event: string, cb: (payload: unknown) => void): Promise<() => void> {
