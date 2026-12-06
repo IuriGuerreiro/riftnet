@@ -34,7 +34,7 @@ Why str0m: we need little (forward Opus, later forward video layers). Sans-IO me
 | NATS (existing) | between servers | `api` ↔ `sfu` messages: `sfu.<id>.join`, `sfu.<id>.leave`. Ring pushes to the callee's api server. |
 | **`sfu`** (new binary) | own process, public IP, UDP | One str0m `Rtc` per participant. Forwards RTP inside a room. |
 | Postgres | — | Call log later (who, when, how long). Not needed for the spike. |
-| Desktop client | Tauri Rust core | libwebrtc (LiveKit `libwebrtc` crate): mic, AEC, Opus, playback. Webview only shows UI. |
+| Desktop client | Electron renderer | Chromium WebRTC, same code as web: mic, AEC, Opus, playback, `getDisplayMedia`. |
 | Web client | browser | `RTCPeerConnection` + `getUserMedia`. Browser does Opus, AEC, playback. |
 
 - Call state (ringing, who is in) lives **in memory in the SFU** for the MVP. Lost on restart; clients just rejoin.
@@ -190,7 +190,7 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
 - **Who can be controlled:** `CallScreenShare.controllable`: the desktop app on a supported OS, sharing a whole monitor.
 - **Input path:** data channels `input` (reliable, ordered: keys, clicks with position, wheel with position, ping) and `input-move` (lossy, pointer moves only: the SFU and the host drop anything else there). The api tells the SFU the one allowed route (`media.route`: controller peer → host peer, `grant_id`). Route installs and clears carry a per-call revision assigned under the store lock; older revisions are ignored. The SFU never reopens a grant it closed. Viewer packets begin with their originating grant id (8 bytes, big endian), which the SFU validates before relaying. During a grant, only the host peer supplies forwarded video. The SFU validates ordered, fully reliable delivery for `input` and rejects duplicate input channels. The SFU drops all other input and tags each relayed message with the sender's user id and the grant id (8 bytes each, big endian). It also enforces 256 bytes per message and 200 msg/s (burst 400). A reliable message that is too big, over the rate, or not written (str0m `Err` or `Ok(false)`) breaks the route.
 - **SFU → api** (`media.event`): `PEER_GONE` (a peer dropped on its own) removes that participant; `ROUTE_FAILED` (with its `grant_id`) clears control only if that grant is still the current one. Both push `CallUpdated`, so the host releases input.
-- **Host** (Tauri `share_play`):
+- **Host** (`libs/share-play`, via the `client/native` addon):
   - Approve needs a local click on the sharing desktop, with the shared monitor picked there. It is refused unless the revoke hotkey (Ctrl+Shift+F12) registered.
   - Each `grant_id` arms once and consumes the approval of that exact `request_id`, so a stale update or a replacement request can't use it.
   - Input is applied only if its tag names the armed controller and grant, so input queued under an old grant is dropped.

@@ -60,6 +60,12 @@ scripts/smoke-auth.sh       # end-to-end auth checks
 
 The retained `pnpm mock` server provides WebSocket fixtures on port 7101, but does not provide the HTTP endpoints required by the current client login flow.
 
+## Desktop app
+
+`pnpm desktop` builds the Rust addon, then starts Vite and Electron together. To build a local package: `pnpm --filter client desktop:build` (output in `client/release/`). Releases are built by CI; see [deployment](docs/architecture/deployment.md#5-release-the-desktop-app).
+
+The Linux AppImage needs FUSE 2: on Ubuntu 22.04+ run `sudo apt install libfuse2t64` (`libfuse2` on older releases).
+
 ## Observability (optional)
 
 Send logs, traces and metrics to SigNoz (runs separately on :8080):
