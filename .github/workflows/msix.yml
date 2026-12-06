@@ -19,7 +19,6 @@ jobs:
       VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
       VITE_API_WS: ${{ vars.PROD_API_WS }}
       VITE_DESKTOP_UPDATES: "0"
-      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUSTFLAGS: '--cfg=curve25519_dalek_backend="serial" -C target-feature=+crt-static'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -42,8 +41,15 @@ jobs:
           }
           JS
       - run: pnpm install --frozen-lockfile
-      - name: Build the Windows app without the standalone updater
-        run: pnpm --filter client tauri build --no-bundle --target x86_64-pc-windows-msvc -- --locked
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package the unpacked Windows app (no updater feed; the Store updates it)
+        working-directory: client
+        run: pnpm exec electron-builder --win dir --publish never
       - name: Package and validate MSIX
         env:
           STORE_IDENTITY_NAME: ${{ vars.STORE_IDENTITY_NAME }}

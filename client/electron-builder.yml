@@ -6,12 +6,8 @@ directories:
   output: release
 files:
   - dist/**
-  - electron/main.mjs
-  - electron/sharePlay.mjs
-  - electron/native.mjs
-  - electron/voiceShortcut.mjs
+  - electron-dist/**
   - native/riftnet-native.node
-  - electron/preload.cjs
   - package.json
   - "!node_modules/**/*"
 asarUnpack:
@@ -19,10 +15,10 @@ asarUnpack:
 linux:
   target: [AppImage, deb]
   category: Network
-  icon: src-tauri/icons/icon.png
+  icon: build/icons/icon.png
 win:
   target: nsis
-  icon: src-tauri/icons/icon.ico
+  icon: build/icons/icon.ico
 nsis:
   oneClick: false
   allowToChangeInstallationDirectory: true

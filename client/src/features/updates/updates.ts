@@ -1,11 +1,9 @@
-import { invoke } from "@tauri-apps/api/core";
-import { relaunch } from "@tauri-apps/plugin-process";
-import { Update } from "@tauri-apps/plugin-updater";
 import { create } from "zustand";
 
-import { isTauri } from "../../platform/desktop";
+import { invoke, isDesktop } from "../../platform/desktop";
+import { ElectronUpdate as Update, type ElectronUpdateMetadata } from "./electronUpdate";
 
-export const desktopUpdatesEnabled = isTauri && import.meta.env.VITE_DESKTOP_UPDATES === "1";
+export const desktopUpdatesEnabled = isDesktop && import.meta.env.VITE_DESKTOP_UPDATES === "1";
 
 export type UpdateChannel = "stable" | "nightly";
 
@@ -29,7 +27,9 @@ function saveChannel(channel: UpdateChannel) {
   }
 }
 
-type UpdateMetadata = ConstructorParameters<typeof Update>[0];
+function toUpdate(metadata: unknown): Update | null {
+  return metadata ? new Update(metadata as ElectronUpdateMetadata) : null;
+}
 
 type UpdateStatus =
   | { kind: "idle" | "checking" }
@@ -66,7 +66,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   async loadChannel() {
     const { channel } = get();
     if (channel) return channel;
-    const buildChannel = await invoke<UpdateChannel>("update_channel");
+    const buildChannel = (await invoke("update_channel")) as UpdateChannel;
     const chosen = get().channel ?? savedChannel() ?? buildChannel;
     set({ buildChannel, channel: chosen });
     return chosen;
@@ -93,11 +93,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
     set({ status: { kind: "checking" } });
     try {
       const channel = await get().loadChannel();
-      const metadata = await invoke<UpdateMetadata | null>("check_update", {
-        channel,
-        timeoutMs: 15_000,
-      });
-      const update = metadata && new Update(metadata);
+      const update = toUpdate(await invoke("check_update", { channel, timeoutMs: 15_000 }));
       if (check !== latestCheck) {
         if (update) releaseResource(update);
         return;
@@ -133,27 +129,24 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
 
     set({ status: { kind: "installing", percent: null } });
     try {
-      await update.downloadAndInstall(
-        (event) => {
-          if (get().status.kind !== "installing") return;
-          switch (event.event) {
-            case "Started":
-              total = event.data.contentLength;
-              break;
-            case "Progress":
-              received += event.data.chunkLength;
-              if (total) {
-                const percent = Math.min(99, Math.floor((received / total) * 100));
-                set({ status: { kind: "installing", percent } });
-              }
-              break;
-            case "Finished":
-              set({ status: { kind: "installing", percent: 100 } });
-              break;
-          }
-        },
-        { timeout: 15 * 60_000 },
-      );
+      await update.downloadAndInstall((event) => {
+        if (get().status.kind !== "installing") return;
+        switch (event.event) {
+          case "Started":
+            total = event.data.contentLength;
+            break;
+          case "Progress":
+            received += event.data.chunkLength;
+            if (total) {
+              const percent = Math.min(99, Math.floor((received / total) * 100));
+              set({ status: { kind: "installing", percent } });
+            }
+            break;
+          case "Finished":
+            set({ status: { kind: "installing", percent: 100 } });
+            break;
+        }
+      });
       set({ status: { kind: "installed", restartFailed: false } });
     } catch {
       set({
@@ -167,7 +160,7 @@ export const useDesktopUpdates = create<DesktopUpdates>()((set, get) => ({
   async restart() {
     if (get().status.kind !== "installed") return;
     try {
-      await relaunch();
+      await invoke("update_restart");
     } catch {
       set({ status: { kind: "installed", restartFailed: true } });
     }

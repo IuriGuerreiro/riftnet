@@ -16,7 +16,6 @@ jobs:
     outputs:
       version: ${{ steps.decide.outputs.version }}
       tag: ${{ steps.decide.outputs.tag }}
-      asset: ${{ steps.decide.outputs.asset }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -31,11 +30,10 @@ jobs:
             echo "Nightly builds run from main only." >&2
             exit 1
           fi
-          version=$(node tools/release/nightly.mjs version)
+          version=$(node tools/release/electron.mjs nightly-version)
           {
             echo "version=$version"
             echo "tag=v$version"
-            echo "asset=$(node tools/release/nightly.mjs asset)"
           } >> "$GITHUB_OUTPUT"
           echo "Nightly $version"
 
@@ -45,7 +43,15 @@ jobs:
 
   build:
     needs: [gate, ci]
-    runs-on: windows-2025
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+          - runner: ubuntu-24.04
+            platform: linux
     env:
       CARGO_TARGET_DIR: ${{ github.workspace }}/target
       VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
@@ -63,32 +69,21 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: pnpm install --frozen-lockfile
-      - name: Configure the nightly updater
-        env:
-          TAURI_UPDATER_PUBLIC_KEY: ${{ vars.TAURI_UPDATER_PUBLIC_KEY }}
-        run: node tools/release/nightly.mjs config "${{ needs.gate.outputs.version }}" "${{ runner.temp }}/nightly.json"
-      - name: Build and sign the installer
-        env:
-          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
-          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: pnpm --filter client tauri build --config "${{ runner.temp }}/nightly.json" --bundles nsis -- --locked
-      - name: Stage the installer and signature
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package the installer and update feed
         shell: bash
         env:
-          ASSET: ${{ needs.gate.outputs.asset }}
-        run: |
-          shopt -s nullglob
-          bundles=(target/release/bundle/nsis/*-setup.exe)
-          if (( ${#bundles[@]} != 1 )) || [[ ! -s "${bundles[0]}.sig" ]]; then
-            echo "Expected one installer and its signature" >&2
-            exit 1
-          fi
-          mkdir nightly-assets
-          cp "${bundles[0]}" "nightly-assets/$ASSET"
-          cp "${bundles[0]}.sig" "nightly-assets/$ASSET.sig"
+          VERSION: ${{ needs.gate.outputs.version }}
+          TAG: ${{ needs.gate.outputs.tag }}
+        run: node tools/release/electron.mjs pack --channel nightly --platform ${{ matrix.platform }} --version "$VERSION" --tag "$TAG" --out nightly-assets
       - uses: actions/upload-artifact@v4
         with:
-          name: nightly-windows
+          name: nightly-${{ matrix.platform }}
           path: nightly-assets/*
           if-no-files-found: error
 
@@ -111,15 +106,14 @@ jobs:
           node-version: 24
       - uses: actions/download-artifact@v4
         with:
-          name: nightly-windows
+          pattern: nightly-*
           path: nightly-assets
-      - name: Write the update feed
-        working-directory: nightly-assets
-        run: node ../tools/release/nightly.mjs manifest "$VERSION" "$TAG"
+          merge-multiple: true
       - name: Publish the nightly pre-release
         working-directory: nightly-assets
         run: |
-          gh release create "$TAG" ./*.exe ./*.sig \
+          shopt -s nullglob
+          gh release create "$TAG" ./*.exe ./*.AppImage ./*.blockmap \
             --target "$GITHUB_SHA" \
             --prerelease \
             --latest=false \
@@ -134,6 +128,6 @@ jobs:
               --prerelease \
               --latest=false \
               --title "Nightly update feed" \
-              --notes "Holds nightly.json for nightly installs. Do not delete."
+              --notes "Holds nightly.yml and nightly-linux.yml for nightly installs. Do not delete."
           fi
-          gh release upload update-feed nightly.json --clobber
+          gh release upload update-feed nightly.yml nightly-linux.yml --clobber

@@ -1,13 +1,13 @@
-import { invoke } from "@tauri-apps/api/core";
-import { Update } from "@tauri-apps/plugin-updater";
 import { afterEach, beforeEach, describe, expect, it, type MockInstance, vi } from "vitest";
 
+import { invoke } from "../../platform/desktop";
+import { ElectronUpdate as Update } from "./electronUpdate";
 import { useDesktopUpdates } from "./updates";
 
 vi.mock("../../platform", () => ({ platform: { kind: "desktop" } }));
-vi.mock("@tauri-apps/api/core", { spy: true });
+vi.mock("../../platform/desktop", () => ({ invoke: vi.fn(), listen: vi.fn(), isDesktop: true }));
 
-const metadata = { rid: 1, currentVersion: "0.1.0", version: "0.1.1", rawJson: {} };
+const metadata = { currentVersion: "0.1.0", version: "0.1.1", body: null };
 
 function feeds(offers: Record<string, boolean>, buildChannel = "stable") {
   vi.mocked(invoke).mockImplementation((command, args) => {

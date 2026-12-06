@@ -126,13 +126,13 @@ export function myId() {
   return me;
 }
 
-async function tauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+async function desktop<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (platform.kind !== "desktop") return null;
   return (await invoke(cmd, args)) as T;
 }
 
 function canHost(): Promise<boolean> {
-  hostSupported ??= tauri<boolean>("share_play_supported")
+  hostSupported ??= desktop<boolean>("share_play_supported")
     .then((ok) => ok === true)
     .catch(() => false);
   return hostSupported;
@@ -148,7 +148,7 @@ export function sendInput(e: InputEvent) {
 }
 
 export function listMonitors(): Promise<{ monitors: MonitorInfo[]; suggested: number | null }> {
-  return tauri<{ monitors: MonitorInfo[]; suggested: number | null }>("share_play_monitors", {
+  return desktop<{ monitors: MonitorInfo[]; suggested: number | null }>("share_play_monitors", {
     ...screenSize,
   }).then((r) => r ?? { monitors: [], suggested: null });
 }
@@ -157,7 +157,7 @@ function disarm() {
   host.armed = null;
   armedController = null;
   useCalls.setState({ hostArmedFor: null });
-  void tauri("share_play_revoke").catch((e: unknown) => console.warn("share play", e));
+  void desktop("share_play_revoke").catch((e: unknown) => console.warn("share play", e));
 }
 
 function syncHost(call: Call | null, sharing: boolean) {
@@ -172,7 +172,7 @@ function syncHost(call: Call | null, sharing: boolean) {
     host.armed = step.grantId;
     armedController = step.controllerId;
     useCalls.setState({ hostArmedFor: step.controllerId });
-    tauri("share_play_arm", {
+    desktop("share_play_arm", {
       grantId: step.grantId.toString(),
       controllerId: step.controllerId.toString(),
       requestId: step.requestId.toString(),
@@ -203,7 +203,7 @@ function onRemoteInput(data: unknown, lossy: boolean) {
     return;
   }
   // INVARIANT: the Rust side checks the grant again before touching the OS.
-  void tauri("share_play_input", {
+  void desktop("share_play_input", {
     sender: msg.sender.toString(),
     grantId: msg.grantId.toString(),
     lossy,
@@ -619,7 +619,7 @@ export const useCalls = create<CallsState>((set, get) => {
       if (!c || c.hostId !== me || c.granted || c.requestId !== requestId) return;
       if (approval) {
         try {
-          await tauri("share_play_approve", {
+          await desktop("share_play_approve", {
             controllerId: c.controllerId.toString(),
             requestId: requestId.toString(),
             ...approval,
@@ -926,7 +926,7 @@ function updateShortcut() {
   shortcutKey = null;
   shortcutUpdates = shortcutUpdates.then(async () => {
     try {
-      await tauri("voice_shortcut", { key });
+      await desktop("voice_shortcut", { key });
       const latest = useAudioSettings.getState();
       if (key && mic && latest.inputMode === "push" && latest.pushKey === key) {
         shortcutKey = key;
