@@ -32,6 +32,6 @@ export function sharePlayInput(
 ): boolean;
 export function voiceShortcutSet(
   key: string | null,
-  onKey: (err: Error | null, key: string, pressed: boolean) => void,
+  onKey: (err: Error | null, event: [key: string, pressed: boolean]) => void,
 ): void;
 export function corePing(): Buffer;
