@@ -1,9 +1,12 @@
-# Local packaging only for now; release targets + CI come later in feat/electron-port.
+# Release builds go through tools/release/electron.mjs, which adds the version,
+# update feed and artifact names. Local: pnpm --filter client desktop:build.
 appId: app.riftnet.desktop
 productName: Riftnet
 executableName: riftnet
+copyright: Copyright © 2026 Riftnet
 directories:
   output: release
+  buildResources: build
 files:
   - dist/**
   - electron-dist/**
@@ -13,9 +16,10 @@ files:
 asarUnpack:
   - native/riftnet-native.node
 linux:
-  target: [AppImage, deb]
+  target: AppImage
   category: Network
   icon: build/icons/icon.png
+  synopsis: Voice, video, and communities on Riftnet.
 win:
   target: nsis
   icon: build/icons/icon.ico
@@ -23,3 +27,10 @@ nsis:
   include: build/installer.nsh
   oneClick: false
   allowToChangeInstallationDirectory: true
+  installerIcon: build/icons/icon.ico
+  uninstallerIcon: build/icons/icon.ico
+  installerHeaderIcon: build/icons/icon.ico
+  installerHeader: build/icons/installer-header.bmp
+  menuCategory: Riftnet
+  shortcutName: Riftnet
+  uninstallDisplayName: Riftnet

@@ -1,6 +1,6 @@
 # Frontend
 
-One React codebase for desktop (Tauri), web and, later, mobile.
+One React codebase for desktop (Electron) and web. Mobile is a separate React Native app.
 
 ## Stack
 
@@ -25,7 +25,7 @@ flowchart TD
     UI -->|forms| F["React Hook Form + Zod schema<br/>src/schemas/*.ts"]
     Q --> H["http.ts / ws client"]
     H --> API["API over HTTP / WebSocket"]
-    UI --> P["Platform adapters<br/>desktop: Tauri commands<br/>web: browser APIs"]
+    UI --> P["Platform adapters<br/>desktop: Electron bridge (window.riftnet)<br/>web: browser APIs"]
 ```
 
 **Rules for the team:**

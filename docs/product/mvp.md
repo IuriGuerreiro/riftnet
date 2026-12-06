@@ -29,7 +29,7 @@ P2P comes after, one feature at a time (calls 1-on-1 → group calls → files),
 | Who      | Area                                               |
 | -------- | -------------------------------------------------- |
 | **G**    | Backend: hub, gateway, signaling, Rust core, media |
-| **José** | UI/UX: Tauri + TypeScript app, design system       |
+| **José** | UI/UX: Electron + TypeScript app, design system    |
 
 **How to work in parallel:** agree the protobuf schemas first. José builds against fake data while G builds the real backend.
 

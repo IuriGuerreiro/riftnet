@@ -42,7 +42,7 @@
 
 ### Technical
 
-- [ ] Native video rendering approach in Tauri (prototype)
+- [ ] Native video rendering approach in the desktop app (prototype)
 - [ ] Default video codec without hardware AV1
 - [ ] Token lifetime, refresh and revocation
 - [ ] NATS vs Redis pub/sub for the Big profile

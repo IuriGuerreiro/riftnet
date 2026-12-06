@@ -6,7 +6,7 @@
 | --- | --- |
 | `logo/adept-mark.svg` | Main "A" mark, transparent, for dark backgrounds |
 | `logo/adept-mark-light-bg.svg` | Same mark with dark shards, for light backgrounds |
-| `logo/adept-app-icon.svg` | Rounded dark tile, the source for app and Tauri icons |
+| `logo/adept-app-icon.svg` | Rounded dark tile, the source for the app icons (`client/build/icons`) |
 | `logo/*-1024.png` | 1024px PNG exports of the above |
 | `logo/adept-lockup-720.png` | Mark plus "ADEPT" wordmark |
 
