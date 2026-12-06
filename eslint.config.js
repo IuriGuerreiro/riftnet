@@ -18,6 +18,8 @@ export default tseslint.config(
       "**/node_modules",
       "client/src/gen",
       "client/native/index.d.ts",
+      "client/electron-dist",
+      "client/release",
       "target",
       "tools/loadtest",
     ],
