@@ -1,3 +1,5 @@
+pub mod voice;
+
 use std::sync::Mutex;
 
 use napi::bindgen_prelude::*;

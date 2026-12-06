@@ -1,22 +1,9 @@
-import { createRequire } from "node:module";
-import path from "node:path";
+import { globalShortcut, screen } from "electron";
 
-import { app, globalShortcut, screen } from "electron";
+import { loadNative } from "./native.mjs";
 
 export const REVOKE_EVENT = "share-play://revoked";
 const REVOKE_HOTKEY = "CommandOrControl+Shift+F12";
-
-function loadNative() {
-  const file = app.isPackaged
-    ? path.join(process.resourcesPath, "app.asar.unpacked", "native", "riftnet-native.node")
-    : path.join(import.meta.dirname, "..", "native", "riftnet-native.node");
-  try {
-    return createRequire(import.meta.url)(file);
-  } catch (e) {
-    console.warn("share play: native addon unavailable", e);
-    return null;
-  }
-}
 
 function physicalRect(d) {
   const width = Math.round(d.bounds.width * d.scaleFactor);
