@@ -82,12 +82,13 @@ export function screenPicker() {
 
   async function handle(request, cb, isAppUrl) {
     if (!isAppUrl(request.frame?.url)) {
-      cb({});
+      cb();
       return;
     }
     const loopback = request.audioRequested && process.platform === "win32";
     const done = (video) => {
-      cb(!video ? {} : loopback ? { video, audio: "loopback" } : { video });
+      if (!video) cb();
+      else cb(loopback ? { video, audio: "loopback" } : { video });
     };
     try {
       if (portalPicks()) {
@@ -132,7 +133,7 @@ export function screenPicker() {
       const p = sources.find((s) => s.id === sourceId);
       done(p ?? null);
     } catch {
-      cb({});
+      cb();
     }
   }
 
