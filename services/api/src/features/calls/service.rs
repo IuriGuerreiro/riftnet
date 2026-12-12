@@ -176,6 +176,7 @@ impl CallService {
             peer_id,
             sharing_screen: false,
             controllable: false,
+            laser: false,
             share_id: 0,
         };
         let activate = call.caller_id != me;
@@ -213,6 +214,7 @@ impl CallService {
         call_id: i64,
         sharing: bool,
         controllable: bool,
+        laser: bool,
     ) -> Result<Call, ApiError> {
         let call = self.member_call(me, call_id, true).await?;
         if !call
@@ -250,6 +252,7 @@ impl CallService {
                         }
                         p.sharing_screen = sharing;
                         p.controllable = sharing && controllable;
+                        p.laser = sharing && laser;
                     }
                     c.settle_control();
                 }),
@@ -708,12 +711,12 @@ mod tests {
         assert_eq!(svc.friend_call(BOB, ALICE).await.unwrap().id, call.id);
         assert!(svc.friend_call(EVE, ALICE).await.is_err());
         assert!(!svc.is_streaming(ALICE, 100).await);
-        svc.screen_share(ALICE, 100, call.id, true, false)
+        svc.screen_share(ALICE, 100, call.id, true, false, false)
             .await
             .unwrap();
         assert!(svc.is_streaming(ALICE, 100).await);
         assert!(!svc.is_streaming(ALICE, 101).await);
-        svc.screen_share(ALICE, 100, call.id, false, false)
+        svc.screen_share(ALICE, 100, call.id, false, false, false)
             .await
             .unwrap();
         assert!(!svc.is_streaming(ALICE, 100).await);
@@ -813,6 +816,7 @@ mod tests {
             peer_id: 1,
             sharing_screen: false,
             controllable: false,
+            laser: false,
             share_id: 0,
         };
         assert!(store.add_participant(call.id, p(20), true).await.is_ok());
@@ -881,8 +885,8 @@ mod tests {
         }
 
         let (alice, bob) = tokio::join!(
-            svc.screen_share(ALICE, ALICE as u64, call.id, true, false),
-            svc.screen_share(BOB, BOB as u64, call.id, true, false),
+            svc.screen_share(ALICE, ALICE as u64, call.id, true, false, false),
+            svc.screen_share(BOB, BOB as u64, call.id, true, false, false),
         );
         assert_ne!(alice.is_ok(), bob.is_ok());
         let (sharer, next) = if alice.is_ok() {
@@ -890,11 +894,11 @@ mod tests {
         } else {
             (BOB, ALICE)
         };
-        svc.screen_share(sharer, sharer as u64, call.id, false, false)
+        svc.screen_share(sharer, sharer as u64, call.id, false, false, false)
             .await
             .unwrap();
         assert!(
-            svc.screen_share(next, next as u64, call.id, true, false)
+            svc.screen_share(next, next as u64, call.id, true, false, false)
                 .await
                 .is_ok()
         );
@@ -933,7 +937,7 @@ mod tests {
         assert_eq!(pushes(&events, EVE).last().unwrap(), "ended");
         let departed_pushes = pushes(&events, EVE);
         let call = svc
-            .screen_share(BOB, BOB as u64, call.id, true, false)
+            .screen_share(BOB, BOB as u64, call.id, true, false, false)
             .await
             .unwrap();
         assert_eq!(call.participant_user_ids(), [ALICE, BOB]);
@@ -952,21 +956,21 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            svc.screen_share(BOB, 21, call.id, true, false)
+            svc.screen_share(BOB, 21, call.id, true, false, false)
                 .await
                 .is_err()
         );
 
         let before = pushes(&events, BOB).len();
         let call = svc
-            .screen_share(ALICE, 10, call.id, true, false)
+            .screen_share(ALICE, 10, call.id, true, false, false)
             .await
             .unwrap();
         assert_eq!(call.sharing_user_ids(), [ALICE]);
         assert_eq!(pushes(&events, BOB).len(), before + 1);
 
         let call = svc
-            .screen_share(ALICE, 10, call.id, false, false)
+            .screen_share(ALICE, 10, call.id, false, false, false)
             .await
             .unwrap();
         assert!(call.sharing_user_ids().is_empty());
@@ -993,7 +997,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        svc.screen_share(ALICE, 10, call.id, true, true)
+        svc.screen_share(ALICE, 10, call.id, true, true, false)
             .await
             .unwrap();
         (svc, media, call.id)
@@ -1066,7 +1070,9 @@ mod tests {
     #[tokio::test]
     async fn share_play_needs_a_controllable_share() {
         let (svc, _, id) = share_play_call().await;
-        svc.screen_share(ALICE, 10, id, true, false).await.unwrap();
+        svc.screen_share(ALICE, 10, id, true, false, false)
+            .await
+            .unwrap();
         let err = svc
             .control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
@@ -1078,7 +1084,10 @@ mod tests {
     async fn share_play_ends_when_share_stops() {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        let call = svc.screen_share(ALICE, 10, id, false, true).await.unwrap();
+        let call = svc
+            .screen_share(ALICE, 10, id, false, true, false)
+            .await
+            .unwrap();
         assert_eq!(call.control, None);
         assert_eq!(last_route(&media), None);
     }
@@ -1182,9 +1191,46 @@ mod tests {
     async fn share_play_restarted_share_drops_old_grant() {
         let (svc, _, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        svc.screen_share(ALICE, 10, id, false, true).await.unwrap();
-        let call = svc.screen_share(ALICE, 10, id, true, true).await.unwrap();
+        svc.screen_share(ALICE, 10, id, false, true, false)
+            .await
+            .unwrap();
+        let call = svc
+            .screen_share(ALICE, 10, id, true, true, false)
+            .await
+            .unwrap();
         assert_eq!(call.control, None);
+    }
+
+    #[tokio::test]
+    async fn laser_toggle_keeps_the_share_and_its_grant() {
+        let (svc, _, id) = share_play_call().await;
+        assert!(svc.store.get(id).await.unwrap().laser_user_ids().is_empty());
+        let before = grant_bob(&svc, id).await;
+        let on = svc
+            .screen_share(ALICE, 10, id, true, true, true)
+            .await
+            .unwrap();
+        assert_eq!(on.laser_user_ids(), vec![ALICE]);
+        assert_eq!(
+            on.control, before.control,
+            "toggling the laser keeps Share Play"
+        );
+        let off = svc
+            .screen_share(ALICE, 10, id, true, true, false)
+            .await
+            .unwrap();
+        assert!(off.laser_user_ids().is_empty());
+        svc.screen_share(ALICE, 10, id, true, true, true)
+            .await
+            .unwrap();
+        let stopped = svc
+            .screen_share(ALICE, 10, id, false, false, true)
+            .await
+            .unwrap();
+        assert!(
+            stopped.laser_user_ids().is_empty(),
+            "no laser without a share"
+        );
     }
 
     #[tokio::test]

@@ -9,6 +9,8 @@ import {
   useAudioSettings,
 } from "../call/audioPreferences";
 import { CallPlayback, captureMicrophone, type Microphone } from "../call/callAudio";
+import { attachLaser, detachLaser } from "../call/laser";
+import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
 import {
   decodeTagged,
@@ -71,6 +73,7 @@ interface CallsState {
     approval: { monitor: Rect; warningAcknowledged: true } | null,
   ) => Promise<void>;
   revokeControl: (ws: WsClient) => Promise<void>;
+  toggleLaser: (ws: WsClient) => Promise<void>;
 }
 
 let pc: RTCPeerConnection | null = null;
@@ -94,6 +97,8 @@ let me: bigint | undefined;
 let inputCh: RTCDataChannel | null = null;
 let moveCh: RTCDataChannel | null = null;
 let screenSize = { width: 0, height: 0 };
+let shareControllable = false;
+let laserOn = true;
 const host: HostState = { armed: null, seen: new Set() };
 let armedController: bigint | null = null;
 let hostSupported: Promise<boolean> | null = null;
@@ -123,6 +128,10 @@ export function activeAudioDevices() {
   return {
     input: mic?.input.label,
   };
+}
+
+export function localScreen() {
+  return screen;
 }
 
 export function myId() {
@@ -217,6 +226,7 @@ function onRemoteInput(data: unknown, lossy: boolean) {
 function hangUpMedia() {
   disarm();
   inputCh = moveCh = null;
+  detachLaser();
   mediaGeneration++;
   stopVoiceActivation?.();
   stopVoiceActivation = undefined;
@@ -271,6 +281,10 @@ export const useCalls = create<CallsState>((set, get) => {
       ch.onmessage = (e: MessageEvent) => onRemoteInput(e.data, lossy);
       ch.onclose = () => hostLost("Remote control ended: connection lost");
     }
+    attachLaser(connection.createDataChannel(LASER, { ordered: false, maxRetransmits: 0 }), () => ({
+      call: pc === connection ? get().current : null,
+      me,
+    }));
     const audioChannel = connection.createDataChannel(audioSignal);
     audioChannel.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== "string" || pc !== connection) return;
@@ -338,7 +352,12 @@ export const useCalls = create<CallsState>((set, get) => {
     if (!call) return;
     await ws.request({
       case: "callScreenShare",
-      value: createProto(CallScreenShareSchema, { callId: call.id, sharing, controllable }),
+      value: createProto(CallScreenShareSchema, {
+        callId: call.id,
+        sharing,
+        controllable,
+        laser: sharing && laserOn,
+      }),
     });
   }
 
@@ -587,6 +606,7 @@ export const useCalls = create<CallsState>((set, get) => {
       const settings = track.getSettings();
       screenSize = { width: settings.width ?? 0, height: settings.height ?? 0 };
       const controllable = settings.displaySurface === "monitor" && (await canHost());
+      shareControllable = controllable;
       track.contentHint = "detail";
       track.onended = () => void stopShare(ws);
       if (pc === null || videoSender !== sender || screen !== picked) return;
@@ -641,6 +661,13 @@ export const useCalls = create<CallsState>((set, get) => {
         c.controllerId,
         requestId,
       );
+    },
+
+    toggleLaser: async (ws) => {
+      const call = get().current;
+      if (!get().sharing || !call || me === undefined) return;
+      laserOn = !call.laserUserIds.includes(me);
+      await announceShare(ws, true, shareControllable);
     },
 
     revokeControl: async (ws) => {

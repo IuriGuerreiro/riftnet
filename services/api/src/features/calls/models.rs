@@ -23,6 +23,7 @@ pub struct Participant {
     pub peer_id: u64,
     pub sharing_screen: bool,
     pub controllable: bool,
+    pub laser: bool,
     pub share_id: i64,
 }
 
@@ -103,6 +104,18 @@ impl Call {
         self.participants
             .iter()
             .find(|p| p.user_id == user_id && p.connection_id == connection_id)
+    }
+
+    pub fn laser_user_ids(&self) -> Vec<i64> {
+        let mut ids: Vec<i64> = self
+            .participants
+            .iter()
+            .filter(|p| p.sharing_screen && p.laser)
+            .map(|p| p.user_id)
+            .collect();
+        ids.sort_unstable();
+        ids.dedup();
+        ids
     }
 
     fn controllable_share(&self, user_id: i64) -> Option<&Participant> {
@@ -243,6 +256,7 @@ mod tests {
             peer_id: user_id as u64 * 100,
             sharing_screen: sharing,
             controllable: sharing,
+            laser: sharing,
             share_id: if sharing { 7 } else { 0 },
         }
     }
