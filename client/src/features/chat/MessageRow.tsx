@@ -2,6 +2,7 @@ import {
   CircleAlert,
   Copy,
   CornerUpLeft,
+  Flag,
   MoreHorizontal,
   Pencil,
   SmilePlus,
@@ -28,7 +29,7 @@ import { isOnlyEmoji } from "@/features/emoji/data";
 import { Emoji } from "@/features/emoji/Emoji";
 import { EmojiText } from "@/features/emoji/EmojiText";
 import { Attachments } from "@/features/media/Attachments";
-import { YouTubeEmbeds } from "@/features/media/YouTubeEmbeds";
+import { LinkEmbeds } from "@/features/media/embeds/LinkEmbeds";
 import { ReactionChipButton } from "@/features/reactions/ReactionChipButton";
 import { ReactionPicker } from "@/features/reactions/ReactionPicker";
 import { useNameFor } from "@/features/session/useRealtime";
@@ -36,6 +37,7 @@ import { formatStamp } from "@/lib/time";
 import { cn } from "@/lib/utils";
 import { type ChatMessage, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
+import { useSafety } from "@/stores/safety";
 
 import { messageDomId } from "./jumpTo";
 import { MessageEditor } from "./MessageEditor";
@@ -113,6 +115,7 @@ export function MessageRow({
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<"toolbar" | "row" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
+  const openReport = useSafety((s) => s.openReport);
   const live = !m.pending && m.id !== 0n && !!ws;
   const canChange = mine && live;
   const reactions = m.reactions ?? [];
@@ -170,6 +173,18 @@ export function MessageRow({
           },
         ]
       : []),
+    ...(!mine && live
+      ? [
+          {
+            label: "Report message",
+            icon: <Flag />,
+            onSelect: () =>
+              openReport({ userId: m.authorId.toString(), conversationId, messageId: m.id }),
+            danger: true,
+            separatorBefore: true,
+          },
+        ]
+      : []),
   ];
 
   return (
@@ -211,7 +226,7 @@ export function MessageRow({
             )
           )}
 
-          {m.text && !editing && !m.pending && !m.failed && <YouTubeEmbeds text={m.text} />}
+          {m.text && !editing && !m.pending && !m.failed && <LinkEmbeds text={m.text} />}
 
           {m.attachments?.length ? (
             <Attachments items={m.attachments} authorId={m.authorId} time={formatStamp(time)} />

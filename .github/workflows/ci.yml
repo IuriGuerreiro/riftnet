@@ -18,12 +18,6 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Tauri system deps
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - name: Placeholder frontend dist (needed by tauri::generate_context!)
-        run: mkdir -p client/dist && echo '<html></html>' > client/dist/index.html
       - run: node tools/lint/check-rust-comments.mjs
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -70,6 +64,34 @@ jobs:
       - run: pnpm test
       - run: pnpm -r build
 
+  desktop:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: Xvfb and xdotool
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xdotool libfuse2t64
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, native addon and main process
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs
+          node client/electron/build.mjs
+      - name: Package the AppImage
+        working-directory: client
+        run: pnpm exec electron-builder --linux AppImage --publish never
+      - name: Smoke test the AppImage with the sandbox on
+        run: xvfb-run -a node tools/desktop-smoke.mjs client/release/*.AppImage
+
   proto:
     runs-on: ubuntu-24.04
     steps:
@@ -96,10 +118,10 @@ jobs:
         with:
           command: check advisories bans licenses sources
       - uses: pnpm/action-setup@v4
+      # No pnpm cache here: nothing is installed, so a cache miss fails the save step.
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-          cache: pnpm
       - run: pnpm audit --prod
 
   images:
@@ -109,14 +131,16 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build the API and media images (not published)
+      - name: Build the API, media and web images (not published)
         run: |
           for bin in api media; do
             docker buildx build --platform linux/amd64 --build-arg "BIN=$bin" -f infra/prod/rust.Dockerfile .
           done
+          docker buildx build --platform linux/amd64 -f infra/prod/web.Dockerfile .
       - name: Check deploy scripts and Compose files
         run: |
           shellcheck infra/prod/*.sh scripts/media-fingerprint.sh
           export DEPLOY_IMAGE=test DEPLOY_PROJECT=test
           docker compose --env-file infra/prod/.env.example -f infra/prod/compose.yml -f infra/prod/compose.api-deploy.yml config --quiet
+          docker compose --env-file infra/prod/.env.example -f infra/prod/compose.yml -f infra/prod/compose.web-deploy.yml config --quiet
           docker compose --env-file infra/prod/media/.env.example -f infra/prod/media/compose.yml -f infra/prod/media/compose.deploy.yml config --quiet

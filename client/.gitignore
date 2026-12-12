@@ -22,3 +22,6 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+release
+native/riftnet-native.node
+electron-dist

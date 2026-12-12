@@ -4,7 +4,7 @@ Two machines:
 
 | Machine | Runs | Compose project |
 |---|---|---|
-| **Server** (main box, at home) | web, api, zitadel, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
+| **Server** (main box, at home) | web, api, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
 | **VPS** | media (voice/video SFU) | `discord2-media` |
 
 The Compose projects keep the old `discord2-*` names. Renaming them would start
@@ -22,7 +22,7 @@ flowchart LR
     CF -- tunnel --> CFD[cloudflared]
     subgraph Server
       CFD --> WEB[web] & API[api] & MINIO[minio]
-      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats] & Z[zitadel]
+      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
     end
     subgraph VPS
       MEDIA[media SFU]
@@ -38,7 +38,7 @@ flowchart LR
 | `files.<domain>` | `http://minio:9000` (file downloads) |
 
 Write the service literally as `web:80`. cloudflared runs inside the same
-Docker network, so Docker service names resolve. Zitadel stays internal.
+Docker network, so Docker service names resolve.
 
 ## Secrets
 
@@ -47,8 +47,8 @@ Docker network, so Docker service names resolve. Zitadel stays internal.
 - Git-ignored. Never commit. `chmod 600`.
 - Generate passwords with `openssl rand -hex 24`.
 - `NATS_PASSWORD` must be **the same** in both files.
-- The api's PAT and signing key are made automatically on first boot
-  (`secrets-init` + Zitadel) and live in the `secrets` volume.
+- The api's signing key is made automatically on first boot
+  (`secrets-init`) and lives in the `secrets` volume.
   Losing that volume logs everyone out.
 
 ## 1. Cloudflare (once)
@@ -87,7 +87,7 @@ cp infra/prod/.env.example infra/prod/.env       # fill in, TAILSCALE_IP = serve
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env up -d --build
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
-First boot takes a few minutes: Zitadel sets itself up, then the api starts.
+First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
 Nightly backups: cron `infra/prod/backup.sh`.
 
@@ -119,33 +119,64 @@ Media `.env`: `MEDIA_IP` = VPS public IP, `MEDIA_PORT` = the UDP port,
 
 ## 5. Release the desktop app
 
-The Release app workflow builds a Windows x64 installer and publishes it to this repository's GitHub Releases. Linux builds are paused. The installed app checks GitHub Releases and asks the user before it installs a new version. Installed apps download anonymously, so the repository must be public before you publish.
+The desktop app is Electron (`client/electron`) with a Rust Node addon (`client/native`). The **Release app** workflow builds a Windows x64 installer (NSIS) and a Linux x64 AppImage, and publishes them to this repository's GitHub Releases. Installed apps check GitHub Releases with `electron-updater` and ask the user before they install a new version. Installed apps download anonymously, so the repository must be public before you publish.
 
-### Set up release signing
+`tools/release/electron.mjs pack` does the packaging for both workflows. It bakes the update channel into the app (`package.json` → `riftnetUpdates`) and writes the feed file next to the installer.
 
-1. Run `pnpm --filter client tauri signer generate --write-keys /secure/path/adept.key`. Back up the private key and password. Installed apps use the matching public key to verify future updates.
-2. Set the Actions variable `TAURI_UPDATER_PUBLIC_KEY` to the contents of `adept.key.pub`. The workflow also uses `PROD_API_HTTP` and `PROD_API_WS`.
-3. Set `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD` as secrets in the `desktop-release` Actions environment. Set the environment's deployment branches to the refs authorized to sign builds.
+### Set up
+
+Set the Actions variables `PROD_API_HTTP` and `PROD_API_WS`. Set the `desktop-release` environment's deployment branches to the refs allowed to publish. No signing key is needed: `electron-updater` checks each download against the sha512 in the feed. The installer has no Windows code signing yet, so SmartScreen warns on install.
 
 ### Build and publish
 
-1. Bump `version` in `client/src-tauri/tauri.conf.json` for each release. The first release is v0.0.1. Promote the commit to `prod`.
-2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft`. Enter the release notes to show in the app. Leave `create_draft` clear to generate signed workflow artifacts only.
-3. Verify the draft includes the installer, its signature, and `latest.json`. Publish it as the latest stable release when verification passes.
+1. Bump `version` in `client/package.json` for each release. Promote the commit to `prod`.
+2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft` and enter the release notes to show in the app. Leave `create_draft` clear to only build workflow artifacts.
+3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
 4. Installed apps find later releases with **Check for updates**.
+
+On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases).
 
 ### Nightly builds
 
-The **Nightly** workflow builds a signed Windows installer from `main` and publishes it as a GitHub pre-release. Stable releases are unchanged.
+The **Nightly** workflow builds the same Windows and Linux packages from `main` and publishes them as a GitHub pre-release. Stable releases are unchanged.
 
 - **When:** only when you start it with **Actions → Nightly → Run workflow** on `main`. There is no schedule.
-- **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.0.2-nightly.20261129.12`. Each nightly gets its own tag and is never marked as the latest release.
-- **Assets:** the installer, its updater signature, and GitHub's source archives for the tag.
-- **Updates:** nightly installs read `nightly.json` from the `update-feed` pre-release, which each nightly overwrites. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
-- **Switching channel:** **Settings → About → Updates** has a Stable / Nightly choice, saved on the device. A build starts on the channel it was built for, and the app works out the other feed from its own feed URL. Switching from Nightly to Stable can install an older version on purpose. The next stable release then updates normally.
-- **Signing:** it uses the repository secrets `TAURI_SIGNING_PRIVATE_KEY` and `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and the variables `TAURI_UPDATER_PUBLIC_KEY`, `PROD_API_HTTP` and `PROD_API_WS`. The installer has no Windows code signing, so SmartScreen warns on install.
+- **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.0.3-nightly.20261206.12`. Each nightly gets its own tag and is never marked as the latest release.
+- **Assets:** `riftnet-nightly-windows-x64-setup.exe`, `riftnet-nightly-linux-x86_64.AppImage`, and blockmaps.
+- **Updates:** nightly installs read `nightly.yml` / `nightly-linux.yml` from the `update-feed` pre-release, which each nightly overwrites. Their download URLs point at the nightly's own tag. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
+- **Switching channel:** **Settings → About → Updates** has a Stable / Nightly choice, saved on the device. A build starts on the channel it was built for. Switching from Nightly to Stable can install an older version on purpose. The next stable release then updates normally.
 
-For an end-to-end test, run the workflow from a public fork with its own signing key. Install the lower version, then expose the higher version on the test feed. Verify **Later**, the install and restart, settings persistence, and rejection of a mismatched signature. If a published build needs to be reverted, ship the previous working code with a higher version.
+### Moving from the Tauri build
+
+The Windows installer looks for the old Tauri build's uninstall entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Riftnet`) and runs its uninstaller silently, so users end up with one Riftnet. Tauri installs don't auto-update to Electron: users install the new build once. Keep the `tauri://` CORS origins until those installs are gone.
+
+### Build an MSIX for Microsoft Store
+
+The **Build MSIX** workflow produces a Windows x64 package as the `riftnet-windows-x64-msix` Actions artifact. It runs when its workflow or packaging script changes and can also be started manually after it reaches the default branch. It does not publish to the Store.
+
+1. Reserve Riftnet in [Partner Center](https://partner.microsoft.com/dashboard) and open **Product management → Product identity**.
+2. Set the repository Actions variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER`, and `STORE_PUBLISHER_DISPLAY_NAME` to the exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `Package/Properties/PublisherDisplayName` values. Without all three values, the workflow builds with a temporary development identity. A partially configured identity fails the build.
+3. Run **Build MSIX**. The package adds one to the app's major version and appends `.0`, so app `0.0.2` becomes package `1.0.2.0`. This preserves version order and meets the Store's requirement for a nonzero major version. Increase the app version before submitting subsequent Store updates.
+4. Download the artifact. Check `BUILD.txt`, the extracted `AppxManifest.xml`, and the `.sha256` checksum. A temporary identity must be replaced by rebuilding before submission.
+5. Upload the unsigned `.msix` to the Store submission. Microsoft signs MSIX packages after certification. This unsigned artifact is not a standalone installer.
+
+The MSIX targets Windows 11. It packages the unpacked Electron app and has no update feed, so Riftnet's GitHub updater stays off. Store installations receive Store updates.
+
+On Windows with the Windows SDK installed, reproduce the build from the repository root:
+
+```powershell
+$env:VITE_API_HTTP = 'https://api.riftnet.app'
+$env:VITE_API_WS = 'wss://api.riftnet.app/ws'
+$env:VITE_DESKTOP_UPDATES = '0'
+pnpm install --frozen-lockfile
+pnpm --filter client build
+node client/native/build.mjs --release
+node client/electron/build.mjs
+pnpm --filter client exec electron-builder --win dir --publish never
+./tools/release/msix.ps1
+```
+
+MakeAppx validates the manifest and package. The script unpacks the result and compares the executable with the original build. Before publishing, test installation, launch, login, microphone, camera, screen sharing, and a Store update on Windows. The `runFullTrust` capability needs an explanation during Store submission because Riftnet runs as a desktop application.
 
 ## 6. Landing site (riftnet.app)
 
@@ -178,11 +209,12 @@ The `design/` mock app was removed after its screens moved into `client/`. Its C
 
 ## Update / redeploy
 
-- **API and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
-- **Web**: not automated. On the server: `up -d --build --no-deps web`.
+- **API, web and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
+  Web needs a one-time setup on the main box (see below).
+  The web build reads the `PROD_API_HTTP` and `PROD_API_WS` repository variables.
 - **Desktop app**: see section 5.
 - **Landing site**: merge `main` into `prod`. Cloudflare Workers Builds does the rest.
-- Changing the domain: rebuild `web` and the desktop app (URLs baked in).
+- Changing the domain: update `PROD_API_HTTP` and `PROD_API_WS`, then redeploy web and rebuild the desktop app (URLs baked in).
 
 Always pass `--no-deps <service>`. A plain `up -d --build` would replace the
 deployed API with a local build.
@@ -215,7 +247,10 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
 
    ```sh
    sudo infra/prod/setup-deploy.sh api /path/to/live/infra/prod/.env
+   sudo infra/prod/setup-deploy.sh web /path/to/live/infra/prod/.env
    ```
+
+   Web installs into `/opt/adept-deploy-web`, so the API setup is untouched.
 
    The script also sets `ip_nonlocal_bind`, so NATS can start before Tailscale
    after a reboot. `.env` is used where it is. Keep that folder.
@@ -275,5 +310,4 @@ sudo cat /opt/adept-deploy/last-deploy.log     # what the last run did
 | NATS logs `authentication error` every minute | VPS runs an old media image, or `NATS_PASSWORD` differs |
 | Media `Connection refused` to NATS | Tailscale down, or policy missing `tag:vps → tag:servers:4222` |
 | `ssh: tailnet policy does not permit you` | `ssh` section of the Tailscale policy is missing the rule |
-| Zitadel unhealthy on first boot | Half-finished setup: `down -v` (wipes data!) and start again |
 | api `signing key not found` | `secrets-init` didn't run; check its logs |

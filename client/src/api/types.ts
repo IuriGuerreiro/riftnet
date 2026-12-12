@@ -36,3 +36,5 @@ export interface FriendsList {
   incoming: Friend[];
   outgoing: Friend[];
 }
+
+export type ReportReason = "spam" | "harassment" | "other";

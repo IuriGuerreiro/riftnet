@@ -11,7 +11,7 @@ P2P comes after, one feature at a time (calls 1-on-1 → group calls → files),
 
 ## Scope, in order
 
-1. Accounts and login (Zitadel)
+1. Accounts and login (passwords hashed in the api)
 2. Friends + DMs + group DMs (max 5), real-time text
 3. Voice calls over WebRTC through the SFU
 4. Screen sharing through the SFU, with 1080p60 at source quality as a target
@@ -29,7 +29,7 @@ P2P comes after, one feature at a time (calls 1-on-1 → group calls → files),
 | Who      | Area                                               |
 | -------- | -------------------------------------------------- |
 | **G**    | Backend: hub, gateway, signaling, Rust core, media |
-| **José** | UI/UX: Tauri + TypeScript app, design system       |
+| **José** | UI/UX: Electron + TypeScript app, design system    |
 
 **How to work in parallel:** agree the protobuf schemas first. José builds against fake data while G builds the real backend.
 

@@ -15,6 +15,7 @@ use crate::common::storage::FileStore;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
+use crate::features::safety::repository::BlockRepo;
 
 pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
@@ -37,6 +38,7 @@ pub struct UserService {
     store: Arc<dyn FileStore>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     image_slots: Arc<Semaphore>,
 }
@@ -47,6 +49,7 @@ impl UserService {
         store: Arc<dyn FileStore>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
@@ -54,6 +57,7 @@ impl UserService {
             store,
             friends,
             conversations,
+            blocks,
             events,
             image_slots: Arc::new(Semaphore::new(IMAGES_IN_FLIGHT)),
         }
@@ -242,7 +246,7 @@ impl UserService {
 
     async fn announce(&self, user: &User) {
         let mut receivers: Vec<i64> =
-            match audience(&*self.friends, &*self.conversations, user.id).await {
+            match audience(&*self.friends, &*self.conversations, &*self.blocks, user.id).await {
                 Ok(set) => set.into_iter().collect(),
                 Err(err) => {
                     tracing::warn!(error = ?err, "profile push skipped: audience lookup failed");
@@ -399,17 +403,8 @@ mod tests {
 
     #[async_trait]
     impl UserRepo for FakeUsers {
-        async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
         async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
             Ok(self.0.lock().unwrap().get(&id).cloned())
-        }
-        async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
         }
         async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
             unimplemented!()
@@ -424,9 +419,6 @@ mod tests {
             _: i64,
             _: i64,
         ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
             unimplemented!()
         }
         async fn set_username(&self, id: i64, name: &str) -> Result<Option<User>, RepoError> {
@@ -624,7 +616,6 @@ mod tests {
     fn user(id: i64) -> User {
         User {
             id,
-            zitadel_id: format!("z{id}"),
             username: Some(format!("u{id}")),
             display_name: None,
             bio: None,
@@ -683,6 +674,7 @@ mod tests {
                 member_ids: vec![ANA, CAT],
                 last_message_at: 0,
             }])),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
         Setup { svc, store, events }

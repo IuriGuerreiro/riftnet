@@ -10,6 +10,7 @@ This map describes features in the current web client and API. Each page shows w
 | [Profiles](profiles.md) | Save profile changes and see them from another account. |
 | [Attachments](attachments.md) | Send an image and open it from the recipient's message history. |
 | [Calls and screen sharing](calls.md) | Accept a call, hear audio both ways, and view a shared screen. |
+| [Blocking and reporting](safety.md) | Block someone, see DMs stop both ways, then unblock. |
 
 For planned work, see the [project idea and MVP plan](../product/README.md).
 

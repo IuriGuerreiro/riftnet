@@ -9,6 +9,8 @@ use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGO
 use super::repository::FriendRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
+use crate::features::safety::guard;
+use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
@@ -23,6 +25,7 @@ pub struct FriendEntry {
 pub struct FriendService {
     repo: Arc<dyn FriendRepo>,
     users: Arc<dyn UserRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
 }
 
@@ -30,11 +33,13 @@ impl FriendService {
     pub fn new(
         repo: Arc<dyn FriendRepo>,
         users: Arc<dyn UserRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
             repo,
             users,
+            blocks,
             events,
         }
     }
@@ -70,6 +75,14 @@ impl FriendService {
             ));
         }
 
+        guard::check_pair(&*self.blocks, me, target.id, || {
+            ApiError::bad_request(
+                "friend_request_failed",
+                "couldn't send a friend request to that user",
+            )
+        })
+        .await?;
+
         if let Some(existing) = self.repo.find(me, target.id).await? {
             return self.answer_existing(me, target, existing).await;
         }
@@ -101,6 +114,7 @@ impl FriendService {
             .find_by_id(requester_id)
             .await?
             .ok_or(ApiError::NotFound)?;
+        guard::check_pair(&*self.blocks, me, requester_id, || ApiError::NotFound).await?;
         match self.repo.accept(me, requester_id).await? {
             Some(row) => {
                 self.announce(&row, me, requester_id).await;
@@ -127,6 +141,13 @@ impl FriendService {
             .await
     }
 
+    pub async fn sever(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
+        if self.repo.delete(me, other_id).await?.is_some() {
+            self.announce_gone(me, other_id).await;
+        }
+        Ok(())
+    }
+
     async fn delete_if(
         &self,
         me: i64,
@@ -138,10 +159,7 @@ impl FriendService {
             None => return Ok(()),
             Some(_) => return Err(ApiError::NotFound),
         }
-        if self.repo.delete(me, other_id).await?.is_some() {
-            self.announce_gone(me, other_id).await;
-        }
-        Ok(())
+        self.sever(me, other_id).await
     }
 
     async fn answer_existing(
@@ -243,6 +261,7 @@ mod tests {
 
     use super::*;
     use crate::features::friends::models::ordered_pair;
+    use crate::features::safety::repository::MemoryBlockRepo;
 
     #[derive(Default)]
     struct FakeFriendRepo {
@@ -317,17 +336,8 @@ mod tests {
 
     #[async_trait]
     impl UserRepo for FakeUserRepo {
-        async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
         async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
             Ok(self.users.iter().find(|u| u.id == id).cloned())
-        }
-        async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
-            Ok(None)
         }
         async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
             Ok(self
@@ -351,9 +361,6 @@ mod tests {
             _: i64,
             _: i64,
         ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
             unimplemented!()
         }
         async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
@@ -403,7 +410,6 @@ mod tests {
     fn user(id: i64, name: &str) -> User {
         User {
             id,
-            zitadel_id: format!("z{id}"),
             username: Some(name.into()),
             display_name: None,
             bio: None,
@@ -417,12 +423,20 @@ mod tests {
     }
 
     fn setup() -> (FriendService, Arc<FakeEvents>) {
+        setup_with_blocks(Arc::new(MemoryBlockRepo::default()))
+    }
+
+    fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<FakeEvents>) {
         let events = Arc::new(FakeEvents::default());
         let users = Arc::new(FakeUserRepo {
             users: vec![user(ANA, "ana"), user(BOB, "bob")],
         });
-        let service =
-            FriendService::new(Arc::new(FakeFriendRepo::default()), users, events.clone());
+        let service = FriendService::new(
+            Arc::new(FakeFriendRepo::default()),
+            users,
+            blocks,
+            events.clone(),
+        );
         (service, events)
     }
 
@@ -522,5 +536,28 @@ mod tests {
 
         let last = events.sent.lock().unwrap().last().cloned().unwrap();
         assert_eq!(last.1.state, v1::FriendState::None as i32);
+    }
+
+    #[tokio::test]
+    async fn blocks_stop_requests_both_ways() {
+        let blocks = Arc::new(MemoryBlockRepo::default());
+        let (service, _) = setup_with_blocks(blocks.clone());
+        service.send_request(ANA, "bob").await.unwrap();
+
+        blocks.block(BOB, ANA).await.unwrap();
+        service.sever(BOB, ANA).await.unwrap();
+        assert!(service.list(ANA).await.unwrap().is_empty());
+
+        assert_eq!(
+            code(service.send_request(ANA, "bob").await.unwrap_err()),
+            "friend_request_failed"
+        );
+        assert_eq!(
+            code(service.send_request(BOB, "ana").await.unwrap_err()),
+            "friend_request_failed"
+        );
+
+        blocks.unblock(BOB, ANA).await.unwrap();
+        service.send_request(ANA, "bob").await.unwrap();
     }
 }

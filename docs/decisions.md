@@ -32,6 +32,9 @@
 | 2026-11-13 | Observability from day 1 (`tracing` + Prometheus)                                                                                                                                                                                      | Painful to add later                                                                                   | [tech-stack](architecture/tech-stack.md)       |
 | 2026-11-13 | **OpenTelemetry (OTLP)** export for logs, traces and metrics, opt-in via `OTEL_EXPORTER_OTLP_ENDPOINT`; SigNoz locally. `/metrics` (Prometheus) stays                                                                                  | One standard pipe for all three signals; vendor-neutral                                                | [observability](architecture/observability.md) |
 | 2026-11-14 | Zitadel password hashing: **bcrypt cost 12** (default 14)                                                                                                                                                                              | Login went from ~1s to ~0.3s; still strong                                                             | [identity-auth](architecture/identity-auth.md) |
+| 2026-12-04 | **Drop Zitadel.** The api hashes passwords itself (argon2id, OWASP params). Old bcrypt hashes imported once, upgraded on next login | Zitadel was hard to set up and cost ~0.25s + 2 HTTP calls per login; we already owned tokens and devices | [identity-auth](architecture/identity-auth.md) |
+| 2026-12-06 | Desktop shell: **Electron** replaces Tauri. Rust stays for Share Play input and the push-to-talk hotkey, as a napi addon | WebRTC is broken in WebKitGTK on Linux; Chromium gives one engine on every OS | [README](../README.md) |
+| 2026-12-05 | Email over **SMTP** (Mailpit in dev, any provider in prod). **6-digit codes**, not links, for verification and password reset | Provider-agnostic; codes work in the desktop app without deep links | [identity-auth](architecture/identity-auth.md) |
 | 2026-11-13 | Monetize HQ audio bots on quality/infra, never music                                                                                                                                                                                   | New revenue idea                                                                                       | [monetization](product/monetization.md)        |
 | 2026-11-22 | Name: **Adept**                                                                                                                                                                                                                        | Clear meaning for gamers and coaches, sleek desktop identity, `adept.gg` open                          | [brand](product/brand.md)                      |
 
@@ -39,7 +42,7 @@
 
 ### Technical
 
-- [ ] Native video rendering approach in Tauri (prototype)
+- [ ] Native video rendering approach in the desktop app (prototype)
 - [ ] Default video codec without hardware AV1
 - [ ] Token lifetime, refresh and revocation
 - [ ] NATS vs Redis pub/sub for the Big profile
@@ -50,6 +53,6 @@
 ### Product
 
 - [ ] Getting the first users (chicken and egg)
-- [ ] Moderation and abuse
+- [ ] Moderation and abuse — user blocking and reports shipped ([safety.md](features/safety.md)); a review tool is still open
 - [ ] LFG / coaches
 - [ ] MVP platforms: Windows first, or all three?

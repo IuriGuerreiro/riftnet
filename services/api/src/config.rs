@@ -10,8 +10,6 @@ pub struct Config {
     pub scylla_nodes: Vec<String>,
     pub scylla_keyspace: String,
     pub scylla_replication: u8,
-    pub zitadel_url: String,
-    pub zitadel_pat: String,
     pub auth_concurrency: usize,
     pub signing_key_file: PathBuf,
     pub machine_id: u16,
@@ -25,19 +23,13 @@ pub struct Config {
     pub attachment_max_bytes: i64,
     pub attachment_ttl_hours: u64,
     pub rate_limits: bool,
+    pub smtp_url: Option<String>,
+    pub mail_from: String,
 }
 
 impl Config {
     pub fn from_env() -> anyhow::Result<Self> {
         let _ = dotenvy::dotenv();
-
-        let zitadel_pat = match std::env::var("ZITADEL_PAT") {
-            Ok(pat) => pat,
-            Err(_) => {
-                let path = env_or("ZITADEL_PAT_FILE", "infra/.secrets/api.pat");
-                crate::common::secrets::read(path.as_ref())?
-            }
-        };
 
         let auth_concurrency = env_or("AUTH_CONCURRENCY", "2").parse::<usize>()?;
         anyhow::ensure!(
@@ -45,8 +37,13 @@ impl Config {
             "AUTH_CONCURRENCY must be 1..=1024"
         );
 
+        let env = env_or("APP_ENV", "development");
+        let smtp_url = std::env::var("SMTP_URL").ok().filter(|s| !s.is_empty());
+
         Ok(Self {
-            env: env_or("APP_ENV", "development"),
+            smtp_url,
+            mail_from: env_or("MAIL_FROM", "Riftnet <no-reply@localhost>"),
+            env,
             addr: env_or("API_ADDR", "127.0.0.1:7100").parse()?,
             database_url: env_or("DATABASE_URL", "postgres://app:app@127.0.0.1:55432/app"),
             nats_url: env_or("NATS_URL", "nats://127.0.0.1:4222"),
@@ -57,8 +54,6 @@ impl Config {
                 .collect(),
             scylla_keyspace: env_or("SCYLLA_KEYSPACE", "app"),
             scylla_replication: env_or("SCYLLA_REPLICATION", "1").parse()?,
-            zitadel_url: env_or("ZITADEL_URL", "http://localhost:7102"),
-            zitadel_pat,
             auth_concurrency,
             signing_key_file: env_or("API_SIGNING_KEY_FILE", "infra/.secrets/api_signing_key")
                 .into(),
@@ -74,7 +69,7 @@ impl Config {
             rate_limits: parse_switch("RATE_LIMITS", &env_or("RATE_LIMITS", "on"))?,
             cors_origins: env_or(
                 "CORS_ORIGINS",
-                "http://localhost:7104,https://server.tailcbbc1b.ts.net:7103,tauri://localhost,http://tauri.localhost",
+                "http://localhost:7104,http://127.0.0.1:7104,https://server.tailcbbc1b.ts.net:7103,tauri://localhost,http://tauri.localhost,app://riftnet",
             )
             .split(',')
             .map(|s| s.trim().to_string())

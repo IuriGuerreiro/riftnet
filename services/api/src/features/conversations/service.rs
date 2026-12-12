@@ -14,6 +14,9 @@ use super::repository::{ConversationRepo, ReadStateRepo, UnreadCounter};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
 use crate::features::calls::service::CallService;
+use crate::features::safety::guard;
+use crate::features::safety::models::blocked_dm;
+use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
@@ -25,17 +28,20 @@ pub struct ConversationService {
     reads: Arc<dyn ReadStateRepo>,
     unread: Arc<dyn UnreadCounter>,
     users: Arc<dyn UserRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
     calls: Arc<CallService>,
 }
 
 impl ConversationService {
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         repo: Arc<dyn ConversationRepo>,
         reads: Arc<dyn ReadStateRepo>,
         unread: Arc<dyn UnreadCounter>,
         users: Arc<dyn UserRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
         calls: Arc<CallService>,
@@ -45,6 +51,7 @@ impl ConversationService {
             reads,
             unread,
             users,
+            blocks,
             events,
             ids,
             calls,
@@ -61,6 +68,7 @@ impl ConversationService {
                 "you can't DM yourself",
             ));
         }
+        guard::check_pair(&*self.blocks, me, other.id, blocked_dm).await?;
 
         let record = self
             .repo
@@ -178,6 +186,10 @@ impl ConversationService {
                 "a group has 3 to 5 people, including you",
             ));
         }
+        // SAFETY: block checks run after membership and size checks, so they can't probe for a block.
+        for &id in &member_ids[1..] {
+            self.check_can_add(me, id).await?;
+        }
 
         let mut id = self.ids.next_id() as i64;
         if !nonce.is_empty() {
@@ -210,7 +222,9 @@ impl ConversationService {
         conversation_id: i64,
         username: &str,
     ) -> Result<Conversation, ApiError> {
+        self.member_group(me, conversation_id).await?;
         let new_user = self.find_user(username).await?;
+        self.check_can_add(me, new_user.id).await?;
 
         loop {
             let group = self.member_group(me, conversation_id).await?;
@@ -307,6 +321,13 @@ impl ConversationService {
             .await?
             .filter(|c| c.kind == Kind::Group && c.member_ids.contains(&me))
             .ok_or_else(not_found)
+    }
+
+    async fn check_can_add(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
+        guard::check_pair(&*self.blocks, me, other_id, || {
+            ApiError::bad_request("cannot_add_member", "couldn't add that user to the group")
+        })
+        .await
     }
 
     async fn find_user(&self, username: &str) -> Result<User, ApiError> {
@@ -531,17 +552,8 @@ mod tests {
 
     #[async_trait]
     impl UserRepo for FakeUsers {
-        async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
         async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
             Ok(Some(user(id)))
-        }
-        async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
-            Ok(None)
         }
         async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
             Ok(ids.iter().map(|id| user(*id)).collect())
@@ -559,9 +571,6 @@ mod tests {
             _: i64,
             _: i64,
         ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
             unimplemented!()
         }
         async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
@@ -624,7 +633,6 @@ mod tests {
         };
         User {
             id,
-            zitadel_id: format!("z{id}"),
             username: Some(name.into()),
             display_name: None,
             bio: None,
@@ -641,21 +649,25 @@ mod tests {
         service: ConversationService,
         repo: Arc<FakeRepo>,
         events: Arc<FakeEvents>,
+        blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
         let repo = Arc::new(FakeRepo::default());
         let events = Arc::new(FakeEvents::default());
+        let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let service = ConversationService::new(
             repo.clone(),
             Arc::new(FakeReads::default()),
             Arc::new(FakeCounter),
             Arc::new(FakeUsers),
+            blocks.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
             Arc::new(crate::features::calls::service::CallService::new(
                 Arc::new(crate::features::calls::store::MemoryCallStore::default()),
                 repo.clone(),
+                blocks.clone(),
                 Arc::new(NoMedia),
                 events.clone(),
                 Arc::new(Snowflake::new(1)),
@@ -665,6 +677,7 @@ mod tests {
             service,
             repo,
             events,
+            blocks,
         }
     }
 
@@ -832,5 +845,58 @@ mod tests {
                 assert_eq!((c.unread_count, c.last_read_seq), (0, 0));
             }
         }
+    }
+
+    #[tokio::test]
+    async fn a_block_stops_new_dms_and_group_adds() {
+        let t = setup();
+        t.blocks.block(BOB, ANA).await.unwrap();
+
+        let code = |err: ApiError| err.describe().1;
+        assert_eq!(
+            code(t.service.open_dm(ANA, "bob").await.unwrap_err()),
+            "cannot_message"
+        );
+        assert_eq!(
+            code(t.service.open_dm(BOB, "ana").await.unwrap_err()),
+            "cannot_message"
+        );
+        assert_eq!(
+            code(
+                t.service
+                    .create_group(ANA, "g", &names(), "")
+                    .await
+                    .unwrap_err()
+            ),
+            "cannot_add_member"
+        );
+
+        t.blocks.unblock(BOB, ANA).await.unwrap();
+        t.service
+            .create_group(ANA, "g", &names(), "")
+            .await
+            .unwrap();
+    }
+
+    #[tokio::test]
+    async fn group_errors_do_not_reveal_a_block_to_outsiders() {
+        let t = setup();
+        t.blocks.block(BOB, ANA).await.unwrap();
+        let code = |err: ApiError| err.describe().1;
+
+        assert_eq!(
+            code(t.service.add_member(ANA, 999, "bob").await.unwrap_err()),
+            code(t.service.add_member(ANA, 999, "cat").await.unwrap_err()),
+        );
+        let only_bob = vec!["bob".to_string()];
+        assert_eq!(
+            code(
+                t.service
+                    .create_group(ANA, "g", &only_bob, "")
+                    .await
+                    .unwrap_err()
+            ),
+            "bad_group_size"
+        );
     }
 }

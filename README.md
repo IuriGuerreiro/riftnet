@@ -1,6 +1,6 @@
 # Adept
 
-Open source voice, chat, and screen-sharing app for gamers and coaches. Rust backend, Tauri + React client.
+Open source voice, chat, and screen-sharing app for gamers and coaches. Rust backend, Electron + React client.
 Screen share at 60fps in source quality, a light app, no file size limits.
 
 > See the [project idea](docs/product/README.md), [feature map](docs/features/README.md), and [documentation index](docs/README.md).
@@ -16,15 +16,17 @@ libs/             code that gets imported
   client-core/    reserved for SDK work; currently a ping encoder
   common/         Snowflake IDs, tracing setup
   protocol/       Rust types generated from proto/
+  share-play/     Share Play host input (used by client/native)
 client/
   src/            React UI (Tailwind)
-  src-tauri/      desktop shell, thin glue to client-core
+  electron/       desktop shell (Electron main + preload)
+  native/         Node addon: Share Play input, push-to-talk hotkey
 site/             Riftnet marketing website (Cloudflare Worker)
 tools/
   mock/           retained WebSocket mock and real API smoke tests
   loadtest/       service load tests
   lint/           repository lint rules
-  release/        desktop release manifests and signing config
+  release/        desktop release builds and update feeds
 scripts/          smoke checks and deployment helpers
 .agents/skills/   verification instructions and auth smoke helper
 infra/            local dependencies, production, and load-test stacks
@@ -34,7 +36,6 @@ docs/             architecture and product docs
 ## Requirements
 
 - Rust (stable), Node 24, pnpm 11, Docker
-- Linux desktop builds: `libwebkit2gtk-4.1-dev` (see [Tauri prerequisites](https://v2.tauri.app/start/prerequisites/))
 - No `protoc` needed: Rust uses `protox`, TS uses `buf` from npm.
 
 ## Quick start
@@ -46,12 +47,12 @@ pnpm gen                    # generate TS types from proto/
 # Dependencies for the real API (run from the repo root)
 docker compose -f infra/docker-compose.yml up -d --wait
 
-# Real API (once Zitadel writes infra/.secrets/api.pat)
+# Real API
 cargo run -p api            # http://127.0.0.1:7100: /auth/*, /me, /health, /metrics
 
 # In separate terminals, with the real API running
 pnpm dev                    # web UI on http://localhost:7104
-pnpm desktop                # same UI in the Tauri window
+pnpm desktop                # same UI in the Electron window
 
 # In another terminal
 scripts/smoke-auth.sh       # end-to-end auth checks
@@ -59,8 +60,11 @@ scripts/smoke-auth.sh       # end-to-end auth checks
 
 The retained `pnpm mock` server provides WebSocket fixtures on port 7101, but does not provide the HTTP endpoints required by the current client login flow.
 
-Zitadel console: http://localhost:7102/ui/console (first boot takes ~1 min).
-Default admin: `zitadel-admin@zitadel.localhost` / `Password1!` (local dev only).
+## Desktop app
+
+`pnpm desktop` builds the Rust addon, then starts Vite and Electron together. To build a local package: `pnpm --filter client desktop:build` (output in `client/release/`). Releases are built by CI; see [deployment](docs/architecture/deployment.md#5-release-the-desktop-app).
+
+The Linux AppImage needs FUSE 2: on Ubuntu 22.04+ run `sudo apt install libfuse2t64` (`libfuse2` on older releases).
 
 ## Observability (optional)
 
@@ -80,7 +84,7 @@ Details and how to add logs, spans and metrics: [docs/architecture/observability
 | -------------- | ---------------------- |
 | api            | 7100                   |
 | WebSocket mock | 7101                   |
-| Zitadel        | 7102                   |
+| Mailpit        | 7108 (SMTP), 7109 (UI) |
 | Postgres       | 55432                  |
 | Scylla         | 9042                   |
 | NATS           | 4222                   |

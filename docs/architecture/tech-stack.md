@@ -12,17 +12,16 @@
 
 ## Client
 
-- **React + TypeScript + Vite**, one UI codebase for desktop (Tauri), web and mobile (Tauri 2). Never Electron.
-- A `Platform` interface hides the difference: desktop/mobile use the Rust core; web uses browser APIs (WebSocket, browser WebRTC, `getDisplayMedia`). Web screen share is lower quality; desktop is the real 60fps.
-- **Rust core** inside the app does the heavy work: networking, media, capture, encode, decode.
+- **React + TypeScript + Vite**, one UI codebase for desktop (Electron) and web. Mobile is a separate React Native app (`mobile/`).
+- A `Platform` interface hides the difference: the desktop app talks to the Electron main process through a small preload bridge (`window.riftnet`); web uses browser APIs only.
+- **Rust** stays where the OS needs native code: a Node addon (`client/native`) for Share Play input and the push-to-talk hotkey.
 
-### Tauri vs Electron
+### Why Electron (2026-12-06)
 
-- Tauri: ~5–15 MB install vs ~100–200 MB, and less RAM. It uses the OS webview instead of shipping Chromium.
-- The webview still costs RAM. Keeping "<1 GB" is on **our UI code**, not just Tauri.
-- Each OS uses a different engine: WebView2 (Windows), WKWebView (macOS), WebKitGTK (Linux, weak WebRTC/video). So we test on 3 engines.
-- **Rule: media never runs in the webview.** It lives in the Rust core, and video is rendered natively. See [voice-video.md](voice-video.md).
-- Tauri 2 supports iOS and Android, so mobile is possible later.
+- We started on Tauri for its size (~10 MB vs ~100 MB) and RAM. But Tauri uses each OS's webview, and WebKitGTK on Linux can't do WebRTC well enough for calls and screen share.
+- Electron ships Chromium, so WebRTC, `getDisplayMedia` and codecs are the same on Windows and Linux. One engine to test.
+- The cost is install size and RAM. Keeping "<1 GB" is on **our UI code**.
+- Security: `contextIsolation`, sandboxed renderer, no Node in the page, and an allow-list of IPC commands and events (`client/electron`).
 
 ## Media
 

@@ -13,6 +13,7 @@ import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
 import { useCalls } from "@/stores/calls";
 import { useProfile } from "@/stores/profiles";
+import { useIsBlocked } from "@/stores/safety";
 
 import { AvatarWithStatus } from "../../components/AvatarWithStatus";
 import type { Conversation } from "../../gen/v1/conversations_pb";
@@ -70,6 +71,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
   const group = isGroup(c);
   const other = otherMember(c, me?.id);
   const otherProfile = useProfile(other?.id.toString() ?? "");
+  const blocked = useIsBlocked(group ? undefined : other?.id);
   const tone = toneFor(c.id.toString());
   const close = () => setDialog(null);
 
@@ -119,7 +121,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
           >
             <PhoneCall className="size-[18px] text-success" />
           </HeaderButton>
-        ) : (
+        ) : blocked ? null : (
           <HeaderButton
             label={inOtherCall ? "Already in a call" : "Start voice call"}
             disabled={!ws || inOtherCall}

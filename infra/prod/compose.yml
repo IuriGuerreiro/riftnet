@@ -24,6 +24,10 @@ services:
       args:
         VITE_API_HTTP: https://api.${DOMAIN}
         VITE_API_WS: wss://api.${DOMAIN}/ws
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost/health"]
+      interval: 10s
+      retries: 6
     networks: [edge]
 
   api:
@@ -38,15 +42,15 @@ services:
       NATS_URL: nats://app:${NATS_PASSWORD}@nats:4222
       REDIS_URL: redis://redis:6379
       SCYLLA_NODES: scylla:9042
-      ZITADEL_URL: http://zitadel:8080
-      ZITADEL_PAT_FILE: /secrets/api.pat
       API_SIGNING_KEY_FILE: /secrets/api_signing_key
       S3_ENDPOINT: http://minio:9000
       S3_BUCKET: ${S3_BUCKET:-attachments}
       S3_PUBLIC_ENDPOINT: https://files.${DOMAIN}
       S3_ACCESS_KEY: ${MINIO_ROOT_USER}
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
-      CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost
+      CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost,app://riftnet
+      SMTP_URL: ${SMTP_URL:-}
+      MAIL_FROM: ${MAIL_FROM:-Riftnet <no-reply@${DOMAIN}>}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes: [secrets:/secrets]
     healthcheck:
@@ -55,50 +59,11 @@ services:
       retries: 30
     depends_on:
       postgres: { condition: service_healthy }
-      zitadel: { condition: service_healthy }
       scylla: { condition: service_started }
       minio-init: { condition: service_completed_successfully }
     networks: [edge, data, storage]
 
-  # Internal only: the api talks to it, browsers never do.
-  zitadel:
-    <<: *restart
-    image: ghcr.io/zitadel/zitadel:v4.6.2
-    command: start-from-init --masterkeyFromEnv --tlsMode disabled
-    environment:
-      ZITADEL_MASTERKEY: ${ZITADEL_MASTERKEY}
-      ZITADEL_EXTERNALDOMAIN: zitadel
-      ZITADEL_EXTERNALPORT: 8080
-      ZITADEL_EXTERNALSECURE: "false"
-      ZITADEL_TLS_ENABLED: "false" # so the `ready` healthcheck uses plain HTTP too
-      ZITADEL_DATABASE_POSTGRES_HOST: postgres
-      ZITADEL_DATABASE_POSTGRES_PORT: 5432
-      ZITADEL_DATABASE_POSTGRES_DATABASE: zitadel
-      ZITADEL_DATABASE_POSTGRES_USER_USERNAME: zitadel
-      ZITADEL_DATABASE_POSTGRES_USER_PASSWORD: ${ZITADEL_DB_PASSWORD}
-      ZITADEL_DATABASE_POSTGRES_USER_SSL_MODE: disable
-      ZITADEL_DATABASE_POSTGRES_ADMIN_USERNAME: app
-      ZITADEL_DATABASE_POSTGRES_ADMIN_PASSWORD: ${POSTGRES_PASSWORD}
-      ZITADEL_DATABASE_POSTGRES_ADMIN_SSL_MODE: disable
-      ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_ALGORITHM: bcrypt
-      ZITADEL_SYSTEMDEFAULTS_PASSWORDHASHER_HASHER_COST: 12
-      ZITADEL_FIRSTINSTANCE_PATPATH: /secrets/api.pat
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_USERNAME: api-service
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_MACHINE_NAME: api
-      ZITADEL_FIRSTINSTANCE_ORG_MACHINE_PAT_EXPIRATIONDATE: "2099-01-01T00:00:00Z"
-    volumes: [secrets:/secrets]
-    healthcheck:
-      test: ["CMD", "/app/zitadel", "ready"]
-      interval: 10s
-      retries: 60
-      start_period: 60s
-    depends_on:
-      secrets-init: { condition: service_completed_successfully }
-      postgres: { condition: service_healthy }
-    networks: [data]
-
-  # Zitadel runs as uid 1000 and writes the api's PAT into the shared volume.
-  # Also creates the api's token signing key once (32 random bytes, base64url).
+  # Creates the api's token signing key once (32 random bytes, base64url).
   # Losing it logs everyone out, so it lives in the volume and is never replaced.
   secrets-init:
     image: alpine:3.20
@@ -106,7 +71,6 @@ services:
       - sh
       - -c
       - |
-        chown 1000:1000 /secrets
         k=/secrets/api_signing_key
         [ -s $$k ] || { umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n' > $$k; }
     volumes: [secrets:/secrets]
@@ -121,7 +85,6 @@ services:
       POSTGRES_DB: app
     volumes:
       - postgres:/var/lib/postgresql/data
-      - ../postgres-init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U app"]
       interval: 5s
