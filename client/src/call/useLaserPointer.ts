@@ -41,6 +41,11 @@ export function useLaserPointer(
       window.setTimeout(() => sendBeam({ host: hostId, x: 0, y: 0, on: false }), 60);
     };
     const down = (e: PointerEvent) => {
+      // INVARIANT: a second finger is a pinch zoom, so the beam ends instead of following it.
+      if (held !== null && e.pointerId !== held) {
+        release();
+        return;
+      }
       if (e.button !== 0 || held !== null) return;
       const p = at(e);
       if (!p) return;

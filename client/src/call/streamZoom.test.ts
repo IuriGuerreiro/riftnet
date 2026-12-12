@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   clampView,
+  gripFor,
   IDENTITY,
   isZoomed,
   MAX_SCALE,
@@ -125,5 +126,33 @@ describe("onGestureSurface", () => {
   it("ignores overlay buttons and missing targets", () => {
     expect(onGestureSurface({ tagName: "BUTTON" } as unknown as EventTarget, box)).toBe(false);
     expect(onGestureSurface(null, box)).toBe(false);
+  });
+});
+
+describe("gripFor (zoom and laser share the stream)", () => {
+  it("pans with left-drag and one finger when pointers are off", () => {
+    expect(gripFor("mouse", 0, false)).toBe("solo");
+    expect(gripFor("touch", 0, false)).toBe("solo");
+    expect(gripFor("pen", 0, false)).toBe("solo");
+  });
+
+  it("leaves left-drag to the laser when pointers are on", () => {
+    expect(gripFor("mouse", 0, true)).toBe("none");
+  });
+
+  it("keeps middle-drag as a pan in both modes", () => {
+    expect(gripFor("mouse", 1, false)).toBe("solo");
+    expect(gripFor("mouse", 1, true)).toBe("solo");
+  });
+
+  it("only counts fingers toward a pinch when pointers are on", () => {
+    expect(gripFor("touch", 0, true)).toBe("pinch");
+    expect(gripFor("pen", 0, true)).toBe("pinch");
+  });
+
+  it("ignores right-click and other buttons", () => {
+    expect(gripFor("mouse", 2, false)).toBe("none");
+    expect(gripFor("mouse", 2, true)).toBe("none");
+    expect(gripFor("mouse", 3, false)).toBe("none");
   });
 });

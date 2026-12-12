@@ -43,6 +43,16 @@ function useHostId() {
     : current?.sharingUserIds.find((id) => id !== myId());
 }
 
+function laserAllowed(
+  current: { laserUserIds: readonly bigint[] } | null | undefined,
+  hostId: bigint | undefined,
+  stream: MediaStream | null,
+) {
+  return (
+    stream !== null && hostId !== undefined && (current?.laserUserIds.includes(hostId) ?? false)
+  );
+}
+
 function RemoteVideo({
   ws,
   className,
@@ -65,8 +75,7 @@ function RemoteVideo({
   const controlling = view.role === "viewer" && view.granted && stream !== null;
   useControlInput(ref, controlling);
   const hostId = useHostId();
-  const laser =
-    stream !== null && hostId !== undefined && (current?.laserUserIds.includes(hostId) ?? false);
+  const laser = laserAllowed(current, hostId, stream);
   useLaserPointer(ref, hostId, laser && !controlling);
   return (
     <>
@@ -104,7 +113,10 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
     const v = controlView(s.current, myId());
     return v.role === "viewer" && v.granted;
   });
-  const zoom = useStreamZoom(box, !controlling, stream);
+  const current = useCalls((s) => s.current);
+  const hostId = useHostId();
+  const laser = !controlling && laserAllowed(current, hostId, stream);
+  const zoom = useStreamZoom(box, !controlling, stream, laser);
   return (
     <div
       ref={box}
@@ -132,6 +144,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
                 onZoomIn={zoom.zoomIn}
                 onZoomOut={zoom.zoomOut}
                 onReset={zoom.reset}
+                panHint={laser ? "Middle-drag or two-finger drag to pan" : "Drag to pan"}
                 className="absolute top-2 right-12"
               />
             )}
