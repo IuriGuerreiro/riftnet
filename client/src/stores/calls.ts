@@ -21,6 +21,7 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
+import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import {
   type Call,
   CallAcceptSchema,
@@ -738,6 +739,8 @@ function updatePlayback() {
       ? (voiceVolume * participantVolume(prefs, peer)) / 100
       : 0;
   legacyVoice.configure(legacyVolume, prefs.outputId);
+  const { people: eqPeople } = useVoiceEq.getState();
+  legacyVoice.setEq(voiceEqFor(eqPeople, peer));
 
   const active: bigint[] = [];
   const now = performance.now();
@@ -758,6 +761,7 @@ function updatePlayback() {
       volume * (prefs.normalizeVoices ? source.normalization : 1),
       prefs.outputId,
     );
+    source.playback.setEq(voiceEqFor(eqPeople, id));
   }
   const selected = current?.sharingUserIds.find((id) => id !== me);
   const ducking = prefs.duckStreams && active.length > 0 ? 0.3 : 1;
@@ -844,6 +848,8 @@ function refreshMicrophone(allowDefault = false) {
 useCalls.subscribe((state, previous) => {
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();
 });
+
+useVoiceEq.subscribe(() => updatePlayback());
 
 useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();
