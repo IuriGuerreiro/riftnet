@@ -13,7 +13,7 @@ import {
   Volume2,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
@@ -28,6 +28,8 @@ import { useUi } from "@/stores/ui";
 import { ControlButton as ShareControl } from "./SharePlay";
 import { useCallInfo } from "./useCallInfo";
 import { controlView, useControlInput } from "./useControlInput";
+import { useStreamZoom } from "./useStreamZoom";
+import { ZoomControls } from "./ZoomControls";
 
 function useHostId() {
   const current = useCalls((s) => s.current);
@@ -40,10 +42,12 @@ function useHostId() {
 function RemoteVideo({
   ws,
   className,
+  style,
   overlay,
 }: {
   ws: WsClient | null;
   className?: string;
+  style?: CSSProperties;
   overlay?: (hostId: bigint | undefined) => ReactNode;
 }) {
   const stream = useCalls((s) => s.remoteScreen);
@@ -65,6 +69,7 @@ function RemoteVideo({
         playsInline
         muted
         tabIndex={controlling ? 0 : -1}
+        style={style}
         className={cn(
           "outline-none",
           controlling && "cursor-none ring-2 ring-warning ring-inset",
@@ -84,14 +89,25 @@ function RemoteVideo({
 function ScreenTile({ ws }: { ws: WsClient | null }) {
   const nameFor = useNameFor();
   const box = useRef<HTMLDivElement>(null);
+  const stream = useCalls((s) => s.remoteScreen);
+  // INVARIANT: zoom is off while controlling so remote pointer mapping stays 1:1.
+  const controlling = useCalls((s) => {
+    const v = controlView(s.current, myId());
+    return v.role === "viewer" && v.granted;
+  });
+  const zoom = useStreamZoom(box, !controlling, stream);
   return (
     <div
       ref={box}
-      className="group/screen relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10"
+      className={cn(
+        "group/screen relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10",
+        zoom.boxClass,
+      )}
     >
       <RemoteVideo
         ws={ws}
         className="size-full object-contain"
+        style={zoom.videoStyle}
         overlay={(hostId) => (
           <>
             <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -101,6 +117,15 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
               <MonitorUp className="size-3.5" />
               {hostId === undefined ? "Shared screen" : `${nameFor(hostId)}'s screen`}
             </span>
+            {!controlling && (
+              <ZoomControls
+                scale={zoom.view.s}
+                onZoomIn={zoom.zoomIn}
+                onZoomOut={zoom.zoomOut}
+                onReset={zoom.reset}
+                className="absolute top-2 right-12"
+              />
+            )}
             <button
               type="button"
               aria-label="Fullscreen"
