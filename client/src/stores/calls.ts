@@ -9,6 +9,9 @@ import {
   useAudioSettings,
 } from "../call/audioPreferences";
 import { CallPlayback, captureMicrophone, type Microphone } from "../call/callAudio";
+import { useClips } from "../call/clips";
+import { attachLaser, detachLaser } from "../call/laser";
+import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
 import {
   decodeTagged,
@@ -21,6 +24,8 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
+import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
+import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
   type Call,
   CallAcceptSchema,
@@ -69,6 +74,7 @@ interface CallsState {
     approval: { monitor: Rect; warningAcknowledged: true } | null,
   ) => Promise<void>;
   revokeControl: (ws: WsClient) => Promise<void>;
+  toggleLaser: (ws: WsClient) => Promise<void>;
 }
 
 let pc: RTCPeerConnection | null = null;
@@ -92,6 +98,8 @@ let me: bigint | undefined;
 let inputCh: RTCDataChannel | null = null;
 let moveCh: RTCDataChannel | null = null;
 let screenSize = { width: 0, height: 0 };
+let shareControllable = false;
+let laserOn = true;
 const host: HostState = { armed: null, seen: new Set() };
 let armedController: bigint | null = null;
 let hostSupported: Promise<boolean> | null = null;
@@ -104,9 +112,10 @@ const streamAudio = new Map<bigint, RemoteAudio>();
 interface RemoteAudio {
   playback: CallPlayback;
   lastSpeech: number;
-  normalization: number;
+  leveler: VoiceLeveler;
 }
 let audioPollTimer = 0;
+let lastPlaybackUpdate = 0;
 let modernAudio = false;
 
 const audioSignal = "call-audio-v1";
@@ -120,6 +129,14 @@ export function activeAudioDevices() {
   return {
     input: mic?.input.label,
   };
+}
+
+export function localScreen() {
+  return screen;
+}
+
+export function localScreenTrack(): MediaStreamTrack | null {
+  return screen?.getVideoTracks()[0] ?? null;
 }
 
 export function myId() {
@@ -212,8 +229,10 @@ function onRemoteInput(data: unknown, lossy: boolean) {
 }
 
 function hangUpMedia() {
+  useClips.getState().reset();
   disarm();
   inputCh = moveCh = null;
+  detachLaser();
   mediaGeneration++;
   stopVoiceActivation?.();
   stopVoiceActivation = undefined;
@@ -268,6 +287,10 @@ export const useCalls = create<CallsState>((set, get) => {
       ch.onmessage = (e: MessageEvent) => onRemoteInput(e.data, lossy);
       ch.onclose = () => hostLost("Remote control ended: connection lost");
     }
+    attachLaser(connection.createDataChannel(LASER, { ordered: false, maxRetransmits: 0 }), () => ({
+      call: pc === connection ? get().current : null,
+      me,
+    }));
     const audioChannel = connection.createDataChannel(audioSignal);
     audioChannel.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== "string" || pc !== connection) return;
@@ -335,11 +358,17 @@ export const useCalls = create<CallsState>((set, get) => {
     if (!call) return;
     await ws.request({
       case: "callScreenShare",
-      value: createProto(CallScreenShareSchema, { callId: call.id, sharing, controllable }),
+      value: createProto(CallScreenShareSchema, {
+        callId: call.id,
+        sharing,
+        controllable,
+        laser: sharing && laserOn,
+      }),
     });
   }
 
   async function stopShare(ws: WsClient) {
+    useClips.getState().reset();
     for (const t of screen?.getTracks() ?? []) t.stop();
     screen = null;
     set({ sharing: false });
@@ -584,6 +613,7 @@ export const useCalls = create<CallsState>((set, get) => {
       const settings = track.getSettings();
       screenSize = { width: settings.width ?? 0, height: settings.height ?? 0 };
       const controllable = settings.displaySurface === "monitor" && (await canHost());
+      shareControllable = controllable;
       track.contentHint = "detail";
       track.onended = () => void stopShare(ws);
       if (pc === null || videoSender !== sender || screen !== picked) return;
@@ -638,6 +668,13 @@ export const useCalls = create<CallsState>((set, get) => {
         c.controllerId,
         requestId,
       );
+    },
+
+    toggleLaser: async (ws) => {
+      const call = get().current;
+      if (!get().sharing || !call || me === undefined) return;
+      laserOn = !call.laserUserIds.includes(me);
+      await announceShare(ws, true, shareControllable);
     },
 
     revokeControl: async (ws) => {
@@ -710,7 +747,7 @@ function attachRemoteAudio(track: MediaStreamTrack) {
   const source: RemoteAudio = {
     playback: new CallPlayback(),
     lastSpeech: -Infinity,
-    normalization: 1,
+    leveler: new VoiceLeveler(),
   };
   sources.set(user, source);
   updatePlayback();
@@ -738,26 +775,28 @@ function updatePlayback() {
       ? (voiceVolume * participantVolume(prefs, peer)) / 100
       : 0;
   legacyVoice.configure(legacyVolume, prefs.outputId);
+  const { people: eqPeople } = useVoiceEq.getState();
+  legacyVoice.setEq(voiceEqFor(eqPeople, peer));
 
   const active: bigint[] = [];
   const now = performance.now();
+  const elapsed = (now - lastPlaybackUpdate) / 1000;
+  lastPlaybackUpdate = now;
   for (const [id, source] of voices) {
     const present = current?.participantIds.includes(id) ?? false;
     const volume =
       present && !isParticipantMuted(prefs, id)
         ? (voiceVolume * participantVolume(prefs, id)) / 100
         : 0;
-    const level = source.playback.level();
-    if (present && level >= 0.016) {
-      source.lastSpeech = now;
-      const target = Math.min(2, Math.max(0.55, 0.08 / level));
-      source.normalization += (target - source.normalization) * 0.12;
-    }
+    const { rms, peak } = source.playback.levels();
+    if (present) source.leveler.update(rms, peak, elapsed, volume);
+    if (present && rms >= 0.016) source.lastSpeech = now;
     if (volume > 0 && now - source.lastSpeech < 240) active.push(id);
     source.playback.configure(
-      volume * (prefs.normalizeVoices ? source.normalization : 1),
+      leveledVolume(volume, source.leveler, prefs.normalizeVoices),
       prefs.outputId,
     );
+    source.playback.setEq(voiceEqFor(eqPeople, id));
   }
   const selected = current?.sharingUserIds.find((id) => id !== me);
   const ducking = prefs.duckStreams && active.length > 0 ? 0.3 : 1;
@@ -844,6 +883,8 @@ function refreshMicrophone(allowDefault = false) {
 useCalls.subscribe((state, previous) => {
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();
 });
+
+useVoiceEq.subscribe(() => updatePlayback());
 
 useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();

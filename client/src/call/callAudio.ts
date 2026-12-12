@@ -1,4 +1,5 @@
 import type { AudioPreferences } from "./audioPreferences";
+import { flatEq, VoiceEq } from "./voiceEq";
 
 export interface Microphone {
   track: MediaStreamTrack;
@@ -154,6 +155,8 @@ export class CallPlayback {
   private context: AudioContext | null = null;
   private gain: GainNode | null = null;
   private analyser: AnalyserNode | null = null;
+  private eq: VoiceEq | null = null;
+  private eqGains: readonly number[] = flatEq;
   private readonly samples = new Float32Array(1024);
   private volume = 1;
   private outputId = "";
@@ -181,7 +184,11 @@ export class CallPlayback {
       limiter.ratio.value = 20;
       limiter.attack.value = 0.003;
       const output = context.createMediaStreamDestination();
-      source.connect(analyser).connect(gain).connect(limiter).connect(output);
+      // INVARIANT: EQ follows the analyser so voice balancing measures the unshaped voice.
+      const eq = new VoiceEq(context, this.eqGains);
+      this.eq = eq;
+      source.connect(analyser).connect(eq.input);
+      eq.output.connect(gain).connect(limiter).connect(output);
       void context
         .resume()
         .then(() => {
@@ -202,12 +209,16 @@ export class CallPlayback {
     void this.sourceAudio.play().catch(() => {});
   }
 
-  level() {
-    if (!this.analyser) return 0;
+  levels() {
+    if (!this.analyser) return { rms: 0, peak: 0 };
     this.analyser.getFloatTimeDomainData(this.samples);
-    return Math.sqrt(
-      this.samples.reduce((sum, value) => sum + value * value, 0) / this.samples.length,
-    );
+    let sum = 0;
+    let peak = 0;
+    for (const value of this.samples) {
+      sum += value * value;
+      peak = Math.max(peak, Math.abs(value));
+    }
+    return { rms: Math.sqrt(sum / this.samples.length), peak };
   }
 
   configure(volume: number, outputId: string) {
@@ -222,6 +233,13 @@ export class CallPlayback {
     }
   }
 
+  setEq(gains: readonly number[]) {
+    if (gains.length === this.eqGains.length && gains.every((gain, i) => gain === this.eqGains[i]))
+      return;
+    this.eqGains = [...gains];
+    this.eq?.apply(this.eqGains);
+  }
+
   private applyVolume() {
     if (this.gain) {
       const now = this.gain.context.currentTime;
@@ -234,6 +252,7 @@ export class CallPlayback {
   private closeGraph() {
     if (this.context) void this.context.close().catch(() => {});
     this.context = this.gain = this.analyser = null;
+    this.eq = null;
   }
 
   close() {

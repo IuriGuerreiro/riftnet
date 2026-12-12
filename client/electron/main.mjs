@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
+import { notificationCommands } from "./notifications.mjs";
 import { screenPicker } from "./screenPicker.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
@@ -66,6 +67,7 @@ function emit(event, payload) {
 let commands = {};
 let sharePlay = null;
 let voiceShortcut = null;
+let notifications = null;
 const picker = screenPicker();
 
 function registerCommands() {
@@ -73,7 +75,9 @@ function registerCommands() {
     emit(REVOKE_EVENT, why);
   });
   voiceShortcut = voiceShortcutCommands(emit);
+  notifications = notificationCommands(emit);
   commands = {
+    ...notifications.commands,
     ...sharePlay.commands,
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
@@ -143,6 +147,7 @@ function createWindow() {
   const release = () => {
     sharePlay?.release();
     voiceShortcut?.release();
+    notifications?.release();
     picker.cancelAll();
   };
   win.webContents.on("did-start-navigation", (details) => {
@@ -185,6 +190,8 @@ if (app.requestSingleInstanceLock()) {
       win.focus();
     }
   });
+
+  if (process.platform === "win32") app.setAppUserModelId("app.riftnet.desktop");
 
   void app.whenReady().then(() => {
     if (!DEV_ORIGIN) serveDist();

@@ -7,27 +7,33 @@ import {
   MicOff,
   MonitorUp,
   PhoneOff,
+  Pointer,
+  PointerOff,
   Radio,
   Square,
   Users,
   Volume2,
   X,
 } from "lucide-react";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
 import { useNameFor } from "@/features/session/useRealtime";
 import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
-import { myId, useCalls } from "@/stores/calls";
+import { localScreen, myId, useCalls } from "@/stores/calls";
 import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
+import { LaserDots } from "./LaserLayer";
 import { ControlButton as ShareControl } from "./SharePlay";
 import { useCallInfo } from "./useCallInfo";
 import { controlView, useControlInput } from "./useControlInput";
+import { useLaserPointer } from "./useLaserPointer";
+import { useStreamZoom } from "./useStreamZoom";
+import { ZoomControls } from "./ZoomControls";
 
 function useHostId() {
   const current = useCalls((s) => s.current);
@@ -37,13 +43,25 @@ function useHostId() {
     : current?.sharingUserIds.find((id) => id !== myId());
 }
 
+function laserAllowed(
+  current: { laserUserIds: readonly bigint[] } | null | undefined,
+  hostId: bigint | undefined,
+  stream: MediaStream | null,
+) {
+  return (
+    stream !== null && hostId !== undefined && (current?.laserUserIds.includes(hostId) ?? false)
+  );
+}
+
 function RemoteVideo({
   ws,
   className,
+  style,
   overlay,
 }: {
   ws: WsClient | null;
   className?: string;
+  style?: CSSProperties;
   overlay?: (hostId: bigint | undefined) => ReactNode;
 }) {
   const stream = useCalls((s) => s.remoteScreen);
@@ -57,6 +75,8 @@ function RemoteVideo({
   const controlling = view.role === "viewer" && view.granted && stream !== null;
   useControlInput(ref, controlling);
   const hostId = useHostId();
+  const laser = laserAllowed(current, hostId, stream);
+  useLaserPointer(ref, hostId, laser && !controlling);
   return (
     <>
       <video
@@ -65,12 +85,15 @@ function RemoteVideo({
         playsInline
         muted
         tabIndex={controlling ? 0 : -1}
+        style={style}
         className={cn(
           "outline-none",
           controlling && "cursor-none ring-2 ring-warning ring-inset",
+          laser && !controlling && "cursor-crosshair",
           className,
         )}
       />
+      <LaserDots video={ref} hostId={hostId} nameFor={nameFor} me={myId()} />
       {hostId !== undefined && (
         <div className="absolute bottom-2 right-2 rounded-lg bg-black/60 p-1 backdrop-blur">
           <ShareControl ws={ws} hostId={hostId} nameFor={nameFor} />
@@ -84,14 +107,28 @@ function RemoteVideo({
 function ScreenTile({ ws }: { ws: WsClient | null }) {
   const nameFor = useNameFor();
   const box = useRef<HTMLDivElement>(null);
+  const stream = useCalls((s) => s.remoteScreen);
+  // INVARIANT: zoom is off while controlling so remote pointer mapping stays 1:1.
+  const controlling = useCalls((s) => {
+    const v = controlView(s.current, myId());
+    return v.role === "viewer" && v.granted;
+  });
+  const current = useCalls((s) => s.current);
+  const hostId = useHostId();
+  const laser = !controlling && laserAllowed(current, hostId, stream);
+  const zoom = useStreamZoom(box, !controlling, stream, laser);
   return (
     <div
       ref={box}
-      className="group/screen relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10"
+      className={cn(
+        "group/screen relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10",
+        zoom.boxClass,
+      )}
     >
       <RemoteVideo
         ws={ws}
         className="size-full object-contain"
+        style={zoom.videoStyle}
         overlay={(hostId) => (
           <>
             <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
@@ -101,6 +138,16 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
               <MonitorUp className="size-3.5" />
               {hostId === undefined ? "Shared screen" : `${nameFor(hostId)}'s screen`}
             </span>
+            {!controlling && (
+              <ZoomControls
+                scale={zoom.view.s}
+                onZoomIn={zoom.zoomIn}
+                onZoomOut={zoom.zoomOut}
+                onReset={zoom.reset}
+                panHint={laser ? "Middle-drag or two-finger drag to pan" : "Drag to pan"}
+                className="absolute top-2 right-12"
+              />
+            )}
             <button
               type="button"
               aria-label="Fullscreen"
@@ -119,19 +166,51 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
   );
 }
 
-function MyShareTile({ onStop }: { onStop: () => void }) {
+function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }) {
+  const sharing = useCalls((s) => s.sharing);
+  const current = useCalls((s) => s.current);
+  const toggleLaser = useCalls((s) => s.toggleLaser);
+  const nameFor = useNameFor();
+  const ref = useRef<HTMLVideoElement>(null);
+  const me = myId();
+  const laser = me !== undefined && (current?.laserUserIds.includes(me) ?? false);
+  useEffect(() => {
+    if (ref.current) ref.current.srcObject = sharing ? localScreen() : null;
+  }, [sharing]);
+  useLaserPointer(ref, me, sharing && laser);
   return (
-    <div className="relative grid aspect-video w-full place-items-center rounded-2xl bg-black ring-1 ring-white/10">
-      <span className="absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
+    <div className="relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
+      <video
+        ref={ref}
+        autoPlay
+        playsInline
+        muted
+        aria-label="Your shared screen"
+        className={cn("absolute inset-0 size-full object-contain", laser && "cursor-crosshair")}
+      />
+      <LaserDots video={ref} hostId={me} nameFor={nameFor} me={me} />
+      <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
         <Radio className="size-3" /> LIVE
       </span>
-      <div className="text-center">
-        <MonitorUp className="mx-auto size-8 text-brand-text" />
-        <p className="mt-2 text-sm font-medium">You're sharing your screen</p>
+      <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-black/60 p-1.5 text-white backdrop-blur">
+        <span className="flex items-center gap-1.5 px-1.5 text-xs font-medium">
+          <MonitorUp className="size-3.5 text-brand-text" /> You're sharing your screen
+        </span>
+        <button
+          type="button"
+          aria-pressed={laser}
+          disabled={!ws || !sharing}
+          title={laser ? "Viewers can point at your screen" : "Pointers are off"}
+          onClick={() => ws && void toggleLaser(ws)}
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-white/10 px-3 text-xs font-semibold hover:bg-white/20 disabled:opacity-40"
+        >
+          {laser ? <Pointer className="size-3.5" /> : <PointerOff className="size-3.5" />}
+          {laser ? "Pointers on" : "Pointers off"}
+        </button>
         <button
           type="button"
           onClick={onStop}
-          className="mt-3 inline-flex h-8 items-center gap-1.5 rounded-lg bg-danger-fill px-3 text-xs font-semibold text-white hover:bg-danger-fill/85"
+          className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-danger-fill px-3 text-xs font-semibold hover:bg-danger-fill/85"
         >
           <Square className="size-3 fill-current" /> Stop sharing
         </button>
@@ -302,7 +381,7 @@ export function CallStage() {
               {remoteScreen ? (
                 <ScreenTile ws={ws} />
               ) : (
-                <MyShareTile onStop={() => ws && void toggleShare(ws)} />
+                <MyShareTile ws={ws} onStop={() => ws && void toggleShare(ws)} />
               )}
             </div>
             <div className="shrink-0 overflow-x-auto p-1">

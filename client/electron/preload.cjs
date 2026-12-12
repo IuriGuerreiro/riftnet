@@ -7,6 +7,7 @@ const EVENTS = new Set([
   "display-media://pick",
   "display-media://thumbnails",
   "display-media://cancel",
+  "notifications://click",
 ]);
 
 contextBridge.exposeInMainWorld("riftnet", {
