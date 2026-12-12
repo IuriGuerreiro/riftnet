@@ -9,6 +9,7 @@ import {
   useAudioSettings,
 } from "../call/audioPreferences";
 import { CallPlayback, captureMicrophone, type Microphone } from "../call/callAudio";
+import { useClips } from "../call/clips";
 import { startVoiceActivation } from "../call/micActivation";
 import {
   decodeTagged,
@@ -122,6 +123,10 @@ export function activeAudioDevices() {
   };
 }
 
+export function localScreenTrack(): MediaStreamTrack | null {
+  return screen?.getVideoTracks()[0] ?? null;
+}
+
 export function myId() {
   return me;
 }
@@ -212,6 +217,7 @@ function onRemoteInput(data: unknown, lossy: boolean) {
 }
 
 function hangUpMedia() {
+  useClips.getState().reset();
   disarm();
   inputCh = moveCh = null;
   mediaGeneration++;
@@ -340,6 +346,7 @@ export const useCalls = create<CallsState>((set, get) => {
   }
 
   async function stopShare(ws: WsClient) {
+    useClips.getState().reset();
     for (const t of screen?.getTracks() ?? []) t.stop();
     screen = null;
     set({ sharing: false });
