@@ -1,0 +1,14 @@
+clip                           100      400     1500     4000    10000
+1-flat-friend-a.webm         -25.9    -25.8    -26.1    -25.9    -25.6
+1-flat-friend-b.webm         -25.9    -25.8    -26.0    -25.9    -25.6
+2-changed-friend-a.webm      -19.8    -25.8    -25.3    -26.1    -32.1
+2-changed-friend-b.webm      -25.9    -25.8    -26.1    -25.9    -25.6
+3-reset-friend-a.webm        -25.9    -25.8    -26.1    -25.9    -25.6
+3-reset-friend-b.webm        -25.9    -25.8    -26.1    -25.9    -25.6
+
+Δ vs flat 1-flat-friend-a.webm          +0.0   +0.0   +0.0   +0.0   +0.0
+Δ vs flat 1-flat-friend-b.webm          +0.0   +0.0   +0.0   +0.0   +0.0
+Δ vs flat 2-changed-friend-a.webm       +6.1   +0.0   +0.7   -0.2   -6.5
+Δ vs flat 2-changed-friend-b.webm       +0.0   -0.0   -0.0   +0.0   +0.0
+Δ vs flat 3-reset-friend-a.webm         -0.0   -0.0   -0.0   +0.0   -0.0
+Δ vs flat 3-reset-friend-b.webm         +0.0   -0.0   -0.0   +0.0   +0.0
