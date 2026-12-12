@@ -45,3 +45,8 @@ export function isZoomed(v: StreamView) {
 export function viewTransform(v: StreamView) {
   return isZoomed(v) ? `translate(${v.tx * 100}%, ${v.ty * 100}%) scale(${v.s})` : undefined;
 }
+
+// INVARIANT: pointer capture on the box retargets click/dblclick to the box, so accept it too.
+export function onGestureSurface(target: EventTarget | null, box: unknown) {
+  return target === box || (target as { tagName?: unknown } | null)?.tagName === "VIDEO";
+}

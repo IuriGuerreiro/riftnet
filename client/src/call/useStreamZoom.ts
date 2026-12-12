@@ -3,6 +3,7 @@ import { type RefObject, useCallback, useEffect, useState } from "react";
 import {
   IDENTITY,
   isZoomed,
+  onGestureSurface,
   panBy,
   STEP,
   type StreamView,
@@ -15,8 +16,6 @@ interface Point {
   x: number;
   y: number;
 }
-
-const onSurface = (e: Event) => e.target instanceof HTMLVideoElement;
 
 export function useStreamZoom(
   box: RefObject<HTMLElement | null>,
@@ -54,7 +53,7 @@ export function useStreamZoom(
     };
 
     const down = (e: PointerEvent) => {
-      if (!onSurface(e) || (e.pointerType === "mouse" && e.button !== 0)) return;
+      if (!onGestureSurface(e.target, el) || (e.pointerType === "mouse" && e.button !== 0)) return;
       if (pointers.size >= 2) return;
       pointers.set(e.pointerId, frac(e));
       el.setPointerCapture(e.pointerId);
@@ -86,13 +85,13 @@ export function useStreamZoom(
       if (pointers.size === 0) setDragging(false);
     };
     const wheel = (e: WheelEvent) => {
-      if (!onSurface(e)) return;
+      if (!onGestureSurface(e.target, el)) return;
       e.preventDefault();
       const p = frac(e);
       setView((v) => zoomAt(v, wheelFactor(e.deltaY, e.deltaMode, e.ctrlKey), p.x, p.y));
     };
     const dbl = (e: MouseEvent) => {
-      if (!onSurface(e)) return;
+      if (!onGestureSurface(e.target, el)) return;
       const p = frac(e);
       setView((v) => (isZoomed(v) ? IDENTITY : zoomAt(v, 2, p.x, p.y)));
     };

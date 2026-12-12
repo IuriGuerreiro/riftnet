@@ -5,6 +5,7 @@ import {
   IDENTITY,
   isZoomed,
   MAX_SCALE,
+  onGestureSurface,
   panBy,
   type StreamView,
   toContent,
@@ -108,5 +109,21 @@ describe("viewTransform", () => {
 
   it("translates in percent of the video box, then scales", () => {
     expect(viewTransform({ s: 2, tx: -0.5, ty: -0.25 })).toBe("translate(-50%, -25%) scale(2)");
+  });
+});
+
+describe("onGestureSurface", () => {
+  const box = { tagName: "DIV" } as unknown as EventTarget;
+  it("starts gestures on the video", () => {
+    expect(onGestureSurface({ tagName: "VIDEO" } as unknown as EventTarget, box)).toBe(true);
+  });
+
+  it("accepts the box itself, where pointer capture retargets dblclick", () => {
+    expect(onGestureSurface(box, box)).toBe(true);
+  });
+
+  it("ignores overlay buttons and missing targets", () => {
+    expect(onGestureSurface({ tagName: "BUTTON" } as unknown as EventTarget, box)).toBe(false);
+    expect(onGestureSurface(null, box)).toBe(false);
   });
 });
