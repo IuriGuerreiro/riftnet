@@ -209,12 +209,16 @@ export class CallPlayback {
     void this.sourceAudio.play().catch(() => {});
   }
 
-  level() {
-    if (!this.analyser) return 0;
+  levels() {
+    if (!this.analyser) return { rms: 0, peak: 0 };
     this.analyser.getFloatTimeDomainData(this.samples);
-    return Math.sqrt(
-      this.samples.reduce((sum, value) => sum + value * value, 0) / this.samples.length,
-    );
+    let sum = 0;
+    let peak = 0;
+    for (const value of this.samples) {
+      sum += value * value;
+      peak = Math.max(peak, Math.abs(value));
+    }
+    return { rms: Math.sqrt(sum / this.samples.length), peak };
   }
 
   configure(volume: number, outputId: string) {

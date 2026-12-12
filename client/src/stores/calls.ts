@@ -22,6 +22,7 @@ import {
   RELIABLE,
 } from "../call/sharePlayWire";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
+import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
   type Call,
   CallAcceptSchema,
@@ -105,9 +106,10 @@ const streamAudio = new Map<bigint, RemoteAudio>();
 interface RemoteAudio {
   playback: CallPlayback;
   lastSpeech: number;
-  normalization: number;
+  leveler: VoiceLeveler;
 }
 let audioPollTimer = 0;
+let lastPlaybackUpdate = 0;
 let modernAudio = false;
 
 const audioSignal = "call-audio-v1";
@@ -711,7 +713,7 @@ function attachRemoteAudio(track: MediaStreamTrack) {
   const source: RemoteAudio = {
     playback: new CallPlayback(),
     lastSpeech: -Infinity,
-    normalization: 1,
+    leveler: new VoiceLeveler(),
   };
   sources.set(user, source);
   updatePlayback();
@@ -744,21 +746,20 @@ function updatePlayback() {
 
   const active: bigint[] = [];
   const now = performance.now();
+  const elapsed = (now - lastPlaybackUpdate) / 1000;
+  lastPlaybackUpdate = now;
   for (const [id, source] of voices) {
     const present = current?.participantIds.includes(id) ?? false;
     const volume =
       present && !isParticipantMuted(prefs, id)
         ? (voiceVolume * participantVolume(prefs, id)) / 100
         : 0;
-    const level = source.playback.level();
-    if (present && level >= 0.016) {
-      source.lastSpeech = now;
-      const target = Math.min(2, Math.max(0.55, 0.08 / level));
-      source.normalization += (target - source.normalization) * 0.12;
-    }
+    const { rms, peak } = source.playback.levels();
+    if (present) source.leveler.update(rms, peak, elapsed, volume);
+    if (present && rms >= 0.016) source.lastSpeech = now;
     if (volume > 0 && now - source.lastSpeech < 240) active.push(id);
     source.playback.configure(
-      volume * (prefs.normalizeVoices ? source.normalization : 1),
+      leveledVolume(volume, source.leveler, prefs.normalizeVoices),
       prefs.outputId,
     );
     source.playback.setEq(voiceEqFor(eqPeople, id));
