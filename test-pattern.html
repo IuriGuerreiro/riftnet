@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><title>ZoomTestPattern</title>
+<style>
+html,body{margin:0;height:100%;background:#111;color:#eee;font:14px system-ui,sans-serif;overflow:hidden}
+.grid{display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(5,1fr);height:100vh}
+.c{border:1px solid #444;display:grid;place-items:center;text-align:center}
+.c b{font-size:28px}.c small{font-size:8px;color:#aaa}
+#clock{position:fixed;top:8px;left:50%;transform:translateX(-50%);background:#c33;padding:4px 10px;border-radius:6px;font-weight:700}
+</style></head><body>
+<div id="clock"></div><div class="grid" id="g"></div>
+<script>
+const cols="ABCDEFGH",hues=[0,30,60,120,180,220,270,310];
+let h="";for(let r=1;r<=5;r++)for(let c=0;c<8;c++)h+=`<div class="c" style="background:hsl(${hues[c]} 45% ${14+r*5}%)"><div><b>${cols[c]}${r}</b><br><small>tiny text ${cols[c]}${r} · test pattern only</small></div></div>`;
+g.innerHTML=h;
+setInterval(()=>clock.textContent="TEST PATTERN · "+new Date().toISOString().slice(11,23),50);
+</script></body></html>

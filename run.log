@@ -1,0 +1,46 @@
+accounts sharer_b3maz viewer_b3mvr
+PASS both users joined the call 
+[sharer console] GDM ok {"video":{"width":{"ideal":1920},"height":{"ideal":1080},"frameRate":{"ideal":60}},"audio":false} web-contents-media-stream://893E624DF5F8C2A5435AE2D78293F9BA
+sharer baseline {"sharing":true,"outbound":{"frameWidth":1280,"frameHeight":800,"framesSent":4},"stageText":true,"zoomUi":false,"anyTransform":false}
+PASS sharer is sharing 
+viewer baseline {"transform":"none","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":"100%"}
+PASS viewer receives the live share at 1x 
+screenshot 01-viewer-baseline
+screenshot 01-sharer-baseline
+screenshot 02-viewer-zoom-controls-hover
+after wheel zoom {"transform":"translate(-64.4139%, -80.1718%) scale(4.2207)","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":"422%"}
+PASS wheel zooms in at the cursor 422%
+screenshot 03-viewer-wheel-zoom
+after drag pan {"transform":"translate(-24.4139%, -50.1718%) scale(4.2207)","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":"422%"}
+PASS drag pans the zoomed view 
+screenshot 04-viewer-pan
+after zoom-in button {"transform":"translate(-43.0174%, -75.2148%) scale(5.27587)","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":"528%"}
+screenshot 05-viewer-zoom-button
+PASS reset button returns to 1x 
+screenshot 06-viewer-reset
+PASS double-click zooms to 2x at the cursor 200%
+screenshot 07-viewer-dblclick-2x
+PASS second double-click resets 
+sharer during viewer zoom {"sharing":true,"outbound":{"frameWidth":1280,"frameHeight":800,"framesSent":25},"stageText":true,"zoomUi":false,"anyTransform":false}
+PASS sharer unaffected: no transform, no zoom UI, still sending frames 
+screenshot 08-sharer-during-viewer-zoom
+PASS fullscreen entered {"w":1280,"h":800}
+screenshot 09-viewer-fullscreen
+fullscreen zoom {"transform":"translate(-349.258%, -349.258%) scale(6.82096)","videoWidth":1280,"videoHeight":800,"box":{"w":1280,"h":800},"fullscreen":true,"zoomLabel":"682%"}
+PASS zoom works in fullscreen 682%
+screenshot 10-viewer-fullscreen-zoom
+PASS pan works in fullscreen 
+screenshot 11-viewer-fullscreen-pan
+PASS leaving fullscreen keeps the zoomed view {"transform":"translate(-374.258%, -379.258%) scale(6.82096)","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":"682%"}
+screenshot 12-viewer-after-fullscreen
+PASS two-finger pinch zooms (CDP touch events) 500%
+screenshot 13-viewer-pinch
+PASS granted control resets zoom and hides zoom controls (control state injected locally) {"transform":"none","videoWidth":1280,"videoHeight":800,"box":{"w":930,"h":466},"fullscreen":false,"zoomLabel":null}
+screenshot 14-viewer-control-zoom-disabled
+PASS wheel does not zoom while controlling 
+sharer end {"sharing":true,"outbound":{"frameWidth":1280,"frameHeight":800,"framesSent":132},"stageText":true,"zoomUi":false,"anyTransform":false}
+PASS sharer still sharing, untouched, at the end 
+screenshot 15-sharer-end
+teardown: sharer stop failed locator.click: Target page, context or browser has been closed
+videos <scratch>/evidence/raw-viewer/98fafa210623e70cd465214deaa03136.webm <scratch>/evidence/raw-sharer/ea7f5c4067598c49ac51723bd2adb5e1.webm
+ALL PASS
