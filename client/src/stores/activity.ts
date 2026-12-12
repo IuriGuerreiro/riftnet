@@ -6,6 +6,7 @@ import { type FriendActivity, GetActivitiesSchema, SetActivitySchema } from "../
 
 interface ActivityState {
   byId: Record<string, FriendActivity>;
+  loaded: boolean;
   published: { ws: Pick<WsClient, "request">; label: string } | null;
   publish: (ws: Pick<WsClient, "request">, label: string) => Promise<void>;
   clear: () => void;
@@ -16,6 +17,7 @@ let publication = 0;
 
 export const useActivity = create<ActivityState>((set) => ({
   byId: {},
+  loaded: false,
   published: null,
   publish: async (ws, label) => {
     const version = ++publication;
@@ -26,12 +28,12 @@ export const useActivity = create<ActivityState>((set) => ({
     if (reply.case !== "pong") throw new Error("Could not update activity");
     if (version === publication) set({ published: { ws, label } });
   },
-  clear: () => set({ byId: {} }),
+  clear: () => set({ byId: {}, loaded: false }),
   watch: (ws, ids) => {
     let stopped = false;
     let staleTimer: ReturnType<typeof setTimeout> | undefined;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    set({ byId: {} });
+    set({ byId: {}, loaded: false });
     const load = async () => {
       const byId: Record<string, FriendActivity> = {};
       try {
@@ -45,12 +47,12 @@ export const useActivity = create<ActivityState>((set) => ({
             byId[activity.userId.toString()] = activity;
         }
         if (!stopped) {
-          set({ byId });
+          set({ byId, loaded: true });
           clearTimeout(staleTimer);
-          staleTimer = setTimeout(() => set({ byId: {} }), 20_000);
+          staleTimer = setTimeout(() => set({ byId: {}, loaded: false }), 20_000);
         }
       } catch {
-        if (!stopped) set({ byId: {} });
+        if (!stopped) set({ byId: {}, loaded: false });
       }
       if (!stopped) timer = setTimeout(() => void load(), 10_000);
     };
@@ -59,7 +61,7 @@ export const useActivity = create<ActivityState>((set) => ({
       stopped = true;
       clearTimeout(timer);
       clearTimeout(staleTimer);
-      set({ byId: {} });
+      set({ byId: {}, loaded: false });
     };
   },
 }));
