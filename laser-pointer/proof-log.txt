@@ -1,0 +1,42 @@
+PASS both clients logged in and connected
+PASS both joined the call
+PASS viewer receives the share (1920,1080)
+PASS host share allows pointers by default
+screenshot 01-host-sharing-pointers-on.png
+screenshot 02-viewer-sees-share.png
+scene 1: viewer (1600x900 tile) points at targets 2, 5, 3
+PASS host sees viewer's dot on target 2
+PASS viewer sees own dot on target 2
+screenshot 03-host-sees-viewer-dot-target2.png
+screenshot 04-viewer-points-target2.png
+viewer own dot right after glide {"x":0.5,"y":0.78,"opacity":1,"label":""}
+viewer own dot +700ms {"x":0.5,"y":0.78,"opacity":1,"label":""}
+host dot at {"x":0.5,"y":0.78,"opacity":1,"label":"@viewer_3871"} vs target 5 0.5,0.78
+host arrivals tail {"n":250,"maxGap":227,"tail":[[20372,0.78],[20413,0.78],[20517,0.78],[20531,0.78],[20606,0.78],[20776,0.78],[20777,0.78],[20806,0.78],[20832,0.78],[20992,0.78],[21039,0.78],[21040,0.78]]}
+host dot +1400ms {"x":0.5,"y":0.78,"opacity":1,"label":"@viewer_3871"}
+PASS host sees viewer's dot on target 5
+PASS still on target 3 while held still
+screenshot 05-host-release-fading.png
+PASS dot gone on host after release
+PASS dot gone on viewer after release
+screenshot 06-host-after-release.png
+scene 2: host (1280x800 preview) points at targets 4 -> 6
+PASS viewer sees host's dot on target 4
+PASS viewer sees host's dot on target 6
+screenshot 07-viewer-sees-host-dot-target6.png
+scene 3: viewer resized to 900x1200 and fullscreen; host points 1 -> 5
+PASS viewer share is fullscreen
+viewer fullscreen dot {"x":0.15,"y":0.2,"opacity":1,"label":"Someone"} vs target 1 0.15,0.2
+PASS fullscreen tall viewer sees dot on target 1
+PASS fullscreen tall viewer sees dot on target 5
+screenshot 08-viewer-fullscreen-tall-target5.png
+PASS fullscreen dot gone after release
+scene 4: host clicks 'Pointers on' -> off; viewer tries to point
+PASS viewer learns pointers are off
+PASS host sees no dot at any point in 1.5 s while pointers are off
+PASS viewer sees no dot at any point in 1.5 s while pointers are off
+PASS viewer cursor is not a laser
+screenshot 09-host-pointers-off.png
+screenshot 10-viewer-pointers-off.png
+host: 1071 frames
+viewer: 875 frames
