@@ -18,6 +18,7 @@ import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
 import { CallMixer } from "./CallMixer";
+import { ClipControls, ClipStatus } from "./ClipControls";
 import { useCallInfo } from "./useCallInfo";
 import { useCallStats } from "./useCallStats";
 
@@ -158,8 +159,10 @@ export function CallCard() {
           <span className="min-w-0 flex-1 truncate font-medium text-brand-text">
             Sharing your screen
           </span>
+          <ClipControls conversationId={call.conversationId} />
         </div>
       )}
+      {sharing && <ClipStatus />}
       <div className="mt-2 flex items-center gap-1.5">
         <button
           type="button"
