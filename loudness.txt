@@ -1,0 +1,5 @@
+off | quiet: -39.6 LUFS, -23.2 dBTP | loud: -13.1 LUFS, -0.3 dBTP | mix: -13.1 LUFS, 0.0 dBTP
+on | quiet: -27.5 LUFS, -11.2 dBTP | loud: -22.4 LUFS, -7.8 dBTP | mix: -21.9 LUFS, -4.1 dBTP
+muted | quiet: -70.0 LUFS, -inf dBTP | loud: -22.3 LUFS, -7.8 dBTP | mix: -22.3 LUFS, -7.8 dBTP
+manual48 | quiet: -34.0 LUFS, -17.7 dBTP | loud: -22.7 LUFS, -8.2 dBTP | mix: -22.7 LUFS, -6.9 dBTP
+offagain | quiet: -39.4 LUFS, -23.1 dBTP | loud: -12.7 LUFS, 0.1 dBTP | mix: -12.7 LUFS, 0.1 dBTP
