@@ -12,12 +12,14 @@ export function ZoomControls({
   onZoomIn,
   onZoomOut,
   onReset,
+  panHint,
   className,
 }: {
   scale: number;
   onZoomIn: () => void;
   onZoomOut: () => void;
   onReset: () => void;
+  panHint?: string;
   className?: string;
 }) {
   const zoomed = scale > MIN_SCALE;
@@ -25,6 +27,7 @@ export function ZoomControls({
     <div
       role="group"
       aria-label="Stream zoom"
+      title={zoomed ? panHint : undefined}
       className={cn(
         "flex items-center gap-0.5 rounded-lg bg-black/60 p-0.5 backdrop-blur transition-opacity",
         zoomed

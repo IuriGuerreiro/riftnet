@@ -1,6 +1,7 @@
 import { type RefObject, useCallback, useEffect, useState } from "react";
 
 import {
+  gripFor,
   IDENTITY,
   isZoomed,
   onGestureSurface,
@@ -21,6 +22,7 @@ export function useStreamZoom(
   box: RefObject<HTMLElement | null>,
   enabled: boolean,
   resetKey: unknown,
+  laser = false,
 ) {
   const [view, setView] = useState<StreamView>(IDENTITY);
   const [dragging, setDragging] = useState(false);
@@ -35,6 +37,7 @@ export function useStreamZoom(
     const el = box.current;
     if (!enabled || !el) return;
     const pointers = new Map<number, Point>();
+    const solo = new Set<number>();
     const frac = (e: MouseEvent): Point => {
       const r = el.getBoundingClientRect();
       return {
@@ -53,11 +56,19 @@ export function useStreamZoom(
     };
 
     const down = (e: PointerEvent) => {
-      if (!onGestureSurface(e.target, el) || (e.pointerType === "mouse" && e.button !== 0)) return;
-      if (pointers.size >= 2) return;
+      if (!onGestureSurface(e.target, el)) return;
+      const grip = gripFor(e.pointerType, e.button, laser);
+      if (grip === "none" || pointers.size >= 2) return;
       pointers.set(e.pointerId, frac(e));
-      el.setPointerCapture(e.pointerId);
-      setDragging(true);
+      if (grip === "solo") {
+        // INVARIANT: only solo grips are captured; capturing a laser finger on the box ends the beam.
+        solo.add(e.pointerId);
+        el.setPointerCapture(e.pointerId);
+        setDragging(true);
+      }
+    };
+    const noAutoscroll = (e: MouseEvent) => {
+      if (e.button === 1 && onGestureSurface(e.target, el)) e.preventDefault();
     };
     const move = (e: PointerEvent) => {
       const prev = pointers.get(e.pointerId);
@@ -75,14 +86,15 @@ export function useStreamZoom(
             after.mid.y - before.mid.y,
           ),
         );
-      } else if (pointers.size === 1) {
+      } else if (pointers.size === 1 && solo.has(e.pointerId)) {
         setView((v) => panBy(v, now.x - prev.x, now.y - prev.y));
       }
     };
     const up = (e: PointerEvent) => {
       if (!pointers.delete(e.pointerId)) return;
+      solo.delete(e.pointerId);
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
-      if (pointers.size === 0) setDragging(false);
+      if (solo.size === 0) setDragging(false);
     };
     const wheel = (e: WheelEvent) => {
       if (!onGestureSurface(e.target, el)) return;
@@ -102,7 +114,9 @@ export function useStreamZoom(
     el.addEventListener("pointercancel", up);
     el.addEventListener("wheel", wheel, { passive: false });
     el.addEventListener("dblclick", dbl);
+    el.addEventListener("mousedown", noAutoscroll);
     return () => {
+      el.removeEventListener("mousedown", noAutoscroll);
       el.removeEventListener("pointerdown", down);
       el.removeEventListener("pointermove", move);
       el.removeEventListener("pointerup", up);
@@ -110,7 +124,7 @@ export function useStreamZoom(
       el.removeEventListener("wheel", wheel);
       el.removeEventListener("dblclick", dbl);
     };
-  }, [box, enabled, resetKey]);
+  }, [box, enabled, resetKey, laser]);
 
   const zoomBy = useCallback((factor: number) => setView((v) => zoomAt(v, factor)), []);
   const reset = useCallback(() => setView(IDENTITY), []);
@@ -125,7 +139,7 @@ export function useStreamZoom(
     videoStyle: {
       transform: viewTransform(view),
       transformOrigin: "0 0",
-      cursor: zoomed ? (dragging ? "grabbing" : "grab") : undefined,
+      cursor: zoomed ? (dragging ? "grabbing" : laser ? undefined : "grab") : undefined,
     } as const,
     boxClass: enabled ? "touch-none" : undefined,
   };

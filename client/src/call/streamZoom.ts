@@ -50,3 +50,13 @@ export function viewTransform(v: StreamView) {
 export function onGestureSurface(target: EventTarget | null, box: unknown) {
   return target === box || (target as { tagName?: unknown } | null)?.tagName === "VIDEO";
 }
+
+export type Grip = "solo" | "pinch" | "none";
+
+export function gripFor(pointerType: string, button: number, laser: boolean): Grip {
+  if (pointerType === "mouse") {
+    if (button === 1) return "solo";
+    return button === 0 && !laser ? "solo" : "none";
+  }
+  return laser ? "pinch" : "solo";
+}
