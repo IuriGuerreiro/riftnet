@@ -52,6 +52,24 @@ describe("chat store replies", () => {
     expect(useChat.getState().messages["7"]?.[0]?.replyTo).toBe(3n);
   });
 
+  it("sends to another conversation without touching the reply bar", async () => {
+    const { ws, sent } = fakeWs(() => ({
+      case: "messageAck",
+      value: create(MessageAckSchema, {
+        message: create(MessageSchema, { id: 9n, seq: 2n, conversationId: 8n }),
+      }),
+    }));
+    useChat.setState({ selected: 7n, replyingTo: 3n, messages: {}, lastSeq: {} });
+
+    await useChat.getState().send(ws, 1n, "", [5n], 8n);
+
+    const req = sent[0];
+    expect(req?.case === "sendMessage" && req.value.conversationId).toBe(8n);
+    expect(req?.case === "sendMessage" && req.value.replyTo).toBe(0n);
+    expect(req?.case === "sendMessage" && req.value.attachmentIds).toEqual([5n]);
+    expect(useChat.getState().replyingTo).toBe(3n);
+  });
+
   it("loadUntil pages back until the original shows up", async () => {
     const { ws, sent } = fakeWs(() => ({
       case: "history",
