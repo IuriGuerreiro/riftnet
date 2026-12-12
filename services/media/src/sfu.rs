@@ -33,6 +33,11 @@ const INPUT_BURST: f64 = 400.0;
 const RELIABLE: &str = "input";
 const LATEST: &str = "input-move";
 const AUDIO_SIGNAL: &str = "call-audio-v1";
+// INVARIANT: laser beams fan out to the room for drawing only; they never reach OS input.
+const LASER: &str = "laser";
+const LASER_BYTES: usize = 13;
+const LASER_RATE_PER_S: f64 = 90.0;
+const LASER_BURST: f64 = 120.0;
 const MAX_AUDIO_SDP: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
@@ -170,20 +175,28 @@ fn with_screen_stereo(sdp: &str, input: Option<Mid>) -> String {
 struct RateLimit {
     tokens: f64,
     at: Instant,
+    rate: f64,
+    burst: f64,
 }
 
 impl RateLimit {
     fn new(now: Instant) -> Self {
+        Self::with(now, INPUT_RATE_PER_S, INPUT_BURST)
+    }
+
+    fn with(now: Instant, rate: f64, burst: f64) -> Self {
         Self {
-            tokens: INPUT_BURST,
+            tokens: burst,
             at: now,
+            rate,
+            burst,
         }
     }
 
     fn allow(&mut self, now: Instant) -> bool {
         let dt = now.saturating_duration_since(self.at).as_secs_f64();
         self.at = now;
-        self.tokens = (self.tokens + dt * INPUT_RATE_PER_S).min(INPUT_BURST);
+        self.tokens = (self.tokens + dt * self.rate).min(self.burst);
         if self.tokens < 1.0 {
             return false;
         }
@@ -270,6 +283,16 @@ fn relay_decision(
     }
 }
 
+// INVARIANT: the SFU stamps the sender's user id so nobody can point under another name.
+fn laser_beam(user_id: u64, data: &[u8]) -> Option<Vec<u8>> {
+    (data.len() == LASER_BYTES).then(|| {
+        let mut out = Vec::with_capacity(8 + LASER_BYTES);
+        out.extend_from_slice(&user_id.to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    })
+}
+
 fn input_for_grant(route: Option<Route>, packet: &[u8]) -> Option<&[u8]> {
     let grant = u64::from_be_bytes(packet.get(..8)?.try_into().ok()?);
     (route?.grant == grant).then(|| &packet[8..])
@@ -300,6 +323,8 @@ struct Peer {
     rtc: Rtc,
     channels: HashMap<String, ChannelId>,
     limiter: RateLimit,
+    laser: Option<ChannelId>,
+    laser_limiter: RateLimit,
     audio: Option<Mid>,
     negotiated_audio: AudioNegotiation,
     video: Option<Mid>,
@@ -454,6 +479,8 @@ fn run(
                         rtc: *rtc,
                         channels: HashMap::new(),
                         limiter: RateLimit::new(requested_at),
+                        laser: None,
+                        laser_limiter: RateLimit::with(requested_at, LASER_RATE_PER_S, LASER_BURST),
                         audio: None,
                         negotiated_audio: AudioNegotiation::default(),
                         video: None,
@@ -484,6 +511,7 @@ fn run(
         let mut keyframes: Vec<(u64, u64, KeyframeRequestKind)> = Vec::new();
         let mut relay: Vec<(u64, u64, u64, String, Vec<u8>)> = Vec::new();
         let mut failed: Vec<(u64, u64)> = Vec::new();
+        let mut beams: Vec<(u64, u64, Vec<u8>)> = Vec::new();
         let mut next_timeout = Instant::now() + Duration::from_millis(100);
         for p in &mut peers {
             while p.rtc.is_alive() {
@@ -587,6 +615,12 @@ fn run(
                                 }
                                 continue;
                             }
+                            if label == LASER {
+                                if p.laser.replace(id).is_some() {
+                                    p.end("invalid_laser_channel");
+                                }
+                                continue;
+                            }
                             if !is_relayed(&label) {
                                 continue;
                             }
@@ -618,6 +652,9 @@ fn run(
                                 failed.push((p.room, r.grant));
                             }
                             p.channels.retain(|_, c| *c != id);
+                            if p.laser == Some(id) {
+                                p.laser = None;
+                            }
                         }
                         Event::ChannelData(d) => {
                             if p.negotiated_audio.channel == Some(d.id) {
@@ -626,6 +663,14 @@ fn run(
                                 {
                                     tracing::warn!(peer.id = p.id, %error, "invalid audio answer");
                                     p.end("invalid_audio_answer");
+                                }
+                                continue;
+                            }
+                            if p.laser == Some(d.id) {
+                                if p.laser_limiter.allow(Instant::now())
+                                    && let Some(beam) = laser_beam(p.user_id, &d.data)
+                                {
+                                    beams.push((p.id, p.room, beam));
                                 }
                                 continue;
                             }
@@ -756,6 +801,16 @@ fn run(
                 failed.push((*room, *grant));
             }
         }
+        for (from, room, beam) in &beams {
+            for p in peers
+                .iter_mut()
+                .filter(|p| p.id != *from && p.room == *room && p.rtc.is_alive())
+            {
+                if let Some(mut ch) = p.laser.and_then(|id| p.rtc.channel(id)) {
+                    let _ = ch.write(true, beam);
+                }
+            }
+        }
         failed.sort_unstable();
         failed.dedup();
         for (room, grant) in failed {
@@ -806,7 +861,7 @@ fn run(
             }
             record_membership(&peers, &rooms);
         }
-        if !forward.is_empty() || !keyframes.is_empty() || !relay.is_empty() {
+        if !forward.is_empty() || !keyframes.is_empty() || !relay.is_empty() || !beams.is_empty() {
             continue;
         }
 
@@ -862,6 +917,30 @@ mod tests {
         assert_eq!(slot.active, None);
         slot.update(5, route(70));
         assert_eq!(slot.active, route(70));
+    }
+
+    #[test]
+    fn laser_beams_are_fixed_size_and_tagged_with_the_sender() {
+        let packet = [7u8; LASER_BYTES];
+        let beam = laser_beam(42, &packet).unwrap();
+        assert_eq!(&beam[..8], &42u64.to_be_bytes());
+        assert_eq!(&beam[8..], &packet);
+        assert_eq!(laser_beam(42, &packet[..12]), None);
+        assert_eq!(laser_beam(42, &[0; LASER_BYTES + 1]), None);
+    }
+
+    #[test]
+    fn laser_is_not_an_input_channel() {
+        assert!(!is_relayed(LASER));
+    }
+
+    #[test]
+    fn laser_rate_limit_caps_bursts() {
+        let t = Instant::now();
+        let mut l = RateLimit::with(t, LASER_RATE_PER_S, LASER_BURST);
+        let sent = (0..1000).filter(|_| l.allow(t)).count();
+        assert_eq!(sent, LASER_BURST as usize);
+        assert!(l.allow(t + Duration::from_millis(20)));
     }
 
     #[test]
