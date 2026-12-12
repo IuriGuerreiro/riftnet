@@ -23,3 +23,15 @@ While you share your screen, choose **Clips** on the call card to keep recent fo
 - Stopping the share or leaving the call deletes the buffer and any unsent clip.
 
 To check it, share a window, turn on **Clips**, wait a few seconds, then clip. Confirm the preview plays, and that sharing posts a playable video in the call's conversation for the other person.
+
+## Pointing and zooming on a shared screen
+
+Viewers can zoom into a shared screen with the wheel, a trackpad or touch pinch, or the zoom buttons. Double-click zooms in or resets. Zoom is local to each viewer.
+
+When the host leaves **Pointers on**, a viewer holds the left button or one finger on the screen to show a laser dot to everyone. Then:
+
+- left-drag and one finger draw the dot, so they don't pan;
+- pan with a middle-button drag or a two-finger drag;
+- a second finger ends the dot and starts a pinch zoom.
+
+When the host turns pointers off, left-drag and one finger pan again. Zoom and pointers both turn off while you control the host through Share Play.
