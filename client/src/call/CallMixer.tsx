@@ -31,8 +31,11 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
           checked={prefs.normalizeVoices}
           onChange={(event) => prefs.update({ normalizeVoices: event.currentTarget.checked })}
         />
-        Balance voice loudness
+        Automatic volume balancing
       </label>
+      <p className="text-xs text-muted-foreground">
+        Evens out quiet and loud speakers. Your volume and mute settings still apply.
+      </p>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
