@@ -78,9 +78,9 @@ function setup(opts: { cycleMs?: number; maxLaneBytes?: number } = {}) {
 }
 
 describe("pickClipMimeType", () => {
-  it("prefers mp4, then webm", () => {
-    expect(pickClipMimeType(() => true)).toBe("video/mp4;codecs=avc1");
-    expect(pickClipMimeType((t) => t.startsWith("video/webm"))).toBe("video/webm;codecs=vp9");
+  it("prefers webm, then mp4", () => {
+    expect(pickClipMimeType(() => true)).toBe("video/webm;codecs=vp9");
+    expect(pickClipMimeType((t) => t.startsWith("video/mp4"))).toBe("video/mp4;codecs=avc1");
     expect(pickClipMimeType(() => false)).toBeNull();
   });
   it("names files by container", () => {
