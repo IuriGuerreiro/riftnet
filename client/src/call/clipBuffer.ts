@@ -39,8 +39,7 @@ export const CLIP_BITRATE = 3_000_000;
 const TIMESLICE_MS = 1000;
 const LANES = 2;
 
-// WARN: WebM first. Chromium's MP4 recorder ignores the timeslice and holds data until stop,
-// so a rolling MP4 buffer only ever has its header.
+// WARN: WebM first. Chromium's MP4 recorder ignores the timeslice and holds data until stop, so a rolling MP4 buffer only ever has its header.
 const MIME_PREFERENCE = [
   "video/webm;codecs=vp9",
   "video/webm;codecs=vp8",
