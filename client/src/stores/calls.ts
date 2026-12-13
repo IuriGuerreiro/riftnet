@@ -137,7 +137,7 @@ export function localScreen() {
 }
 
 export function localScreenTrack(): MediaStreamTrack | null {
-  return screen?.getVideoTracks()[0] ?? null;
+  return localScreen()?.getVideoTracks()[0] ?? null;
 }
 
 export function myId() {

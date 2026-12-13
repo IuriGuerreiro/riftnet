@@ -1,3 +1,5 @@
+import { clamp } from "@/lib/utils";
+
 export interface LevelerOptions {
   targetDb: number;
   maxBoostDb: number;
@@ -39,10 +41,6 @@ export function toDb(linear: number) {
 
 export function fromDb(db: number) {
   return 10 ** (db / 20);
-}
-
-function clamp(value: number, min: number, max: number) {
-  return Math.min(max, Math.max(min, value));
 }
 
 function smoothing(seconds: number, timeConstant: number) {

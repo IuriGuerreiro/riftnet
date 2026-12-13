@@ -2,6 +2,8 @@ import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { clamp } from "@/lib/utils";
+
 export const eqBands = [
   { label: "Bass", frequency: 100, type: "lowshelf" },
   { label: "Low mid", frequency: 400, type: "peaking" },
@@ -19,7 +21,7 @@ function without(people: Record<string, EqGains>, key: string) {
 }
 
 const clampDb = (value: number) =>
-  Number.isFinite(value) ? Math.max(-EQ_LIMIT_DB, Math.min(EQ_LIMIT_DB, Math.round(value))) : 0;
+  Number.isFinite(value) ? clamp(Math.round(value), -EQ_LIMIT_DB, EQ_LIMIT_DB) : 0;
 
 export function normalizeEq(gains: readonly number[] | undefined): EqGains {
   return eqBands.map((_, index) => clampDb(gains?.[index] ?? 0));

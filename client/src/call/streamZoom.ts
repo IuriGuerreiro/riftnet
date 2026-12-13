@@ -1,3 +1,5 @@
+import { clamp } from "@/lib/utils";
+
 // INVARIANT: screen = t + s * content in container fractions (origin top-left), so the view survives fullscreen resizes.
 export interface StreamView {
   s: number;
@@ -9,8 +11,6 @@ export const IDENTITY: StreamView = { s: 1, tx: 0, ty: 0 };
 export const MIN_SCALE = 1;
 export const MAX_SCALE = 8;
 export const STEP = 1.25;
-
-const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 export function clampView(v: StreamView): StreamView {
   const s = clamp(v.s, MIN_SCALE, MAX_SCALE);
