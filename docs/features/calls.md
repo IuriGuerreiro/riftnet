@@ -13,6 +13,23 @@ In a direct message, choose **Call**. The recipient can accept or decline the in
 
 The [voice smoke](../../scripts/smoke-calls.sh) checks audio flow through the running stack. The journey above also checks the rendered controls and screen sharing.
 
+## Noise suppression
+
+**Settings → Voice and audio → Noise suppression** has four choices:
+
+- **Best · DeepFilterNet** (default): removes background noise and keeps the voice clear. The model downloads once when a call or mic test starts (about 11 MB) and adds about 40 ms of delay.
+- **Enhanced · RNNoise**: lighter, but cuts more of the voice.
+- **Standard**: the browser's built-in suppression.
+- **Off**.
+
+**Suppression strength** (Best only) limits how much noise is removed. Lower it if your voice sounds thin.
+
+If DeepFilterNet can't load, or the computer is too slow for it, the call switches to RNNoise without dropping your mic. If RNNoise fails too, a noise gate opens the mic only when you speak, using the voice activation sensitivity. Settings shows which one is running during a mic test.
+
+DeepFilterNet doesn't remove other people talking near you.
+
+To rebuild the model after changing `client/denoise`, run `node client/denoise/build.mjs`. It needs the `wasm32-unknown-unknown` Rust target and writes `client/src/call/deepFilter.wasm.gz`.
+
 ## Shared clips
 
 While you share your screen, choose **Clips** on the call card to keep recent footage on this device. Clips are off at the start of every share.

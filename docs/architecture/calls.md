@@ -131,7 +131,8 @@ scripts/smoke-calls.sh              # end-to-end check (needs the client dev ser
 
 - 48 kHz, 20 ms frames, mono for voice.
 - In-band **FEC on**, **DTX on** (send almost nothing in silence), target 64 kbps. Set via SDP `fmtp`: `useinbandfec=1;usedtx=1;maxaveragebitrate=64000`.
-- Echo cancellation, noise suppression, auto gain: browser built-ins (`getUserMedia` constraints) on web; libwebrtc APM on desktop.
+- Echo cancellation and auto gain: browser built-ins (`getUserMedia` constraints).
+- Noise suppression: DeepFilterNet 3 (WebAssembly in an AudioWorklet, 48 kHz, 480-sample frames), falling back to RNNoise, then a noise gate. Same code on web and desktop.
 - Speaking indicator: client-side audio level, or the RTP `audio-level` header extension read by the SFU (cheap, no decode).
 
 ## 7. Web vs desktop client
