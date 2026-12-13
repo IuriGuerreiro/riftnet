@@ -35,7 +35,8 @@ To rebuild the model after changing `client/denoise`, run `node client/denoise/b
 While you share your screen, choose **Clips** on the call card to keep recent footage on this device. Clips are off at the start of every share.
 
 - Only your own shared screen is recorded, as WebM. Video only: no microphone, call voices or screen audio.
-- The buffer holds 30 to 60 seconds, capped at about 80 MB in memory. Nothing leaves the device until you share.
+- **Settings → Voice and audio → Screen sharing → Clip length** picks 15, 30 (default) or 60 seconds. A clip holds at least that much and up to twice as much. The change applies the next time you turn on Clips.
+- Memory use is about 80 MB at 15 or 30 seconds and about 110 MB at 60. Nothing leaves the device until you share.
 - Choose the scissors to grab the recent moment. Preview it, then choose **Share to call chat** or **Discard**.
 - Stopping the share or leaving the call deletes the buffer and any unsent clip.
 

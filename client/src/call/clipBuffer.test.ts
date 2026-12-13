@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 
 import {
+  CLIP_BITRATE,
   ClipBuffer,
+  clipBufferOptions,
   clipContentType,
   clipFileName,
   type MakeRecorder,
@@ -174,5 +176,20 @@ describe("ClipBuffer", () => {
     const pending = buf.capture();
     buf.dispose();
     expect(await pending).toBeNull();
+  });
+});
+
+describe("clipBufferOptions", () => {
+  it("cycles at twice the clip length so clips hold N to 2N seconds", () => {
+    expect(clipBufferOptions(15).cycleMs).toBe(30_000);
+    expect(clipBufferOptions(30).cycleMs).toBe(60_000);
+    expect(clipBufferOptions(60).cycleMs).toBe(120_000);
+  });
+
+  it("gives each lane room for a full cycle at the clip bitrate", () => {
+    for (const seconds of [15, 30, 60]) {
+      const { cycleMs = 0, maxLaneBytes = 0 } = clipBufferOptions(seconds);
+      expect(maxLaneBytes).toBeGreaterThanOrEqual((CLIP_BITRATE / 8) * (cycleMs / 1000));
+    }
   });
 });

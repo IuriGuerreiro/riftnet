@@ -6,6 +6,7 @@ import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,
   type AudioPreferences,
+  clipLengths,
   pushKeys,
   useAudioSettings,
 } from "./audioPreferences";
@@ -62,6 +63,7 @@ export function VoiceSettings() {
     update,
   } = useAudioSettings();
   const shareAudio = useAudioSettings((state) => state.shareAudio);
+  const clipSeconds = useAudioSettings((state) => state.clipSeconds);
   const joined = useCalls((state) => state.joined);
   const shortcutStatus = useCalls((state) => state.shortcutStatus);
   const activeError = useCalls((state) => (state.current ? state.audioError : null));
@@ -417,6 +419,27 @@ export function VoiceSettings() {
           checked={shareAudio}
           onChange={(value) => update({ shareAudio: value })}
         />
+        <label className="block space-y-1 text-sm">
+          <span>Clip length</span>
+          <select
+            className={selectClass}
+            value={clipSeconds}
+            onChange={(event) => {
+              const seconds = clipLengths.find((n) => String(n) === event.currentTarget.value);
+              if (seconds) update({ clipSeconds: seconds });
+            }}
+          >
+            {clipLengths.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} seconds
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            A clip keeps at least this much, and up to twice as much. Applies the next time you turn
+            on Clips.
+          </span>
+        </label>
       </section>
       <details className="space-y-3 border-t border-border pt-4">
         <summary className="cursor-pointer font-semibold">Advanced microphone</summary>

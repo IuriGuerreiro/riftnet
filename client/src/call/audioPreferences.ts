@@ -18,10 +18,13 @@ export const audioDefaults = {
   pushKey: "F8" as const,
   releaseDelay: 150,
   shareAudio: false,
+  clipSeconds: 30 as ClipSeconds,
   streamVolume: 100,
   normalizeVoices: false,
   duckStreams: false,
 };
+export const clipLengths = [15, 30, 60] as const;
+export type ClipSeconds = (typeof clipLengths)[number];
 export const pushKeys = ["F6", "F7", "F8", "F9", "F10"] as const;
 
 const schema = z.object({
@@ -39,6 +42,7 @@ const schema = z.object({
   pushKey: z.enum(pushKeys).catch("F8"),
   releaseDelay: z.number().min(0).max(1000).catch(150),
   shareAudio: z.boolean().catch(false),
+  clipSeconds: z.union([z.literal(15), z.literal(30), z.literal(60)]).catch(30),
   streamVolume: percent.catch(100),
   normalizeVoices: z.boolean().catch(false),
   duckStreams: z.boolean().catch(false),

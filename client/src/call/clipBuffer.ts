@@ -37,6 +37,12 @@ export const DEFAULT_CYCLE_MS = 60_000;
 export const DEFAULT_MAX_LANE_BYTES = 40 * 1024 * 1024;
 export const CLIP_BITRATE = 3_000_000;
 const TIMESLICE_MS = 1000;
+
+export function clipBufferOptions(seconds: number): ClipBufferOptions {
+  const cycleMs = seconds * 2000;
+  const laneBytes = Math.ceil((CLIP_BITRATE / 8) * (cycleMs / 1000) * 1.25);
+  return { cycleMs, maxLaneBytes: Math.max(DEFAULT_MAX_LANE_BYTES, laneBytes) };
+}
 const LANES = 2;
 
 // WARN: WebM first. Chromium's MP4 recorder ignores the timeslice and holds data until stop, so a rolling MP4 buffer only ever has its header.

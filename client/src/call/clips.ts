@@ -1,7 +1,14 @@
 import { create } from "zustand";
 
 import { uploadFile } from "../api/attachments";
-import { type Clip, ClipBuffer, type ClipBufferOptions, clipFileName } from "./clipBuffer";
+import { useAudioSettings } from "./audioPreferences";
+import {
+  type Clip,
+  ClipBuffer,
+  type ClipBufferOptions,
+  clipBufferOptions,
+  clipFileName,
+} from "./clipBuffer";
 
 export interface ClipPreview extends Clip {
   url: string;
@@ -52,7 +59,10 @@ export const useClips = create<ClipsState>((set, get) => ({
     const own = screenTrack.clone();
     void own.applyConstraints({ frameRate: { max: CLIP_FPS } }).catch(() => {});
     try {
-      buffer = new ClipBuffer(own, testOptions);
+      buffer = new ClipBuffer(
+        own,
+        testOptions ?? clipBufferOptions(useAudioSettings.getState().clipSeconds),
+      );
     } catch (e) {
       own.stop();
       set({ error: e instanceof Error ? e.message : String(e) });
