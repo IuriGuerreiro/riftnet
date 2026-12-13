@@ -8,7 +8,8 @@ export const audioDefaults = {
   outputId: "",
   inputVolume: 100,
   voiceVolume: 100,
-  suppression: "standard" as const,
+  suppression: "deep" as const,
+  suppressionStrength: 100,
   echoCancellation: true,
   autoGainControl: true,
   inputMode: "open" as const,
@@ -17,10 +18,13 @@ export const audioDefaults = {
   pushKey: "F8" as const,
   releaseDelay: 150,
   shareAudio: false,
+  clipSeconds: 30 as ClipSeconds,
   streamVolume: 100,
   normalizeVoices: false,
   duckStreams: false,
 };
+export const clipLengths = [15, 30, 60] as const;
+export type ClipSeconds = (typeof clipLengths)[number];
 export const pushKeys = ["F6", "F7", "F8", "F9", "F10"] as const;
 
 const schema = z.object({
@@ -28,7 +32,8 @@ const schema = z.object({
   outputId: z.string().catch(""),
   inputVolume: z.number().min(0).max(200).catch(100),
   voiceVolume: percent.catch(100),
-  suppression: z.enum(["off", "standard", "enhanced"]).catch("standard"),
+  suppression: z.enum(["off", "standard", "enhanced", "deep"]).catch("deep"),
+  suppressionStrength: percent.catch(100),
   echoCancellation: z.boolean().catch(true),
   autoGainControl: z.boolean().catch(true),
   inputMode: z.enum(["open", "voice", "push"]).catch("open"),
@@ -37,6 +42,7 @@ const schema = z.object({
   pushKey: z.enum(pushKeys).catch("F8"),
   releaseDelay: z.number().min(0).max(1000).catch(150),
   shareAudio: z.boolean().catch(false),
+  clipSeconds: z.union([z.literal(15), z.literal(30), z.literal(60)]).catch(30),
   streamVolume: percent.catch(100),
   normalizeVoices: z.boolean().catch(false),
   duckStreams: z.boolean().catch(false),
@@ -68,10 +74,20 @@ export const useAudioSettings = create<AudioSettings>()(
     }),
     {
       name: "voice-audio",
+      version: 1,
+      migrate: (saved, version) => upgradeSuppression(saved, version) as AudioSettings,
       merge: (saved, current) => ({ ...current, ...schema.parse(saved ?? {}) }),
     },
   ),
 );
+
+export function upgradeSuppression(saved: unknown, version: number) {
+  if (version >= 1 || typeof saved !== "object" || saved === null) return saved;
+  const { suppression } = saved as { suppression?: unknown };
+  return suppression === "standard" || suppression === "enhanced"
+    ? { ...saved, suppression: "deep" }
+    : saved;
+}
 
 export function participantVolume(prefs: AudioPreferences, userId?: bigint) {
   return userId === undefined ? 100 : (prefs.people[userId.toString()] ?? 100);

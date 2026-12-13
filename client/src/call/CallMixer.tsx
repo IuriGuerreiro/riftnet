@@ -4,6 +4,7 @@ import { useNameFor } from "../features/session/useRealtime";
 import { myId, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";
 import { VolumeControl } from "./AudioSettings";
+import { VoiceEqControls } from "./VoiceEqControls";
 
 export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () => void }) {
   const prefs = useAudioSettings();
@@ -31,8 +32,11 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
           checked={prefs.normalizeVoices}
           onChange={(event) => prefs.update({ normalizeVoices: event.currentTarget.checked })}
         />
-        Balance voice loudness
+        Automatic volume balancing
       </label>
+      <p className="text-xs text-muted-foreground">
+        Evens out quiet and loud speakers. Your volume and mute settings still apply.
+      </p>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -69,6 +73,7 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
                   Reset volume
                 </Button>
               </div>
+              <VoiceEqControls userId={id} name={nameFor(id)} />
             </section>
           );
         })}
