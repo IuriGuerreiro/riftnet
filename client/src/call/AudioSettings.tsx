@@ -6,10 +6,12 @@ import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,
   type AudioPreferences,
+  clipLengths,
   pushKeys,
   useAudioSettings,
 } from "./audioPreferences";
-import { canSelectOutput, captureMicrophone, routeOutput } from "./callAudio";
+import { canSelectOutput, captureMicrophone, type Microphone, routeOutput } from "./callAudio";
+import { type ActiveSuppressor, suppressionNotice, suppressorNames } from "./suppression";
 
 const selectClass = `${fieldClass} h-9 py-1`;
 
@@ -50,6 +52,7 @@ export function VoiceSettings() {
     inputVolume,
     voiceVolume,
     suppression,
+    suppressionStrength,
     echoCancellation,
     autoGainControl,
     inputMode,
@@ -60,6 +63,7 @@ export function VoiceSettings() {
     update,
   } = useAudioSettings();
   const shareAudio = useAudioSettings((state) => state.shareAudio);
+  const clipSeconds = useAudioSettings((state) => state.clipSeconds);
   const joined = useCalls((state) => state.joined);
   const shortcutStatus = useCalls((state) => state.shortcutStatus);
   const activeError = useCalls((state) => (state.current ? state.audioError : null));
@@ -69,7 +73,9 @@ export function VoiceSettings() {
   const [level, setLevel] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+  const [running, setRunning] = useState<ActiveSuppressor | null>(null);
   const gainRef = useRef<GainNode | null>(null);
+  const micRef = useRef<Microphone | null>(null);
   const monitorRef = useRef<HTMLAudioElement>(null);
   const conRef = useRef<AudioContext | null>(null);
   const sinkSupported = canSelectOutput(HTMLAudioElement.prototype);
@@ -107,9 +113,16 @@ export function VoiceSettings() {
         }
         dispose = mic.close;
         gainRef.current = mic.gain;
+        micRef.current = mic;
         if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
-        if (suppression === "enhanced" && !mic.enhanced)
-          setStatus("Enhanced suppression is unavailable. Using Standard.");
+        mic.setStrength(useAudioSettings.getState().suppressionStrength);
+        const showSuppressor = () => {
+          if (cancelled) return;
+          setRunning(mic.suppressor);
+          setStatus(suppressionNotice(suppression, mic.suppressor) || null);
+        };
+        mic.onSuppressorChange = showSuppressor;
+        showSuppressor();
         monitor.srcObject = new MediaStream([mic.track]);
         await monitor.play();
         await refreshDevices();
@@ -138,6 +151,8 @@ export function VoiceSettings() {
       cancelled = true;
       cancelAnimationFrame(frame);
       gainRef.current = null;
+      micRef.current = null;
+      setRunning(null);
       monitor.srcObject = null;
       dispose();
     };
@@ -146,6 +161,10 @@ export function VoiceSettings() {
   useEffect(() => {
     if (gainRef.current) gainRef.current.gain.value = inputVolume / 100;
   }, [inputVolume]);
+
+  useEffect(() => {
+    micRef.current?.setStrength(suppressionStrength);
+  }, [suppressionStrength]);
 
   useEffect(() => {
     if (monitorRef.current)
@@ -241,17 +260,31 @@ export function VoiceSettings() {
             value={suppression}
             onChange={(event) => {
               const value = event.currentTarget.value;
-              if (value === "off" || value === "standard" || value === "enhanced") {
+              if (
+                value === "off" ||
+                value === "standard" ||
+                value === "enhanced" ||
+                value === "deep"
+              ) {
                 setStatus(null);
                 update({ suppression: value });
               }
             }}
           >
-            <option value="off">Off</option>
-            <option value="standard">Standard</option>
+            <option value="deep">Best · DeepFilterNet</option>
             <option value="enhanced">Enhanced · RNNoise</option>
+            <option value="standard">Standard</option>
+            <option value="off">Off</option>
           </select>
         </label>
+        {suppression === "deep" && (
+          <VolumeControl
+            label="Suppression strength"
+            value={suppressionStrength}
+            max={100}
+            onChange={(value) => update({ suppressionStrength: value })}
+          />
+        )}
         <div className="flex items-center gap-3">
           <Button
             variant="secondary"
@@ -276,6 +309,7 @@ export function VoiceSettings() {
         {test && (
           <p className="text-xs text-muted-foreground">
             Use headphones to listen for background noise.
+            {running && ` Running: ${suppressorNames[running]}.`}
           </p>
         )}
         <audio ref={monitorRef} />
@@ -385,6 +419,27 @@ export function VoiceSettings() {
           checked={shareAudio}
           onChange={(value) => update({ shareAudio: value })}
         />
+        <label className="block space-y-1 text-sm">
+          <span>Clip length</span>
+          <select
+            className={selectClass}
+            value={clipSeconds}
+            onChange={(event) => {
+              const seconds = clipLengths.find((n) => String(n) === event.currentTarget.value);
+              if (seconds) update({ clipSeconds: seconds });
+            }}
+          >
+            {clipLengths.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} seconds
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            A clip keeps at least this much, and up to twice as much. Applies the next time you turn
+            on Clips.
+          </span>
+        </label>
       </section>
       <details className="space-y-3 border-t border-border pt-4">
         <summary className="cursor-pointer font-semibold">Advanced microphone</summary>
@@ -439,14 +494,14 @@ const presets: Record<string, Partial<AudioPreferences>> = {
   Headset: {
     echoCancellation: false,
     autoGainControl: true,
-    suppression: "standard",
+    suppression: "deep",
     inputMode: "open",
     inputVolume: 100,
   },
   Speakers: {
     echoCancellation: true,
     autoGainControl: true,
-    suppression: "standard",
+    suppression: "deep",
     inputMode: "open",
     inputVolume: 100,
   },

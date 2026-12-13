@@ -66,7 +66,13 @@ interface ChatState {
   leaveGroup: (ws: WsClient) => Promise<void>;
   openDm: (ws: WsClient, username: string) => Promise<void>;
   select: (ws: WsClient, conversationId: bigint) => Promise<void>;
-  send: (ws: WsClient, myId: bigint, text: string, attachmentIds?: bigint[]) => Promise<void>;
+  send: (
+    ws: WsClient,
+    myId: bigint,
+    text: string,
+    attachmentIds?: bigint[],
+    to?: bigint,
+  ) => Promise<void>;
   retry: (ws: WsClient, nonce: string) => Promise<void>;
   retryAll: (ws: WsClient) => Promise<void>;
   dismiss: (nonce: string) => void;
@@ -470,11 +476,12 @@ export const useChat = create<ChatState>()((set, get) => {
       await readUpToLatest(ws, conversationId);
     },
 
-    send: async (ws, myId, text, attachmentIds = []) => {
-      const conversationId = get().selected;
+    send: async (ws, myId, text, attachmentIds = [], to) => {
+      const conversationId = to ?? get().selected;
       if (!conversationId || (!text.trim() && !attachmentIds.length)) return;
-      const replyTo = get().replyingTo ?? undefined;
-      set({ replyingTo: null });
+      const ownChat = to === undefined;
+      const replyTo = ownChat ? (get().replyingTo ?? undefined) : undefined;
+      if (ownChat) set({ replyingTo: null });
       await deliver(ws, conversationId, {
         id: 0n,
         nonce: crypto.randomUUID(),

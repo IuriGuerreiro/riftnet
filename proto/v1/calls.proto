@@ -19,6 +19,8 @@ message Call {
   repeated uint64 controllable_user_ids = 7;
   // Share Play: at most one controller per call. Unset = nobody.
   CallControlState control = 8;
+  // Sharers who let call members point at their share with a laser pointer.
+  repeated uint64 laser_user_ids = 9;
 }
 
 message CallControlState {
@@ -54,6 +56,8 @@ message CallScreenShare {
   bool sharing = 2;
   // This client can apply remote input to what it shares (Share Play).
   bool controllable = 3;
+  // Call members may point at this share (laser pointer). Resend to toggle.
+  bool laser = 4;
 }
 
 enum CallControlAction {

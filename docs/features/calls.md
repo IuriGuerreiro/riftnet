@@ -12,3 +12,44 @@ In a direct message, choose **Call**. The recipient can accept or decline the in
 4. Choose **Hang up**. Confirm both sessions leave the call and audio stops.
 
 The [voice smoke](../../scripts/smoke-calls.sh) checks audio flow through the running stack. The journey above also checks the rendered controls and screen sharing.
+
+## Noise suppression
+
+**Settings → Voice and audio → Noise suppression** has four choices:
+
+- **Best · DeepFilterNet** (default): removes background noise and keeps the voice clear. The model downloads once when a call or mic test starts (about 11 MB) and adds about 40 ms of delay.
+- **Enhanced · RNNoise**: lighter, but cuts more of the voice.
+- **Standard**: the browser's built-in suppression.
+- **Off**.
+
+**Suppression strength** (Best only) limits how much noise is removed. Lower it if your voice sounds thin.
+
+If DeepFilterNet can't load, or the computer is too slow for it, the call switches to RNNoise without dropping your mic. If RNNoise fails too, a noise gate opens the mic only when you speak, using the voice activation sensitivity. Settings shows which one is running during a mic test.
+
+DeepFilterNet doesn't remove other people talking near you.
+
+To rebuild the model after changing `client/denoise`, run `node client/denoise/build.mjs`. It needs the `wasm32-unknown-unknown` Rust target and writes `client/src/call/deepFilter.wasm.gz`.
+
+## Shared clips
+
+While you share your screen, choose **Clips** on the call card to keep recent footage on this device. Clips are off at the start of every share.
+
+- Only your own shared screen is recorded, as WebM. Video only: no microphone, call voices or screen audio.
+- **Settings → Voice and audio → Screen sharing → Clip length** picks 15, 30 (default) or 60 seconds. A clip holds at least that much and up to twice as much. The change applies the next time you turn on Clips.
+- Memory use is about 80 MB at 15 or 30 seconds and about 110 MB at 60. Nothing leaves the device until you share.
+- Choose the scissors to grab the recent moment. Preview it, then choose **Share to call chat** or **Discard**.
+- Stopping the share or leaving the call deletes the buffer and any unsent clip.
+
+To check it, share a window, turn on **Clips**, wait a few seconds, then clip. Confirm the preview plays, and that sharing posts a playable video in the call's conversation for the other person.
+
+## Pointing and zooming on a shared screen
+
+Viewers can zoom into a shared screen with the wheel, a trackpad or touch pinch, or the zoom buttons. Double-click zooms in or resets. Zoom is local to each viewer.
+
+When the host leaves **Pointers on**, a viewer holds the left button or one finger on the screen to show a laser dot to everyone. Then:
+
+- left-drag and one finger draw the dot, so they don't pan;
+- pan with a middle-button drag or a two-finger drag;
+- a second finger ends the dot and starts a pinch zoom.
+
+When the host turns pointers off, left-drag and one finger pan again. Zoom and pointers both turn off while you control the host through Share Play.

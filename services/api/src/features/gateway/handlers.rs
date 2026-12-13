@@ -120,6 +120,7 @@ pub async fn dispatch(
                     req.call_id as i64,
                     req.sharing,
                     req.controllable,
+                    req.laser,
                 )
                 .await,
         ),
