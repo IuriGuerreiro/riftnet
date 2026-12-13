@@ -24,6 +24,7 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
+import { suppressionNotice } from "../call/suppression";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
@@ -818,20 +819,24 @@ function watchMicrophone(
   stopVoiceActivation?.();
   stopVoiceActivation = startVoiceActivation(microphone, useAudioSettings.getState);
   const usingDefault = prefs.inputId && microphone.input.getSettings().deviceId !== prefs.inputId;
-  const enhancedUnavailable = prefs.suppression === "enhanced" && !microphone.enhanced;
-  useCalls.setState({
-    audioError: null,
-    audioStatus:
-      [
-        usingDefault ? "Using the system microphone." : "",
-        enhancedUnavailable ? "Enhanced suppression is unavailable. Using Standard." : "",
-        !microphone.analyser
-          ? "Microphone gain and voice activation are unavailable on this client."
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" ") || null,
-  });
+  const showStatus = () =>
+    useCalls.setState({
+      audioError: null,
+      audioStatus:
+        [
+          usingDefault ? "Using the system microphone." : "",
+          suppressionNotice(prefs.suppression, microphone.suppressor),
+          !microphone.analyser
+            ? "Microphone gain and voice activation are unavailable on this client."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
+    });
+  showStatus();
+  microphone.onSuppressorChange = () => {
+    if (mic === microphone) showStatus();
+  };
   microphone.input.addEventListener(
     "ended",
     () => {
@@ -890,6 +895,8 @@ useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();
   if (mic?.gain && prefs.inputVolume !== previous.inputVolume)
     mic.gain.gain.setTargetAtTime(prefs.inputVolume / 100, mic.gain.context.currentTime, 0.015);
+  if (prefs.suppressionStrength !== previous.suppressionStrength)
+    mic?.setStrength(prefs.suppressionStrength);
   if (captureChanged(prefs, previous)) refreshMicrophone();
   if (prefs.inputMode !== previous.inputMode || prefs.pushKey !== previous.pushKey) {
     resetPushToTalk();

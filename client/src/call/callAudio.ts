@@ -1,4 +1,6 @@
 import type { AudioPreferences } from "./audioPreferences";
+import { createDeepFilter, type SuppressorStage } from "./deepFilter";
+import { type ActiveSuppressor, needsWorklet, suppressorChain } from "./suppression";
 import { flatEq, VoiceEq } from "./voiceEq";
 
 export interface Microphone {
@@ -7,7 +9,9 @@ export interface Microphone {
   analyser: AnalyserNode | null;
   gain: GainNode | null;
   gate: GainNode | null;
-  enhanced: boolean;
+  suppressor: ActiveSuppressor;
+  onSuppressorChange: (() => void) | null;
+  setStrength: (strength: number) => void;
   close: () => void;
 }
 
@@ -20,6 +24,8 @@ export async function captureMicrophone(
   allowDefault = false,
   preview = false,
 ): Promise<Microphone> {
+  const chain = suppressorChain(prefs.suppression);
+  const worklet = needsWorklet(prefs.suppression);
   const constraints: MediaTrackConstraints = {
     echoCancellation: prefs.echoCancellation,
     autoGainControl: prefs.autoGainControl,
@@ -48,7 +54,7 @@ export async function captureMicrophone(
   }
   let context: AudioContext | undefined;
   try {
-    context = new AudioContext(prefs.suppression === "enhanced" ? { sampleRate: 48000 } : {});
+    context = new AudioContext(worklet ? { sampleRate: 48000 } : {});
     if (context.state === "suspended") {
       const audioContext = context;
       await new Promise<void>((resolve, reject) => {
@@ -59,6 +65,7 @@ export async function captureMicrophone(
           .finally(() => window.clearTimeout(timer));
       });
     }
+    const audioContext = context;
     const source = context.createMediaStreamSource(raw);
     const gain = context.createGain();
     gain.gain.value = prefs.inputVolume / 100;
@@ -66,53 +73,97 @@ export async function captureMicrophone(
     analyser.fftSize = 512;
     const output = context.createMediaStreamDestination();
     output.channelCount = 1;
-    let tail: AudioNode = source;
-    let suppressor: { destroy: () => void } | undefined;
-    if (prefs.suppression === "enhanced") {
-      const node = await createSuppressor(context);
-      suppressor = node;
-      source.connect(node);
-      tail = node;
-    }
     const gate = context.createGain();
     gate.gain.value = Number(preview || prefs.inputMode !== "voice");
-    tail.connect(gain).connect(analyser).connect(gate).connect(output);
-    const audioContext = context;
+    gain.connect(analyser).connect(gate).connect(output);
     const track = output.stream.getAudioTracks()[0];
     if (!track) throw new Error("Could not create the microphone stream");
-    return {
+    let stage: SuppressorStage | null = null;
+    let strength = prefs.suppressionStrength;
+    let closed = false;
+    let switching = false;
+    const mic: Microphone = {
       input,
       track,
       analyser,
       gain,
       gate,
-      enhanced: Boolean(suppressor),
+      suppressor: chain[0] ?? "none",
+      onSuppressorChange: null,
+      setStrength: (value) => {
+        strength = value;
+        stage?.setStrength(value);
+      },
       close: () => {
+        closed = true;
         stop(raw);
         stop(output.stream);
-        suppressor?.destroy();
+        stage?.destroy();
         void audioContext.close();
       },
     };
+    const settle = async (from: number): Promise<void> => {
+      switching = true;
+      for (const [index, kind] of chain.entries()) {
+        if (index < from) continue;
+        const started = await startSuppressor(kind, audioContext, strength, () => {
+          if (!closed && !switching && mic.suppressor === kind) void settle(index + 1);
+        }).then(
+          (stage) => ({ stage }),
+          () => null,
+        );
+        if (!started) continue;
+        const next = started.stage;
+        if (closed) {
+          next?.destroy();
+          return;
+        }
+        if (kind === "gate")
+          await input.applyConstraints({ noiseSuppression: true }).catch(() => {});
+        source.disconnect();
+        stage?.destroy();
+        stage = next;
+        if (next) source.connect(next.node).connect(gain);
+        else source.connect(gain);
+        const changed = mic.suppressor !== kind;
+        mic.suppressor = kind;
+        switching = false;
+        if (changed) mic.onSuppressorChange?.();
+        return;
+      }
+      switching = false;
+    };
+    await settle(0);
+    return mic;
   } catch {
     if (context) void context.close().catch(() => {});
-    if (prefs.suppression === "enhanced") {
-      stop(raw);
-      return captureMicrophone({ ...prefs, suppression: "standard" }, allowDefault, preview);
-    }
+    if (worklet) await input.applyConstraints({ noiseSuppression: true }).catch(() => {});
     return {
       track: input,
       input,
       analyser: null,
       gain: null,
       gate: null,
-      enhanced: false,
+      suppressor: worklet || prefs.suppression === "standard" ? "browser" : "none",
+      onSuppressorChange: null,
+      setStrength: () => {},
       close: () => stop(raw),
     };
   }
 }
 
-async function createSuppressor(context: AudioContext) {
+async function startSuppressor(
+  kind: ActiveSuppressor,
+  context: AudioContext,
+  strength: number,
+  onTrouble: () => void,
+): Promise<SuppressorStage | null> {
+  if (kind === "deep") return createDeepFilter(context, strength, onTrouble);
+  if (kind === "rnnoise") return createRnnoise(context, onTrouble);
+  return null;
+}
+
+async function createRnnoise(context: AudioContext, onTrouble: () => void) {
   const [
     { RnnoiseWorkletNode, loadRnnoise },
     { default: worklet },
@@ -128,7 +179,17 @@ async function createSuppressor(context: AudioContext) {
     loadRnnoise({ url: wasm, simdUrl: simd }),
     context.audioWorklet.addModule(worklet),
   ]);
-  return new RnnoiseWorkletNode(context, { wasmBinary, maxChannels: 1 });
+  const node = new RnnoiseWorkletNode(context, { wasmBinary, maxChannels: 1 });
+  node.onprocessorerror = onTrouble;
+  return {
+    node,
+    setStrength: () => {},
+    destroy: () => {
+      node.onprocessorerror = null;
+      node.destroy();
+      node.disconnect();
+    },
+  };
 }
 
 export interface OutputElement extends HTMLAudioElement {

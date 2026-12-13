@@ -8,7 +8,8 @@ export const audioDefaults = {
   outputId: "",
   inputVolume: 100,
   voiceVolume: 100,
-  suppression: "standard" as const,
+  suppression: "deep" as const,
+  suppressionStrength: 100,
   echoCancellation: true,
   autoGainControl: true,
   inputMode: "open" as const,
@@ -28,7 +29,8 @@ const schema = z.object({
   outputId: z.string().catch(""),
   inputVolume: z.number().min(0).max(200).catch(100),
   voiceVolume: percent.catch(100),
-  suppression: z.enum(["off", "standard", "enhanced"]).catch("standard"),
+  suppression: z.enum(["off", "standard", "enhanced", "deep"]).catch("deep"),
+  suppressionStrength: percent.catch(100),
   echoCancellation: z.boolean().catch(true),
   autoGainControl: z.boolean().catch(true),
   inputMode: z.enum(["open", "voice", "push"]).catch("open"),
@@ -68,10 +70,20 @@ export const useAudioSettings = create<AudioSettings>()(
     }),
     {
       name: "voice-audio",
+      version: 1,
+      migrate: (saved, version) => upgradeSuppression(saved, version) as AudioSettings,
       merge: (saved, current) => ({ ...current, ...schema.parse(saved ?? {}) }),
     },
   ),
 );
+
+export function upgradeSuppression(saved: unknown, version: number) {
+  if (version >= 1 || typeof saved !== "object" || saved === null) return saved;
+  const { suppression } = saved as { suppression?: unknown };
+  return suppression === "standard" || suppression === "enhanced"
+    ? { ...saved, suppression: "deep" }
+    : saved;
+}
 
 export function participantVolume(prefs: AudioPreferences, userId?: bigint) {
   return userId === undefined ? 100 : (prefs.people[userId.toString()] ?? 100);

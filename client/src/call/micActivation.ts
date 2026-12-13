@@ -1,5 +1,6 @@
 import type { AudioPreferences } from "./audioPreferences";
 import type { Microphone } from "./callAudio";
+import { gated } from "./suppression";
 
 export function startVoiceActivation(mic: Microphone, prefs: () => AudioPreferences) {
   const { analyser, gate } = mic;
@@ -11,7 +12,7 @@ export function startVoiceActivation(mic: Microphone, prefs: () => AudioPreferen
   const timer = window.setInterval(() => {
     const { inputMode, automaticSensitivity, sensitivity } = prefs();
     let open = true;
-    if (inputMode === "voice") {
+    if (gated(inputMode, mic.suppressor)) {
       analyser.getFloatTimeDomainData(samples);
       const rms = Math.sqrt(samples.reduce((sum, x) => sum + x * x, 0) / samples.length);
       const now = performance.now();
