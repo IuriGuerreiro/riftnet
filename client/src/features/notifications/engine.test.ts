@@ -119,7 +119,7 @@ describe("notification engine", () => {
     const { deps, engine } = setup();
     await engine.onEvent(incomingCall());
     expect(deps.showOs).toHaveBeenCalledWith(
-      expect.objectContaining({ title: "Incoming call", body: "Ana is calling you" }),
+      expect.objectContaining({ title: "Ana", body: "Is calling you" }),
       false,
     );
     await engine.onEvent({ kind: "call-over", callId: 7n });

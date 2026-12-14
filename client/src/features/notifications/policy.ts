@@ -89,8 +89,8 @@ export function callNotification(
     category: "incoming_calls",
     key: `call:${callId}`,
     tag: `call:${callId}`,
-    title: "Incoming call",
-    body: preview === "hidden" ? "Someone is calling you" : `${callerName} is calling you`,
+    title: preview === "hidden" ? APP_NAME : callerName,
+    body: preview === "hidden" ? "Someone is calling you" : "Is calling you",
     userId: preview === "hidden" ? undefined : callerId,
     target: { kind: "conversation", id: conversationId },
   };
@@ -105,9 +105,8 @@ export function friendRequestNotification(
     category: "friend_requests",
     key: `friend-request:${userId}`,
     tag: `friend-request:${userId}`,
-    title: "New friend request",
-    body:
-      preview === "hidden" ? "You have a new friend request" : `${name} sent you a friend request`,
+    title: preview === "hidden" ? APP_NAME : name,
+    body: preview === "hidden" ? "You have a new friend request" : "Sent you a friend request",
     userId: preview === "hidden" ? undefined : userId,
     target: { kind: "requests" },
   };

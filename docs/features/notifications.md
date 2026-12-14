@@ -10,6 +10,8 @@ Riftnet alerts you about new messages, incoming calls, friend requests, and frie
 | Focused | An in-app toast in the bottom-right corner; calls use the existing ringing prompt |
 | Focused, on the chat that got the message | Nothing |
 
+Popups and toasts show the person's profile picture, their name on top, and the message or event below. People without a picture get their initial on a coloured circle.
+
 Clicking a popup or toast brings Riftnet to the front and opens the source:
 
 - Messages and calls open the conversation.
@@ -59,6 +61,7 @@ Use two test accounts that are friends and share a DM.
 - **macOS** asks for permission the first time an alert is shown. Focus modes can hold alerts.
 - **Linux** needs a desktop notification service (`org.freedesktop.Notifications`). Most desktops include one. Window managers without one show nothing. Click-through needs a service that supports actions.
 - **App name:** unpackaged development builds may show "Electron" as the sender. Packaged builds show Riftnet.
+- **Profile pictures** load with a short time limit. If the picture is slow or fails, the popup uses the initial instead. Some systems crop or hide popup images. macOS always shows the app icon and may show the picture only as a small side image. Linux shows it only if the notification service supports images.
 - **Sound** uses the system's default sound. There is no custom sound, and toasts are silent.
 - **Coverage:** server channel messages, mentions, and a notification history are not included yet.
 - **Muted chat cache:** mute changes made on another device can take up to a minute to apply here.

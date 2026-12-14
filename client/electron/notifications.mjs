@@ -1,9 +1,18 @@
-import { app, BrowserWindow, Notification } from "electron";
+import { app, BrowserWindow, nativeImage, Notification } from "electron";
 
 export const CLICK_EVENT = "notifications://click";
 
 const MAX_TEXT = 256;
 const MAX_TAG = 128;
+const MAX_ICON = 256 * 1024;
+const ICON_PREFIX = "data:image/png;base64,";
+
+function iconFrom(value) {
+  if (typeof value !== "string" || !value.startsWith(ICON_PREFIX) || value.length > MAX_ICON)
+    return undefined;
+  const image = nativeImage.createFromDataURL(value);
+  return image.isEmpty() ? undefined : image;
+}
 
 const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.slice(0, max) : "");
 
@@ -29,13 +38,14 @@ export function notificationCommands(emit) {
   return {
     commands: {
       notification_supported: () => Notification.isSupported(),
-      notification_show: ({ tag, title, body, silent }) => {
+      notification_show: ({ tag, title, body, icon, silent }) => {
         const key = text(tag, MAX_TAG);
         if (!key || !Notification.isSupported()) return false;
         close(key);
         const n = new Notification({
           title: text(title) || app.getName(),
           body: text(body),
+          icon: iconFrom(icon),
           silent: silent === true,
         });
         n.on("click", () => {

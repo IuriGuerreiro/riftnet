@@ -71,8 +71,10 @@ describe("message privacy", () => {
   });
 
   it("hides names on calls, requests and games in hidden mode", () => {
-    expect(callNotification(1n, 4n, "2", "Ana", "hidden").body).not.toContain("Ana");
-    expect(friendRequestNotification("2", "Ana", "hidden").body).not.toContain("Ana");
+    const call = callNotification(1n, 4n, "2", "Ana", "hidden");
+    expect(`${call.title} ${call.body}`).not.toContain("Ana");
+    const request = friendRequestNotification("2", "Ana", "hidden");
+    expect(`${request.title} ${request.body}`).not.toContain("Ana");
     const game = friendGameNotification(
       { userId: "2", label: "Chess", streaming: false },
       "Ana",
