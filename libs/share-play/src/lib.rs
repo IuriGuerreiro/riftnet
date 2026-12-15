@@ -4,11 +4,11 @@ mod mapping;
 #[cfg(any(windows, target_os = "linux"))]
 mod os;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{
     self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, TrySendError,
 };
+use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -16,8 +16,6 @@ pub use input::{ArmError, InputEvent, Tag};
 use input::{Backend, Controller};
 pub use mapping::{Rect, unique_match};
 
-pub const REVOKE_HOTKEY: &str = "CommandOrControl+Shift+F12";
-pub const REVOKE_EVENT: &str = "share-play://revoked";
 const INPUT_QUEUE: usize = 256;
 const ACTIVE_TICK: Duration = Duration::from_millis(8);
 const IDLE_TICK: Duration = Duration::from_millis(50);
@@ -37,13 +35,14 @@ enum Ctrl {
         reply: Sender<Result<(), ArmError>>,
     },
     Revoke,
+    Stop,
 }
 
 pub struct SharePlay {
     ctrl: Sender<Ctrl>,
     input: SyncSender<QueuedInput>,
     revoking: Arc<AtomicBool>,
-    thread: Option<JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 pub fn linux_supported(session_type: Option<&str>, wayland: bool, x11: bool) -> bool {
@@ -95,8 +94,9 @@ struct Worker<B: Backend, F: Fn(&'static str)> {
 }
 
 impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
-    fn handle(&mut self, msg: Ctrl) {
+    fn handle(&mut self, msg: Ctrl) -> bool {
         match msg {
+            Ctrl::Stop => return false,
             Ctrl::Approve {
                 controller_id,
                 request_id,
@@ -129,12 +129,17 @@ impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
                 self.ctl.revoke(&mut self.os);
             }
         }
+        true
     }
 
     fn drain(&mut self, ctrl: &Receiver<Ctrl>) -> bool {
         loop {
             match ctrl.try_recv() {
-                Ok(m) => self.handle(m),
+                Ok(m) => {
+                    if !self.handle(m) {
+                        return false;
+                    }
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return false,
             }
@@ -255,16 +260,15 @@ impl SharePlay {
             ctrl,
             input,
             revoking,
-            thread,
+            thread: Mutex::new(thread),
         }
     }
 
-    // INVARIANT: closing the channels makes the worker release held input and exit. The wait is short
-    // because callers stop from the UI thread; a returned thread is still releasing input.
-    pub fn stop(mut self) -> Option<JoinHandle<()>> {
+    // WARN: callers stop from the UI thread, so the wait is short; a returned thread still holds input.
+    pub fn stop(&self) -> Option<JoinHandle<()>> {
         self.revoke();
-        let thread = self.thread.take()?;
-        drop(self);
+        let _ = self.ctrl.send(Ctrl::Stop);
+        let thread = self.thread.lock().ok()?.take()?;
         let deadline = Instant::now() + STOP_WAIT;
         while !thread.is_finished() {
             if Instant::now() >= deadline {
@@ -522,6 +526,17 @@ mod tests {
     }
 
     #[test]
+    fn stop_ends_the_worker_while_an_arm_still_holds_the_host() {
+        let sp = Arc::new(SharePlay::start(|_| {}));
+        let arming = sp.clone();
+        if let Some(thread) = sp.stop() {
+            thread.join().unwrap();
+        }
+        assert!(sp.thread.lock().unwrap().is_none());
+        assert!(arming.arm(1, 7, 3).is_err());
+    }
+
+    #[test]
     fn full_queue_revokes() {
         let (ctrl, ctrl_rx) = mpsc::channel();
         let (input, _input_rx) = mpsc::sync_channel(1);
@@ -529,7 +544,7 @@ mod tests {
             ctrl,
             input,
             revoking: Arc::new(AtomicBool::new(false)),
-            thread: None,
+            thread: Mutex::new(None),
         };
         assert!(sp.push(FROM, InputEvent::Ping).is_ok());
         assert_eq!(sp.push(FROM, InputEvent::Ping), Err("overload"));

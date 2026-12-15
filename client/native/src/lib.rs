@@ -70,10 +70,7 @@ pub fn share_play_start(on_revoked: OnRevoked) -> Result<()> {
 pub fn share_play_stop() -> Result<()> {
     let host = HOST.lock().map_err(err)?.take();
     if let Some(h) = host {
-        match Arc::try_unwrap(h) {
-            Ok(h) => *RELEASING.lock().map_err(err)? = h.stop(),
-            Err(h) => h.revoke(),
-        }
+        *RELEASING.lock().map_err(err)? = h.stop();
     }
     Ok(())
 }
