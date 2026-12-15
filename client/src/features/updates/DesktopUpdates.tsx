@@ -21,6 +21,8 @@ function StartupUpdateCheck() {
   return <UpdateBar />;
 }
 
+// WARN: closing the app doesn't install the update; only the restart button does.
+const RESTART_FAILED = "Couldn’t install the update. Try again, or reinstall Riftnet.";
 const barButton = "rounded-md bg-white/20 px-2 py-1 font-semibold";
 
 function UpdateBar() {
@@ -35,16 +37,13 @@ function UpdateBar() {
     >
       <Download className="size-4" />
       <p role="status">
-        {status.kind === "available" &&
-          `Riftnet ${status.update.version} is available. The app may restart during installation.`}
+        {status.kind === "available" && `Riftnet ${status.update.version} is available.`}
         {status.kind === "installing" &&
           (status.percent === null
             ? "Downloading the update…"
-            : status.percent === 100
-              ? "Verifying and installing the update…"
-              : `Downloading the update… ${status.percent}%`)}
+            : `Downloading the update… ${status.percent}%`)}
         {status.kind === "installed" &&
-          (status.restartFailed ? "Close and reopen the app to finish updating." : "Update ready.")}
+          (status.restartFailed ? RESTART_FAILED : "Update ready. Restart to install it.")}
         {status.kind === "failed" && status.message}
       </p>
       {status.kind === "available" && (
@@ -90,7 +89,7 @@ function UpdateDetails({ className = "" }: { className?: string }) {
       {status.kind === "available" && (
         <>
           <p role="status" className="mr-auto">
-            Version {status.update.version} is available. The app may restart during installation.
+            Version {status.update.version} is available.
           </p>
           <Button variant="ghost" size="sm" onClick={dismiss}>
             Later
@@ -112,17 +111,13 @@ function UpdateDetails({ className = "" }: { className?: string }) {
         <p role="status">
           {status.percent === null
             ? "Downloading update…"
-            : status.percent === 100
-              ? "Verifying and installing update…"
-              : `Downloading update… ${status.percent}%`}
+            : `Downloading update… ${status.percent}%`}
         </p>
       )}
       {status.kind === "installed" && (
         <>
           <p role="status" className="mr-auto">
-            {status.restartFailed
-              ? "Close and reopen the app to finish updating."
-              : "Update installed. Restart to use the new version."}
+            {status.restartFailed ? RESTART_FAILED : "Update ready. Restart to install it."}
           </p>
           <Button size="sm" onClick={() => void restart()}>
             Restart app

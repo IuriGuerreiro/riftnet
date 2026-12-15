@@ -1,6 +1,7 @@
 pub mod voice;
 
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 
 use napi::bindgen_prelude::*;
 use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
@@ -10,6 +11,7 @@ use share_play::{InputEvent, Rect, Tag, parse_id};
 type OnRevoked = ThreadsafeFunction<String, Unknown<'static>, String, Status, true, true>;
 
 static HOST: Mutex<Option<Arc<share_play::SharePlay>>> = Mutex::new(None);
+static RELEASING: Mutex<Option<JoinHandle<()>>> = Mutex::new(None);
 
 fn with_host<T>(f: impl FnOnce(&share_play::SharePlay) -> Result<T>) -> Result<T> {
     let host = HOST.lock().map_err(err)?.clone();
@@ -45,6 +47,17 @@ impl From<&NativeRect> for Rect {
 #[napi]
 pub fn share_play_start(on_revoked: OnRevoked) -> Result<()> {
     let mut guard = HOST.lock().map_err(err)?;
+    // INVARIANT: a stopped worker may still be releasing held input; a new one must not overlap it.
+    if RELEASING
+        .lock()
+        .map_err(err)?
+        .as_ref()
+        .is_some_and(|t| !t.is_finished())
+    {
+        return Err(Error::from_reason(
+            "the last Share Play session is still releasing keys",
+        ));
+    }
     if guard.is_none() {
         *guard = Some(Arc::new(share_play::SharePlay::start(move |why| {
             on_revoked.call(Ok(why.to_string()), ThreadsafeFunctionCallMode::NonBlocking);
@@ -57,10 +70,7 @@ pub fn share_play_start(on_revoked: OnRevoked) -> Result<()> {
 pub fn share_play_stop() -> Result<()> {
     let host = HOST.lock().map_err(err)?.take();
     if let Some(h) = host {
-        match Arc::try_unwrap(h) {
-            Ok(h) => h.stop(),
-            Err(h) => h.revoke(),
-        }
+        *RELEASING.lock().map_err(err)? = h.stop();
     }
     Ok(())
 }
@@ -121,15 +131,6 @@ pub fn share_play_arm(
         controller: parse_id(&controller_id).map_err(err)?,
         request: parse_id(&request_id).map_err(err)?,
     }))
-}
-
-#[napi]
-pub fn share_play_revoke() -> Result<()> {
-    let host = HOST.lock().map_err(err)?.clone();
-    if let Some(h) = host {
-        h.revoke();
-    }
-    Ok(())
 }
 
 // WARN: malformed events are dropped (returns false); only a failed push throws and means revoked.

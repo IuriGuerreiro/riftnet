@@ -125,13 +125,17 @@ The desktop app is Electron (`client/electron`) with a Rust Node addon (`client/
 
 ### Set up
 
-Set the Actions variables `PROD_API_HTTP` and `PROD_API_WS`. Set the `desktop-release` environment's deployment branches to the refs allowed to publish. No signing key is needed: `electron-updater` checks each download against the sha512 in the feed. The installer has no Windows code signing yet, so SmartScreen warns on install.
+Set the Actions variables `PROD_API_HTTP` and `PROD_API_WS`. Set the `desktop-release` environment's deployment branches to the refs allowed to publish. Both workflows sign every installer with an Ed25519 key, and installed apps refuse an update whose signature doesn't match `UPDATE_KEY` in `client/electron/updater.mjs`.
+
+Store the private key (PEM) as the secret `RIFTNET_UPDATE_SIGNING_KEY` in two environments: `desktop-release` (deployment branch `prod` only) and `desktop-nightly` (deployment branch `main` only). Do not store it as a repository secret: a workflow on any branch could read it.
+
+The installer has no Windows code signing yet, so SmartScreen warns on install.
 
 ### Build and publish
 
 1. Bump `version` in `client/package.json` for each release. Promote the commit to `prod`.
 2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft` and enter the release notes to show in the app. Leave `create_draft` clear to only build workflow artifacts.
-3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
+3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for each of them (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
 4. Installed apps find later releases with **Check for updates**.
 
 On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases).
@@ -142,7 +146,7 @@ The **Nightly** workflow builds the same Windows and Linux packages from `main` 
 
 - **When:** only when you start it with **Actions → Nightly → Run workflow** on `main`. There is no schedule.
 - **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.0.3-nightly.20261206.12`. Each nightly gets its own tag and is never marked as the latest release.
-- **Assets:** `riftnet-nightly-windows-x64-setup.exe`, `riftnet-nightly-linux-x86_64.AppImage`, and blockmaps.
+- **Assets:** `riftnet-nightly-windows-x64-setup.exe`, `riftnet-nightly-linux-x86_64.AppImage`, their `.sig` files, and blockmaps.
 - **Updates:** nightly installs read `nightly.yml` / `nightly-linux.yml` from the `update-feed` pre-release, which each nightly overwrites. Their download URLs point at the nightly's own tag. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
 - **Switching channel:** **Settings → About → Updates** has a Stable / Nightly choice, saved on the device. A build starts on the channel it was built for. Switching from Nightly to Stable can install an older version on purpose. The next stable release then updates normally.
 
