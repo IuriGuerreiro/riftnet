@@ -17,6 +17,7 @@ function iconFrom(value) {
 const text = (value, max = MAX_TEXT) => (typeof value === "string" ? value.slice(0, max) : "");
 
 // WARN: keep a reference to every shown notification; Electron drops click handlers on GC'd ones.
+// WARN: never forget one on "close"; Windows emits it on timeout, while it's still in Action Center.
 export function notificationCommands(emit) {
   const shown = new Map();
 
@@ -52,9 +53,6 @@ export function notificationCommands(emit) {
           shown.delete(key);
           focusWindow();
           emit(CLICK_EVENT, key);
-        });
-        n.on("close", () => {
-          if (shown.get(key) === n) shown.delete(key);
         });
         shown.set(key, n);
         n.show();
