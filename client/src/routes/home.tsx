@@ -7,6 +7,8 @@ import { CallStage, StreamPip } from "@/call/CallStage";
 import { ControlBanner } from "@/call/SharePlay";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
+import { NotificationToasts } from "@/features/notifications/NotificationToasts";
+import { useNotifications } from "@/features/notifications/useNotifications";
 import { ProfileCardHost } from "@/features/profile/ProfileCard";
 import { ReportDialogHost } from "@/features/safety/ReportDialog";
 import { ServerSidebar } from "@/features/servers/ServerSidebar";
@@ -45,6 +47,7 @@ export function HomePage() {
   useKnownUsers();
   useOwnPresence();
   useFriendActivityWatch();
+  useNotifications();
   const ws = useConnection((s) => s.ws);
   const view = useUi((s) => s.view);
   const nameFor = useNameFor();
@@ -94,6 +97,7 @@ export function HomePage() {
         <SettingsScreen tab={settings} onTab={setSettings} onClose={() => setSettings(null)} />
       )}
       <ProfileCardHost />
+      <NotificationToasts />
       <ReportDialogHost />
       {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
 

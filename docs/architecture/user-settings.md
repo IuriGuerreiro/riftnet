@@ -4,8 +4,8 @@ All endpoints require bearer authentication. Settings use the authenticated user
 
 | Method | Path | Body / response |
 | --- | --- | --- |
-| GET | `/me/settings/notifications` | `{ messages, incoming_calls, friend_requests }` |
-| PATCH | `/me/settings/notifications` | Any subset of those boolean fields; returns all three |
+| GET | `/me/settings/notifications` | `{ messages, incoming_calls, friend_requests, friend_activity }` |
+| PATCH | `/me/settings/notifications` | Any subset of those boolean fields; returns all four |
 | GET | `/me/settings/notifications/conversations/{id}` | `{ muted }` |
 | PUT | `/me/settings/notifications/conversations/{id}` | `{ muted: boolean }` |
 | GET | `/me/settings/presence` | `{ presence }` |
@@ -15,7 +15,7 @@ Notification preferences default to enabled; conversations default to unmuted. M
 
 Conversation mutes are permanent until unmuted. Both reads and writes require current membership; unknown conversations and nonmembers receive 404. Preferences remain private and are not included in public user profiles or profile pushes.
 
-These endpoints store notification preferences. Desktop, push, sound delivery, and a notification inbox are not implemented. Existing message and call gateway events continue to arrive so clients can keep their state current. Future notification delivery must consult global preferences, conversation mutes, and do-not-disturb status before alerting.
+The client delivers desktop and in-app notifications from existing gateway events. It checks these preferences, conversation mutes, and do-not-disturb before alerting; see [Notifications](../features/notifications.md). Push delivery to closed apps and a notification inbox are not implemented.
 
 Presence preferences and their versions persist in Postgres. Redis caches the preference separately from expiring socket state. One Lua script combines preference updates, socket operations, and visible status. A delayed cache fill cannot overwrite a newer saved version. Disconnected accounts remain offline; invisible appears offline; idle and do-not-disturb override socket activity. Online allows automatic idle detection.
 

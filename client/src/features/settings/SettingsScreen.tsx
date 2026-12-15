@@ -1,11 +1,22 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Info, KeyRound, LogOut, type LucideIcon, Mic, Smile, UserRound, X } from "lucide-react";
+import {
+  Bell,
+  Info,
+  KeyRound,
+  LogOut,
+  type LucideIcon,
+  Mic,
+  Smile,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { useLogout } from "@/api/auth";
 import { VoiceSettings } from "@/call/AudioSettings";
 import { Avatar } from "@/components/Avatar";
 import { Wordmark } from "@/components/brand/Wordmark";
+import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { useNameFor } from "@/features/session/useRealtime";
 import { DesktopUpdateSettings } from "@/features/updates/DesktopUpdates";
 import { cn } from "@/lib/utils";
@@ -16,7 +27,8 @@ import { AccountSettings } from "./AccountSettings";
 import { PresenceSettings } from "./PresenceSettings";
 import { ProfileSettings } from "./ProfileSettings";
 
-export type SettingsTab = "Profile" | "Account" | "Status" | "Voice and audio" | "About";
+export type SettingsTab =
+  "Profile" | "Account" | "Status" | "Notifications" | "Voice and audio" | "About";
 
 const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   [
@@ -30,6 +42,7 @@ const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   [
     "App",
     [
+      ["Notifications", Bell],
       ["Voice and audio", Mic],
       ["About", Info],
     ],
@@ -150,6 +163,7 @@ export function SettingsScreen({
                 {tab === "Profile" && me && <ProfileSettings myId={me.id.toString()} />}
                 {tab === "Account" && <AccountSettings />}
                 {tab === "Status" && <PresenceSettings />}
+                {tab === "Notifications" && <NotificationSettings />}
                 {tab === "Voice and audio" && <VoiceSettings />}
                 {tab === "About" && <About />}
               </div>

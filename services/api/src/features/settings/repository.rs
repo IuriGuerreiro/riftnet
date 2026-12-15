@@ -18,7 +18,8 @@ impl PgSettingsRepository {
         Ok(sqlx::query_as(
             "SELECT COALESCE(p.messages, TRUE) AS messages, \
              COALESCE(p.incoming_calls, TRUE) AS incoming_calls, \
-             COALESCE(p.friend_requests, TRUE) AS friend_requests \
+             COALESCE(p.friend_requests, TRUE) AS friend_requests, \
+             COALESCE(p.friend_activity, TRUE) AS friend_activity \
              FROM users u LEFT JOIN notification_preferences p ON p.user_id = u.id \
              WHERE u.id = $1",
         )
@@ -33,18 +34,20 @@ impl PgSettingsRepository {
         changes: UpdateNotificationPreferences,
     ) -> Result<NotificationPreferences, RepoError> {
         Ok(sqlx::query_as(
-            "INSERT INTO notification_preferences (user_id, messages, incoming_calls, friend_requests) \
-             VALUES ($1, COALESCE($2, TRUE), COALESCE($3, TRUE), COALESCE($4, TRUE)) \
+            "INSERT INTO notification_preferences (user_id, messages, incoming_calls, friend_requests, friend_activity) \
+             VALUES ($1, COALESCE($2, TRUE), COALESCE($3, TRUE), COALESCE($4, TRUE), COALESCE($5, TRUE)) \
              ON CONFLICT (user_id) DO UPDATE SET \
              messages = COALESCE($2, notification_preferences.messages), \
              incoming_calls = COALESCE($3, notification_preferences.incoming_calls), \
-             friend_requests = COALESCE($4, notification_preferences.friend_requests) \
-             RETURNING messages, incoming_calls, friend_requests",
+             friend_requests = COALESCE($4, notification_preferences.friend_requests), \
+             friend_activity = COALESCE($5, notification_preferences.friend_activity) \
+             RETURNING messages, incoming_calls, friend_requests, friend_activity",
         )
         .bind(user_id)
         .bind(changes.messages)
         .bind(changes.incoming_calls)
         .bind(changes.friend_requests)
+        .bind(changes.friend_activity)
         .fetch_one(&self.pool)
         .await?)
     }

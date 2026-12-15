@@ -20,6 +20,7 @@ import type { Conversation } from "../../gen/v1/conversations_pb";
 import { isGroup, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { useUi } from "../../stores/ui";
+import { MuteButton } from "../notifications/MuteButton";
 import { ProfileTrigger } from "../profile/ProfileTrigger";
 import { useNameFor } from "../session/useRealtime";
 import { otherMember } from "../sidebar/conversation";
@@ -135,6 +136,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
             <Phone className="size-[18px]" />
           </HeaderButton>
         )}
+        <MuteButton conversationId={c.id} />
         <HeaderButton
           label={
             membersOpen

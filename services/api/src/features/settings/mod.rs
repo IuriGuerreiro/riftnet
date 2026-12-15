@@ -13,6 +13,7 @@ pub struct NotificationPreferences {
     pub messages: bool,
     pub incoming_calls: bool,
     pub friend_requests: bool,
+    pub friend_activity: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -21,6 +22,7 @@ pub struct UpdateNotificationPreferences {
     pub messages: Option<bool>,
     pub incoming_calls: Option<bool>,
     pub friend_requests: Option<bool>,
+    pub friend_activity: Option<bool>,
 }
 
 pub fn routes() -> Router<AppState> {
