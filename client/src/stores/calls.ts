@@ -373,7 +373,7 @@ export const useCalls = create<CallsState>((set, get) => {
     for (const t of screen?.getTracks() ?? []) t.stop();
     screen = null;
     set({ sharing: false });
-    syncHost(get().current, false);
+    disarm();
     await Promise.allSettled([
       videoSender?.replaceTrack(null),
       screenAudioSender?.replaceTrack(null),

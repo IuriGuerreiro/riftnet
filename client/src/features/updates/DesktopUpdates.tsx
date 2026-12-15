@@ -22,7 +22,7 @@ function StartupUpdateCheck() {
 }
 
 // WARN: closing the app doesn't install the update; only the restart button does.
-const RESTART_FAILED = "Couldn’t restart to install the update. Try again.";
+const RESTART_FAILED = "Couldn’t install the update. Try again, or reinstall Riftnet.";
 const barButton = "rounded-md bg-white/20 px-2 py-1 font-semibold";
 
 function UpdateBar() {
@@ -41,9 +41,7 @@ function UpdateBar() {
         {status.kind === "installing" &&
           (status.percent === null
             ? "Downloading the update…"
-            : status.percent === 100
-              ? "Verifying the update…"
-              : `Downloading the update… ${status.percent}%`)}
+            : `Downloading the update… ${status.percent}%`)}
         {status.kind === "installed" &&
           (status.restartFailed ? RESTART_FAILED : "Update ready. Restart to install it.")}
         {status.kind === "failed" && status.message}
@@ -113,9 +111,7 @@ function UpdateDetails({ className = "" }: { className?: string }) {
         <p role="status">
           {status.percent === null
             ? "Downloading update…"
-            : status.percent === 100
-              ? "Verifying update…"
-              : `Downloading update… ${status.percent}%`}
+            : `Downloading update… ${status.percent}%`}
         </p>
       )}
       {status.kind === "installed" && (

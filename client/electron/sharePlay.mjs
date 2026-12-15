@@ -3,6 +3,7 @@ import { BrowserWindow, dialog, globalShortcut, screen } from "electron";
 import { loadNative } from "./native.mjs";
 
 export const REVOKE_EVENT = "share-play://revoked";
+const APPROVAL_TTL_MS = 30_000;
 const REVOKE_HOTKEY = "CommandOrControl+Shift+F12";
 
 function physicalRect(d) {
@@ -31,6 +32,7 @@ export function sharePlayCommands(emitRevoked) {
   const supported = native?.sharePlaySupported() ?? false;
   let running = false;
   let session = 0;
+  let unarmedTimer;
 
   function hotkey(on) {
     if (!on) {
@@ -59,6 +61,7 @@ export function sharePlayCommands(emitRevoked) {
 
   function release() {
     session++;
+    clearTimeout(unarmedTimer);
     hotkey(false);
     if (!running) return;
     running = false;
@@ -106,18 +109,24 @@ export function sharePlayCommands(emitRevoked) {
       if (response !== 1) throw new Error("Share Play request denied");
       if (asked !== session) throw new Error("Share Play request ended");
       start();
+      clearTimeout(unarmedTimer);
+      unarmedTimer = setTimeout(release, APPROVAL_TTL_MS);
       n.sharePlayApprove(String(controllerId), String(requestId), monitor);
       return null;
     },
     share_play_arm: async ({ grantId, controllerId, requestId }) => {
       const n = need();
+      if (!running) throw new Error("Share Play request ended");
+      const current = session;
       try {
         hotkey(true);
         await n.sharePlayArm(String(grantId), String(controllerId), String(requestId));
       } catch (e) {
-        release();
+        if (current === session) release();
         throw e;
       }
+      if (current !== session) throw new Error("Share Play request ended");
+      clearTimeout(unarmedTimer);
       return null;
     },
     share_play_revoke: () => {

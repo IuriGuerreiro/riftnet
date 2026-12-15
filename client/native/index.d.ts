@@ -23,7 +23,6 @@ export function sharePlayArm(
   controllerId: string,
   requestId: string,
 ): Promise<void>;
-export function sharePlayRevoke(): void;
 export function sharePlayInput(
   sender: string,
   grantId: string,
