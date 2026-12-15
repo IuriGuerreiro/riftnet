@@ -15,6 +15,7 @@ import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
+import type { NetworkTestState } from "../call/networkTest";
 import {
   decodeTagged,
   encodeInput,
@@ -64,6 +65,7 @@ interface CallsState {
   sharing: boolean;
   remoteScreen: MediaStream | null;
   direct: DirectState;
+  networkTest: NetworkTestState;
   error: string | null;
   hostArmedFor: bigint | null;
 
@@ -483,6 +485,7 @@ export const useCalls = create<CallsState>((set, get) => {
     sharing: false,
     remoteScreen: null,
     direct: "off",
+    networkTest: { step: "idle" },
     error: null,
     hostArmedFor: null,
 
@@ -707,6 +710,10 @@ export async function sendP2p(ws: WsClient, callId: bigint, action: CallP2pActio
   }
 }
 
+export function testNetwork() {
+  direct?.testNetwork();
+}
+
 function showScreen(call: Call | null) {
   const other = call?.sharingUserIds.some((id) => id !== me) ?? false;
   const remoteScreen = other ? (direct?.receiving ? directScreen : screenIn) : null;
@@ -738,6 +745,7 @@ function syncDirect(call: Call | null) {
         else addSource(slot === "voice" ? directVoices : directStreams, friend, track);
       },
       changed: () => directChanged(),
+      tested: (networkTest) => useCalls.setState({ networkTest }),
     });
   }
   directChanged();

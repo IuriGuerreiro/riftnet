@@ -220,6 +220,13 @@ Both people must agree before either learns the other's IP address. Then voice, 
 - **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer every 10 s, and both stop after 40 s.
 - Share Play input and the laser pointer stay on the SFU link, so their checks don't change.
 
+**Network test** (`client/src/call/networkTest.ts`), over the direct link only:
+
+- One side leads. Steps and results go over a `test` data channel, so the api never sees them. If both start together, the side that made the link's offer leads.
+- **Delay and loss:** 200 small packets over 2 s, echoed by the other side.
+- **Speed:** each side in turn sends up to 50 Mbps for about 2 s. One data channel slows down hard after any loss, so the test opens 4 temporary connections and scores the best 300 ms.
+- WebRTC's own speed estimate isn't used: it was still at about 7 Mbps after 6 s on a fast local link.
+
 ## 9. Risks / open questions
 
 1. **libwebrtc in Tauri** is heavy (prebuilt C++ binaries, big app). Must work on Windows, macOS, Linux.

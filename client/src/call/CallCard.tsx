@@ -58,6 +58,7 @@ export function CallCard() {
   const go = useOpenPlace();
   const [mixer, setMixer] = useState(false);
   const stats = useCallStats(info?.joined ?? false);
+  const rtt = stats?.rtt ?? null;
   if (!info) return null;
   const { call, ringing, connecting, joined } = info;
   const me = myId();
@@ -67,7 +68,7 @@ export function CallCard() {
     ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
     : connecting
       ? { bar: "bg-warning", text: "text-warning", label: "Connecting…", Icon: Loader2 }
-      : stats.rtt !== null && stats.rtt > POOR_RTT_MS
+      : rtt !== null && rtt > POOR_RTT_MS
         ? { bar: "bg-warning", text: "text-warning", label: "Weak connection", Icon: SignalLow }
         : { bar: "bg-success", text: "text-success", label: "Connected", Icon: Signal };
 
@@ -86,7 +87,6 @@ export function CallCard() {
       <button
         type="button"
         onClick={open}
-        title={stats.info || undefined}
         className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <span className="flex items-center gap-1.5">
@@ -98,14 +98,14 @@ export function CallCard() {
             )}
           />
           <span className={cn("truncate text-xs font-semibold", tone.text)}>{tone.label}</span>
-          {stats.rtt !== null && joined && (
+          {rtt !== null && joined && (
             <span
               className={cn(
                 "ml-auto shrink-0 text-[11px] tabular-nums",
-                stats.rtt > POOR_RTT_MS ? "text-warning" : "text-muted-foreground",
+                rtt > POOR_RTT_MS ? "text-warning" : "text-muted-foreground",
               )}
             >
-              {stats.rtt} ms
+              {rtt} ms
             </span>
           )}
         </span>

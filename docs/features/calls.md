@@ -27,6 +27,23 @@ Once both agree, voice, screen and screen audio go straight between the two peop
 
 If the direct link drops, the call moves back to the server in about 3 seconds and returns to the direct link when it can. Quality is the same as on the server for now.
 
+## Connection details and network test
+
+The pulse button in the call header opens **Connection**. It updates every second and stays open while you stream:
+
+- **Route**: server or peer-to-peer, with delay and lost packets.
+- While someone streams: resolution, FPS, bitrate, and whether the **graphics card** or the **processor** does the video work. The person sharing also sees the captured FPS and what holds the stream back.
+
+**Test network** works in peer-to-peer calls while nobody is streaming. It takes about 10 seconds, uses up to 40 MB, and both people see the result for each direction:
+
+| Result | Speed | Lost | Delay |
+| --- | --- | --- | --- |
+| **Good** | 12 Mbps or more | 1% or less | 100 ms or less |
+| **Risky** | in between | | |
+| **Too weak** | under 5 Mbps | over 5% | over 250 ms |
+
+Speed stops counting at 50 Mbps. On links that lose packets, the real speed can be higher than shown.
+
 ## Noise suppression
 
 **Settings → Voice and audio → Noise suppression** has four choices:
