@@ -27,8 +27,8 @@ class FakePc {
   constructor() {
     FakePc.all.push(this);
   }
-  createDataChannel() {
-    return this.channel;
+  createDataChannel(_label: string, { id }: { id: number }) {
+    return id === 0 ? this.channel : new FakeChannel();
   }
   addTransceiver(kind: string) {
     const t = { direction: "", sender: {}, receiver: { track: { kind } } };
@@ -75,7 +75,12 @@ function setup(offering: boolean) {
   const signal = vi.fn(() => Promise.resolve());
   const changed = vi.fn();
   return {
-    link: new DirectLink(1n, offering, undefined, { signal, changed, track: vi.fn() }),
+    link: new DirectLink(1n, offering, undefined, {
+      signal,
+      changed,
+      track: vi.fn(),
+      tested: vi.fn(),
+    }),
     signal,
     changed,
   };

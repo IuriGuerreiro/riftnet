@@ -1,9 +1,9 @@
-import { type Slot, slotKind, SLOTS, tuneAudio } from "./directSdp";
+import { gathered, type Slot, slotKind, SLOTS, tuneAudio } from "./directSdp";
+import { NetworkTest, type NetworkTestState } from "./networkTest";
 
 export type DirectState = "off" | "connecting" | "live" | "failed";
 export type SdpKind = "offer" | "answer";
 
-const GATHER_MS = 2_000;
 const ATTEMPT_MS = 10_000;
 const RESTART_MS = 1_000;
 const GIVE_UP_MS = 40_000;
@@ -15,6 +15,7 @@ interface Handlers {
   signal: (attempt: number, kind: SdpKind, sdp: string) => Promise<void>;
   track: (slot: Slot, track: MediaStreamTrack) => void;
   changed: () => void;
+  tested: (state: NetworkTestState) => void;
 }
 
 export class DirectLink {
@@ -22,6 +23,7 @@ export class DirectLink {
   pc: RTCPeerConnection | null = null;
   senders: Partial<Record<Slot, RTCRtpSender>> = {};
   private channel: RTCDataChannel | null = null;
+  private test: NetworkTest | null = null;
   private peerSends = false;
   private attempt = 0;
   private answered = 0;
@@ -46,6 +48,11 @@ export class DirectLink {
 
   get receiving() {
     return this.live && this.peerSends;
+  }
+
+  testNetwork() {
+    if (!this.live) return;
+    this.test?.start().catch((e: unknown) => console.warn("network test", e));
   }
 
   async receive(attempt: number, kind: SdpKind, sdp: string) {
@@ -114,6 +121,15 @@ export class DirectLink {
     });
     this.pc = pc;
     this.channel = channel;
+    this.test = new NetworkTest(
+      pc,
+      this.offering,
+      this.stun,
+      () => {
+        if (this.pc === pc) this.heardAt = performance.now();
+      },
+      (state) => this.on.tested(state),
+    );
     const check = () => {
       if (this.pc === pc) this.check();
     };
@@ -199,23 +215,12 @@ export class DirectLink {
 
   private drop() {
     const { pc } = this;
-    this.pc = this.channel = null;
+    this.test?.close();
+    this.pc = this.channel = this.test = null;
     this.senders = {};
     this.peerSends = false;
     this.heardAt = -Infinity;
     window.clearInterval(this.beat);
     pc?.close();
   }
-}
-
-function gathered(pc: RTCPeerConnection) {
-  if (pc.iceGatheringState === "complete") return Promise.resolve();
-  return new Promise<void>((resolve) => {
-    const timer = window.setTimeout(resolve, GATHER_MS);
-    pc.addEventListener("icegatheringstatechange", () => {
-      if (pc.iceGatheringState !== "complete") return;
-      window.clearTimeout(timer);
-      resolve();
-    });
-  });
 }
