@@ -10,7 +10,7 @@ const { autoUpdater } = updater;
 export const PROGRESS_EVENT = "updates://progress";
 const CHECK_TIMEOUT_MS = 15_000;
 const UPDATE_KEY = createPublicKey({
-  key: Buffer.from("MCowBQYDK2VwAyEAZB5wOwny3Uw+81ceLgrGZqZap+famqBKhYVZfKTb/D8=", "base64"),
+  key: Buffer.from("MCowBQYDK2VwAyEAWYyedRcTpJ5N0stjfD1spu/jvl/8FOIkeK5nxiw2wqI=", "base64"),
   format: "der",
   type: "spki",
 });
