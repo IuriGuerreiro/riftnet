@@ -4,6 +4,7 @@ import { useNameFor } from "../features/session/useRealtime";
 import { myId, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";
 import { VolumeControl } from "./AudioSettings";
+import { PeerTrustToggle } from "./PeerToPeer";
 import { VoiceEqControls } from "./VoiceEqControls";
 
 export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () => void }) {
@@ -74,6 +75,7 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
                 </Button>
               </div>
               <VoiceEqControls userId={id} name={nameFor(id)} />
+              <PeerTrustToggle friend={id} name={nameFor(id)} />
             </section>
           );
         })}

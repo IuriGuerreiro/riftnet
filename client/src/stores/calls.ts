@@ -35,6 +35,8 @@ import {
   CallDeclineSchema,
   CallJoinSchema,
   CallLeaveSchema,
+  CallP2pAction,
+  CallP2pSchema,
   CallScreenShareSchema,
   CallStartSchema,
   CallState,
@@ -685,7 +687,19 @@ export const useCalls = create<CallsState>((set, get) => {
   };
 });
 
-export { CallState };
+export { CallP2pAction, CallState };
+
+export async function sendP2p(ws: WsClient, callId: bigint, action: CallP2pAction, requestId = 0n) {
+  try {
+    await ws.request({
+      case: "callP2p",
+      value: createProto(CallP2pSchema, { callId, action, requestId }),
+    });
+  } catch (e) {
+    if (useCalls.getState().current?.id === callId)
+      useCalls.setState({ error: e instanceof Error ? e.message : String(e) });
+  }
+}
 
 function syncMicrophoneMute() {
   const { muted, deafened } = useCalls.getState();

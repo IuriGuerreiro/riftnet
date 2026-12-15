@@ -28,6 +28,7 @@ import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
 import { LaserDots } from "./LaserLayer";
+import { PeerButton } from "./PeerToPeer";
 import { ControlButton as ShareControl } from "./SharePlay";
 import { useCallInfo } from "./useCallInfo";
 import { controlView, useControlInput } from "./useControlInput";
@@ -326,6 +327,7 @@ export function CallStage() {
     leave,
   } = useCalls();
   const setStageOpen = useUi((s) => s.setStageOpen);
+  const nameFor = useNameFor();
   if (!info) return null;
   const { call, ringing, joined } = info;
   const me = myId();
@@ -362,6 +364,7 @@ export function CallStage() {
             )}
           </p>
         </div>
+        {!info.group && <PeerButton ws={ws} nameFor={(id) => nameFor(id)} />}
         <span className="flex items-center gap-1.5 rounded-lg bg-white/5 px-2.5 py-1 text-xs text-muted-foreground">
           <Users className="size-3.5" /> {call.participantIds.length}
         </span>

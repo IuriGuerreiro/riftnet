@@ -13,6 +13,14 @@ In a direct message, choose **Call**. The recipient can accept or decline the in
 
 The [voice smoke](../../scripts/smoke-calls.sh) checks audio flow through the running stack. The journey above also checks the rendered controls and screen sharing.
 
+## Peer-to-peer request
+
+In a direct call, choose **Go peer-to-peer** in the call header. The warning says the other person may see your IP address. They get the same warning and can choose **Use peer-to-peer** or **Stay on server**.
+
+**Always allow peer-to-peer with …** skips the warning for that friend on this device. The other person still has to agree unless they allow it too. Turn it off in the **Call mixer**.
+
+The direct link isn't built yet: after both agree, the call still goes through the server.
+
 ## Noise suppression
 
 **Settings → Voice and audio → Noise suppression** has four choices:

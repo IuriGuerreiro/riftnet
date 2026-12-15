@@ -113,7 +113,7 @@ impl CallStore for MemoryCallStore {
             .iter()
             .position(|p| p.user_id == user_id)
             .map(|index| call.participants.remove(index));
-        call.settle_control();
+        call.settle();
         call.revision += 1;
         Some((call.clone(), participant))
     }
