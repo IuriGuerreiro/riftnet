@@ -10,6 +10,8 @@ import {
 } from "../call/audioPreferences";
 import { CallPlayback, captureMicrophone, type Microphone } from "../call/callAudio";
 import { useClips } from "../call/clips";
+import { DirectLink, type DirectState } from "../call/directLink";
+import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
@@ -37,7 +39,9 @@ import {
   CallLeaveSchema,
   CallP2pAction,
   CallP2pSchema,
+  CallP2pSignalSchema,
   CallScreenShareSchema,
+  CallSdpKind,
   CallStartSchema,
   CallState,
 } from "../gen/v1/calls_pb";
@@ -59,6 +63,7 @@ interface CallsState {
   toggleDeafen: () => void;
   sharing: boolean;
   remoteScreen: MediaStream | null;
+  direct: DirectState;
   error: string | null;
   hostArmedFor: bigint | null;
 
@@ -97,6 +102,10 @@ let screenAudioSender: RTCRtpSender | null = null;
 let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
+let onAir: MediaStream | null = null;
+let direct: DirectLink | null = null;
+let directScreen: MediaStream | null = null;
+let stun: string | undefined;
 let me: bigint | undefined;
 let inputCh: RTCDataChannel | null = null;
 let moveCh: RTCDataChannel | null = null;
@@ -112,6 +121,8 @@ let liveWs: WsClient | null = null;
 const legacyVoice = new CallPlayback();
 const voices = new Map<bigint, RemoteAudio>();
 const streamAudio = new Map<bigint, RemoteAudio>();
+const directVoices = new Map<bigint, RemoteAudio>();
+const directStreams = new Map<bigint, RemoteAudio>();
 interface RemoteAudio {
   playback: CallPlayback;
   lastSpeech: number;
@@ -126,6 +137,10 @@ const remoteTrackId = /^(voice|screen)-([0-9]{1,20})-[0-9]+$/;
 
 export function peerConnection() {
   return pc;
+}
+
+export function mediaConnection() {
+  return direct?.live ? direct.pc : pc;
 }
 
 export function activeAudioDevices() {
@@ -242,10 +257,12 @@ function hangUpMedia() {
   stopShortcutEvents?.();
   stopShortcutEvents = undefined;
   resetPushToTalk();
+  closeDirect();
   pc?.close();
   mic?.close();
   for (const t of screen?.getTracks() ?? []) t.stop();
-  pc = mic = micSender = screen = screenIn = null;
+  pc = mic = micSender = screen = screenIn = onAir = null;
+  stun = undefined;
   videoSender = screenAudioSender = null;
   legacyVoice.close();
   for (const tracks of [voices, streamAudio]) {
@@ -344,16 +361,11 @@ export const useCalls = create<CallsState>((set, get) => {
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
+    stun = stunServer(reply.value.sdpAnswer);
     if (pc !== connection) return;
     set({ current: reply.value.call ?? (target.kind === "friend" ? null : target.call) });
     showScreen(get().current);
     updatePlayback();
-  }
-
-  function showScreen(call: Call | null) {
-    const other = call?.sharingUserIds.some((id) => id !== me) ?? false;
-    const remoteScreen = other ? screenIn : null;
-    if (get().remoteScreen !== remoteScreen) set({ remoteScreen });
   }
 
   async function announceShare(ws: WsClient, sharing: boolean, controllable = false) {
@@ -373,14 +385,10 @@ export const useCalls = create<CallsState>((set, get) => {
   async function stopShare(ws: WsClient) {
     useClips.getState().reset();
     for (const t of screen?.getTracks() ?? []) t.stop();
-    screen = null;
+    screen = onAir = null;
     set({ sharing: false });
     syncHost(get().current, false);
-    await Promise.allSettled([
-      videoSender?.replaceTrack(null),
-      screenAudioSender?.replaceTrack(null),
-      announceShare(ws, false),
-    ]);
+    await Promise.allSettled([routeMedia(), announceShare(ws, false)]);
   }
 
   async function run(fn: () => Promise<void>) {
@@ -420,6 +428,12 @@ export const useCalls = create<CallsState>((set, get) => {
           current?.id !== call.id
         )
           set({ incoming: null });
+        break;
+      }
+      case "callP2pSignal": {
+        const { callId, requestId, attempt, kind, sdp } = p.value;
+        if (current?.id === callId && direct?.requestId === requestId)
+          void direct.receive(attempt, kind === CallSdpKind.OFFER ? "offer" : "answer", sdp);
         break;
       }
       case "callEnded":
@@ -468,6 +482,7 @@ export const useCalls = create<CallsState>((set, get) => {
     },
     sharing: false,
     remoteScreen: null,
+    direct: "off",
     error: null,
     hostArmedFor: null,
 
@@ -623,10 +638,8 @@ export const useCalls = create<CallsState>((set, get) => {
       try {
         await announceShare(ws, true, controllable);
         if (screen !== picked || videoSender !== sender) return;
-        await Promise.all([
-          sender.replaceTrack(track),
-          screenAudioSender?.replaceTrack(audio ?? null),
-        ]);
+        onAir = picked;
+        await routeMedia();
       } catch {
         await stopShare(ws);
         set({
@@ -635,13 +648,6 @@ export const useCalls = create<CallsState>((set, get) => {
         return;
       }
       if (screen !== picked) return;
-      const params = sender.getParameters();
-      const encoding = params.encodings[0] ?? {};
-      encoding.maxBitrate = 8_000_000;
-      encoding.maxFramerate = 60;
-      params.encodings = [encoding, ...params.encodings.slice(1)];
-      params.degradationPreference = "maintain-framerate";
-      await sender.setParameters(params).catch((e: unknown) => console.warn("setParameters", e));
       set({ sharing: true });
     },
 
@@ -701,6 +707,83 @@ export async function sendP2p(ws: WsClient, callId: bigint, action: CallP2pActio
   }
 }
 
+function showScreen(call: Call | null) {
+  const other = call?.sharingUserIds.some((id) => id !== me) ?? false;
+  const remoteScreen = other ? (direct?.receiving ? directScreen : screenIn) : null;
+  if (useCalls.getState().remoteScreen !== remoteScreen) useCalls.setState({ remoteScreen });
+}
+
+function syncDirect(call: Call | null) {
+  const agreed = pc && call?.p2p?.accepted ? call.p2p : undefined;
+  if (direct?.requestId === agreed?.requestId) return;
+  closeDirect();
+  const friend = call?.participantIds.find((id) => id !== me);
+  if (call && agreed && friend !== undefined) {
+    const { requestId, requesterId } = agreed;
+    direct = new DirectLink(requestId, requesterId === me, stun, {
+      signal: async (attempt, kind, sdp) => {
+        await liveWs?.request({
+          case: "callP2pSignal",
+          value: createProto(CallP2pSignalSchema, {
+            callId: call.id,
+            requestId,
+            attempt,
+            kind: kind === "offer" ? CallSdpKind.OFFER : CallSdpKind.ANSWER,
+            sdp,
+          }),
+        });
+      },
+      track: (slot, track) => {
+        if (slot === "video") directScreen = new MediaStream([track]);
+        else addSource(slot === "voice" ? directVoices : directStreams, friend, track);
+      },
+      changed: () => directChanged(),
+    });
+  }
+  directChanged();
+}
+
+function directChanged() {
+  useCalls.setState({ direct: direct?.state ?? "off" });
+  showScreen(useCalls.getState().current);
+  routeMedia().catch((e: unknown) => console.warn("direct link", e));
+}
+
+function closeDirect() {
+  direct?.close();
+  direct = directScreen = null;
+  for (const sources of [directVoices, directStreams]) {
+    for (const source of sources.values()) source.playback.close();
+    sources.clear();
+  }
+  useCalls.setState({ direct: "off" });
+}
+
+// INVARIANT: only one link carries our media, and each call sets every sender, so the last call wins.
+async function routeMedia() {
+  const server = { voice: micSender, video: videoSender, stream: screenAudioSender };
+  const [active, idle] = direct?.live ? [direct.senders, server] : [server, direct?.senders];
+  const tracks: Record<Slot, MediaStreamTrack | null | undefined> = {
+    voice: mic?.track,
+    video: onAir?.getVideoTracks()[0],
+    stream: onAir?.getAudioTracks()[0],
+  };
+  const sent = SLOTS.map(async (slot) => active[slot]?.replaceTrack(tracks[slot] ?? null));
+  for (const slot of SLOTS) idle?.[slot]?.replaceTrack(null).catch(() => {});
+  await Promise.all(sent);
+  if (active.video && tracks.video) await limitVideo(active.video);
+}
+
+async function limitVideo(sender: RTCRtpSender) {
+  const params = sender.getParameters();
+  const encoding = params.encodings[0] ?? {};
+  encoding.maxBitrate = 8_000_000;
+  encoding.maxFramerate = 60;
+  params.encodings = [encoding, ...params.encodings.slice(1)];
+  params.degradationPreference = "maintain-framerate";
+  await sender.setParameters(params).catch((e: unknown) => console.warn("setParameters", e));
+}
+
 function syncMicrophoneMute() {
   const { muted, deafened } = useCalls.getState();
   if (mic) mic.track.enabled = microphoneEnabled(muted, deafened);
@@ -756,8 +839,10 @@ function attachRemoteAudio(track: MediaStreamTrack) {
   }
   modernAudio = true;
   legacyVoice.close();
-  const user = BigInt(id);
-  const sources = identity[1] === "voice" ? voices : streamAudio;
+  addSource(identity[1] === "voice" ? voices : streamAudio, BigInt(id), track);
+}
+
+function addSource(sources: Map<bigint, RemoteAudio>, user: bigint, track: MediaStreamTrack) {
   sources.get(user)?.playback.close();
   const source: RemoteAudio = {
     playback: new CallPlayback(),
@@ -797,7 +882,7 @@ function updatePlayback() {
   const now = performance.now();
   const elapsed = (now - lastPlaybackUpdate) / 1000;
   lastPlaybackUpdate = now;
-  for (const [id, source] of voices) {
+  for (const [id, source] of [...voices, ...directVoices]) {
     const present = current?.participantIds.includes(id) ?? false;
     const volume =
       present && !isParticipantMuted(prefs, id)
@@ -806,7 +891,7 @@ function updatePlayback() {
     const { rms, peak } = source.playback.levels();
     if (present) source.leveler.update(rms, peak, elapsed, volume);
     if (present && rms >= 0.016) source.lastSpeech = now;
-    if (volume > 0 && now - source.lastSpeech < 240) active.push(id);
+    if (volume > 0 && now - source.lastSpeech < 240 && !active.includes(id)) active.push(id);
     source.playback.configure(
       leveledVolume(volume, source.leveler, prefs.normalizeVoices),
       prefs.outputId,
@@ -815,7 +900,7 @@ function updatePlayback() {
   }
   const selected = current?.sharingUserIds.find((id) => id !== me);
   const ducking = prefs.duckStreams && active.length > 0 ? 0.3 : 1;
-  for (const [id, source] of streamAudio) {
+  for (const [id, source] of [...streamAudio, ...directStreams]) {
     const volume =
       !deafened && selected === id && current?.sharingUserIds.includes(id)
         ? (prefs.streamVolume / 100) * ducking
@@ -876,7 +961,8 @@ function refreshMicrophone(allowDefault = false) {
       const { muted, deafened } = useCalls.getState();
       next.track.enabled = microphoneEnabled(muted, deafened);
       try {
-        await sender.replaceTrack(next.track);
+        const live = direct?.live ? direct.senders.voice : undefined;
+        await (live ?? sender).replaceTrack(next.track);
       } catch (error) {
         next.close();
         throw error;
@@ -887,6 +973,7 @@ function refreshMicrophone(allowDefault = false) {
       }
       mic?.close();
       mic = next;
+      void routeMedia().catch(() => {});
       syncMicrophoneMute();
       if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
       watchMicrophone(mic, prefs);
@@ -900,6 +987,7 @@ function refreshMicrophone(allowDefault = false) {
 }
 
 useCalls.subscribe((state, previous) => {
+  if (state.current !== previous.current) syncDirect(state.current);
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();
 });
 

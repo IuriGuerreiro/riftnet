@@ -18,6 +18,8 @@ use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 
+const MAX_SDP_BYTES: usize = 32 * 1024;
+
 pub struct CallService {
     store: Arc<dyn CallStore>,
     conversations: Arc<dyn ConversationRepo>,
@@ -336,6 +338,24 @@ impl CallService {
             .ok_or_else(not_found)?;
         rx.try_recv().map_err(|_| not_found())?.map_err(p2p_error)?;
         self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.p2p_signal", skip_all, fields(user.id = me, call.id = signal.call_id))]
+    pub async fn p2p_signal(
+        &self,
+        me: i64,
+        connection_id: u64,
+        signal: v1::CallP2pSignal,
+    ) -> Result<Call, ApiError> {
+        if signal.sdp.len() > MAX_SDP_BYTES {
+            return Err(ApiError::bad_request("bad_request", "SDP is too large"));
+        }
+        let call = self.member_call(me, signal.call_id as i64, true).await?;
+        let partner = call
+            .p2p_partner(me, connection_id, signal.request_id as i64)
+            .map_err(p2p_error)?;
+        self.push(&[partner], Payload::CallP2pSignal(signal)).await;
         Ok(call)
     }
 
@@ -696,6 +716,7 @@ mod tests {
                 Some(Payload::CallIncoming(_)) => "incoming",
                 Some(Payload::CallUpdated(_)) => "updated",
                 Some(Payload::CallEnded(_)) => "ended",
+                Some(Payload::CallP2pSignal(_)) => "p2p_signal",
                 _ => "other",
             };
             let mut sent = self.sent.lock().unwrap();
@@ -1411,6 +1432,50 @@ mod tests {
             p2p_code(&svc, ALICE, 10, id, P2pAction::Request).await,
             "p2p_unavailable"
         );
+    }
+
+    #[tokio::test]
+    async fn p2p_addresses_are_only_relayed_after_both_agreed() {
+        let (svc, events, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            svc.join(user, conn as i64, conn, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        let request_id = ask_p2p(&svc, id).await;
+        let signal = v1::CallP2pSignal {
+            call_id: id as u64,
+            request_id: request_id as u64,
+            attempt: 1,
+            kind: v1::CallSdpKind::Offer as i32,
+            sdp: "v=0".into(),
+        };
+        let code = async |user, conn, signal| {
+            let err = svc.p2p_signal(user, conn, signal).await.unwrap_err();
+            err.describe().1.to_string()
+        };
+        assert_eq!(code(ALICE, 10, signal.clone()).await, "p2p_not_allowed");
+        svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        assert_eq!(code(ALICE, 11, signal.clone()).await, "p2p_unavailable");
+        assert!(svc.p2p_signal(EVE, 30, signal.clone()).await.is_err());
+        let stale = v1::CallP2pSignal {
+            request_id: 1,
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, stale).await, "p2p_not_allowed");
+        let huge = v1::CallP2pSignal {
+            sdp: "x".repeat(MAX_SDP_BYTES + 1),
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, huge).await, "bad_request");
+        assert!(!pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+
+        svc.p2p_signal(ALICE, 10, signal).await.unwrap();
+        assert!(pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+        assert!(!pushes(&events, ALICE).contains(&"p2p_signal".to_string()));
     }
 
     #[tokio::test]

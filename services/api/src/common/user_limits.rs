@@ -21,6 +21,11 @@ pub const GROUP_CHANGE: Rule = Rule {
     max: 20,
     window: Duration::from_secs(60),
 };
+pub const P2P_SIGNAL: Rule = Rule {
+    name: "p2p_signal",
+    max: 30,
+    window: Duration::from_secs(60),
+};
 pub const FRIEND_REQUEST: Rule = Rule {
     name: "friend_request",
     max: 10,

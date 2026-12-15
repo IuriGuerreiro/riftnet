@@ -103,6 +103,24 @@ message CallP2p {
   uint64 request_id = 3;
 }
 
+enum CallSdpKind {
+  CALL_SDP_KIND_UNSPECIFIED = 0;
+  CALL_SDP_KIND_OFFER = 1; // from the side that asked
+  CALL_SDP_KIND_ANSWER = 2;
+}
+
+// Sets up the direct link once both sides agreed. Client -> api, reply:
+// CallResult. The api passes it to the other side unchanged (same message).
+// The SDP holds IP addresses: never relay it before consent, never log it.
+message CallP2pSignal {
+  uint64 call_id = 1;
+  uint64 request_id = 2;
+  // Goes up with every offer. An answer repeats the offer's number.
+  uint32 attempt = 3;
+  CallSdpKind kind = 4;
+  string sdp = 5;
+}
+
 message CallResult {
   Call call = 1;
 }

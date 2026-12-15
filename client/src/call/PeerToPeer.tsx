@@ -103,18 +103,25 @@ const LABEL = {
   server: "Go peer-to-peer",
   asking: "Waiting for an answer",
   asked: "Peer-to-peer request",
-  agreed: "Peer-to-peer agreed",
+  off: "Connecting directly…",
+  connecting: "Connecting directly…",
+  live: "Peer-to-peer",
+  failed: "Couldn’t connect directly",
 } as const;
 
 const HINT = {
   server: "This call goes through the server",
   asking: "Click to cancel the request",
   asked: "Answer the request first",
-  agreed: "Click to stay on the server",
+  off: "Using the server until the direct link is ready. Click to stop",
+  connecting: "Using the server until the direct link is ready. Click to stop",
+  live: "This call goes straight to the other person. Click to go back to the server",
+  failed: "This call still goes through the server. Click to dismiss",
 } as const;
 
 export function PeerButton({ ws, nameFor }: { ws: WsClient | null; nameFor: NameFor }) {
   const { call, me, friend, trusted, view } = useP2p();
+  const direct = useCalls((s) => s.direct);
   const setTrusted = useP2pTrust((s) => s.setTrusted);
   const [confirming, setConfirming] = useState(false);
   if (!call || me === undefined || friend === undefined || call.participantIds.length !== 2)
@@ -127,21 +134,26 @@ export function PeerButton({ ws, nameFor }: { ws: WsClient | null; nameFor: Name
       else setConfirming(true);
     } else if (ws) void sendP2p(ws, call.id, CallP2pAction.STOP, view.requestId);
   };
-  const Icon = view.state === "server" ? Server : Zap;
+  const shown = view.state === "agreed" ? direct : view.state;
+  const Icon = shown === "server" || shown === "failed" ? Server : Zap;
 
   return (
     <>
       <button
         type="button"
-        title={HINT[view.state]}
+        title={HINT[shown]}
         disabled={!ws || view.state === "asked"}
         onClick={click}
         className={cn(
           "flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-white/5 px-3 text-xs font-medium hover:bg-white/10 disabled:opacity-50",
-          view.state === "agreed" ? "text-brand-text" : "text-foreground",
+          shown === "live"
+            ? "text-success"
+            : shown === "failed"
+              ? "text-warning"
+              : "text-foreground",
         )}
       >
-        <Icon className="size-3.5" /> {LABEL[view.state]}
+        <Icon className="size-3.5" /> {LABEL[shown]}
       </button>
       {confirming && view.state === "server" && (
         <AskDialog

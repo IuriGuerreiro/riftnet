@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { Button, ErrorText, fieldClass } from "@/components/form";
 
-import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
+import { activeAudioDevices, mediaConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,
   type AudioPreferences,
@@ -549,7 +549,7 @@ function AudioDiagnostics({ output }: { output?: string }) {
     let alive = true;
     let lastSent: number | undefined;
     async function sample() {
-      const stats = await peerConnection()?.getStats();
+      const stats = await mediaConnection()?.getStats();
       if (!stats || !alive) return;
       const snapshot: NonNullable<typeof readout> = { sending: false };
       let sent = 0;

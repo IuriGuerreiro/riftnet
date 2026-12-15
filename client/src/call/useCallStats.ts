@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { peerConnection } from "../stores/calls";
+import { mediaConnection } from "../stores/calls";
 
 export function useCallStats(active: boolean) {
   const [info, setInfo] = useState("");
@@ -21,7 +21,7 @@ export function useCallStats(active: boolean) {
       return `${(((bytes - prev.bytes) * 8) / (r.timestamp - prev.at) / 1000).toFixed(1)} Mbps`;
     }
     const t = setInterval(async () => {
-      const stats = await peerConnection()?.getStats();
+      const stats = await mediaConnection()?.getStats();
       let rtt = 0;
       let got = 0;
       let lost = 0;
