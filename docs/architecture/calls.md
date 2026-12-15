@@ -193,6 +193,7 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
 - **SFU → api** (`media.event`): `PEER_GONE` (a peer dropped on its own) removes that participant; `ROUTE_FAILED` (with its `grant_id`) clears control only if that grant is still the current one. Both push `CallUpdated`, so the host releases input.
 - **Host** (`libs/share-play`, via the `client/native` addon):
   - Approve needs a local click on the sharing desktop, with the shared monitor picked there. It is refused unless the revoke hotkey (Ctrl+Shift+F12) registered.
+  - The native worker (input thread and system mouse hook) starts on approval and stops on release, so nothing is hooked outside a Share Play session.
   - Each `grant_id` arms once and consumes the approval of that exact `request_id`, so a stale update or a replacement request can't use it.
   - Input is applied only if its tag names the armed controller and grant, so input queued under an old grant is dropped.
   - One input thread runs control messages before queued input. The input queue is bounded at 256; overflow revokes.

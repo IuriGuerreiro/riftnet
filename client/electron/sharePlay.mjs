@@ -29,6 +29,8 @@ const sameRect = (a, b) =>
 export function sharePlayCommands(emitRevoked) {
   const native = loadNative();
   const supported = native?.sharePlaySupported() ?? false;
+  let running = false;
+  let session = 0;
 
   function hotkey(on) {
     if (!on) {
@@ -43,17 +45,25 @@ export function sharePlayCommands(emitRevoked) {
     if (!ok) throw new Error(`couldn't register ${REVOKE_HOTKEY}`);
   }
 
-  function release() {
-    native?.sharePlayRevoke();
-    hotkey(false);
-  }
-
-  if (supported)
+  // INVARIANT: the native worker hooks the system mouse, so it only runs from approval to release.
+  function start() {
+    if (running) return;
+    const current = session;
     native.sharePlayStart((err, why) => {
-      if (err) return;
-      hotkey(false);
+      if (err || current !== session) return;
+      release();
       emitRevoked(why);
     });
+    running = true;
+  }
+
+  function release() {
+    session++;
+    hotkey(false);
+    if (!running) return;
+    running = false;
+    native.sharePlayStop();
+  }
 
   function need() {
     if (!native || !supported) throw new Error("remote control isn't supported on this system");
@@ -88,11 +98,14 @@ export function sharePlayCommands(emitRevoked) {
         message: "Let someone control your mouse and keyboard?",
         detail: "Press Ctrl+Shift+F12 at any time to take control back.",
       };
+      const asked = session;
       const win = BrowserWindow.getFocusedWindow();
       const { response } = await (win
         ? dialog.showMessageBox(win, options)
         : dialog.showMessageBox(options));
       if (response !== 1) throw new Error("Share Play request denied");
+      if (asked !== session) throw new Error("Share Play request ended");
+      start();
       n.sharePlayApprove(String(controllerId), String(requestId), monitor);
       return null;
     },
@@ -112,7 +125,7 @@ export function sharePlayCommands(emitRevoked) {
       return null;
     },
     share_play_input: ({ sender, grantId, lossy, event }) => {
-      if (!native || !supported) return null;
+      if (!running) return null;
       try {
         native.sharePlayInput(String(sender), String(grantId), Boolean(lossy), event);
       } catch (e) {
@@ -124,12 +137,5 @@ export function sharePlayCommands(emitRevoked) {
     },
   };
 
-  return {
-    commands,
-    release,
-    stop() {
-      hotkey(false);
-      native?.sharePlayStop();
-    },
-  };
+  return { commands, release };
 }
