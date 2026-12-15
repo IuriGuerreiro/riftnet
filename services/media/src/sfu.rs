@@ -875,6 +875,10 @@ fn run(
         let received = socket.recv_from(&mut buf);
         waited = wait_start.elapsed();
         if let Ok((n, source)) = received
+            && let Some(reply) = crate::stun::answer(&buf[..n], source)
+        {
+            let _ = socket.send_to(&reply, source);
+        } else if let Ok((n, source)) = received
             && let Ok(contents) = buf[..n].try_into()
         {
             let input = Input::Receive(

@@ -42,10 +42,10 @@ Why str0m: we need little (forward Opus, later forward video layers). Sans-IO me
 
 ## 3. Network: STUN / TURN
 
-- The SFU has a public IP, so clients need no STUN to reach it.
+- The SFU has a public IP, so clients need no STUN to reach it. It answers STUN itself for peer-to-peer calls (8c).
 - **Use full ICE, not ICE-lite**, for now. The spike broke with lite on a machine with Docker bridges: Chrome sent media from `192.168.192.1`, str0m-lite had picked `192.168.1.88`, so ~97% of packets were dropped. Full ICE fixed it. Revisit lite in production (public IP, one interface).
 - UDP blocked (corporate wifi): ~a few % of users. Fix later with **ICE over TCP/443** on the SFU or a **coturn** in front. Not in the spike.
-- coturn becomes required when P2P arrives (after MVP). Credentials: short-lived HMAC ("TURN REST") issued by `api`.
+- Peer-to-peer needs no coturn: calls that can't connect directly stay on the SFU.
 
 ## 4. Call flow
 
@@ -94,6 +94,7 @@ Client ↔ api: `proto/v1/calls.proto`. **Envelope fields 100–139 are reserved
 | 105 | `CallLeave {call_id}` | request → `CallResult` |
 | 106 | `CallControl {call_id, action, user_id, request_id}` | Share Play request/grant/deny/revoke → `CallResult` |
 | 108 | `CallP2p {call_id, action, request_id}` | Peer-to-peer request/accept/decline/stop → `CallResult` |
+| 109 | `CallP2pSignal {call_id, request_id, attempt, kind, sdp}` | Direct link offer/answer → `CallResult`, pushed to the other side |
 | 120 | `CallResult {call}` | reply |
 | 121 | `CallJoined {call, sdp_answer}` | reply |
 | 130 | `CallIncoming {call}` | push: ring |
@@ -200,15 +201,24 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
   - A 2 s lease is renewed by viewer pings every 500 ms. It also ends on transport loss.
   - Strict key allowlist. Delete is always blocked. Linux also blocks Backspace and F-keys regardless of modifiers held locally. Other platforms block those keys while remote Ctrl+Alt are held. Failed native releases revoke control, remain tracked for retry, and prevent rearming until cleanup succeeds. Clicks and wheel only land after the OS confirms the cursor is at their position; if it can't say, they are refused.
 
-## 8c. Peer-to-peer consent (1:1 calls)
+## 8c. Peer-to-peer (1:1 calls)
 
-Both people must agree before either learns the other's IP address. **Only the consent step exists so far: media still goes through the SFU.**
+Both people must agree before either learns the other's IP address. Then voice, screen and screen audio move to a direct WebRTC link. The SFU link stays open.
 
 - **State** (api, `Call.p2p`): one request per call, with a fresh `request_id`. Answers must name it, so a late answer can't accept a newer request.
 - **Who:** direct calls with both people joined. Only the connection that is in the call may ask or answer.
 - Asking while the other person's request is open counts as accepting it.
 - Either side can stop it. It also clears when either media peer changes or leaves.
 - **Always allow** is stored on the device, per account and friend (`p2p-trust`). The client then accepts or asks without the pop-up. The api still needs both answers.
+
+**Direct link** (`client/src/call/directLink.ts`):
+
+- The person who asked sends the offer. `CallP2pSignal` (envelope 109) carries offer and answer. The api relays it only to the other participant, and only while the agreement with that `request_id` stands. It is never logged.
+- Addresses are collected before sending (up to 2 s), so there is no trickle ICE. Media sections have a fixed order: voice, screen, screen audio.
+- **STUN:** the media server answers plain binding requests on its own UDP port, so no third party sees users' addresses. There is no TURN. If no direct path works, the call stays on the SFU.
+- **One sender at a time:** `routeMedia` puts our tracks on the live link and clears the other. Both links play on the receiving side, so voice needs no handover. A `link` data channel tells the viewer which video to show.
+- **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer every 10 s, and both stop after 40 s.
+- Share Play input and the laser pointer stay on the SFU link, so their checks don't change.
 
 ## 9. Risks / open questions
 

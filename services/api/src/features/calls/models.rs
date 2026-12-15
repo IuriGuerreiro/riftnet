@@ -287,6 +287,24 @@ impl Call {
         }
     }
 
+    pub fn p2p_partner(
+        &self,
+        me: i64,
+        connection_id: u64,
+        request_id: i64,
+    ) -> Result<i64, P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        self.p2p
+            .filter(|p| p.accepted && p.request_id == request_id)
+            .ok_or(P2pError::NotAllowed)?;
+        self.participants
+            .iter()
+            .map(|p| p.user_id)
+            .find(|id| *id != me)
+            .ok_or(P2pError::NotAvailable)
+    }
+
     pub fn settle(&mut self) {
         self.settle_control();
         let peers: Vec<u64> = self.participants.iter().map(|p| p.peer_id).collect();

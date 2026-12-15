@@ -19,7 +19,13 @@ In a direct call, choose **Go peer-to-peer** in the call header. The warning say
 
 **Always allow peer-to-peer with …** skips the warning for that friend on this device. The other person still has to agree unless they allow it too. Turn it off in the **Call mixer**.
 
-The direct link isn't built yet: after both agree, the call still goes through the server.
+Once both agree, voice, screen and screen audio go straight between the two people. The header shows the state:
+
+- **Connecting directly…**: the server still carries the call.
+- **Peer-to-peer**: the direct link is in use. Choose it to go back to the server.
+- **Couldn't connect directly**: some networks block direct links. The call stays on the server.
+
+If the direct link drops, the call moves back to the server in about 3 seconds and returns to the direct link when it can. Quality is the same as on the server for now.
 
 ## Noise suppression
 
