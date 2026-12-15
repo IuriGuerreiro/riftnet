@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { stunServer, tuneAudio } from "./directSdp";
+import { gathered, stunServer, tuneAudio } from "./directSdp";
 
 const audio = "audio 9 UDP/TLS/RTP/SAVPF 111\r\na=fmtp:111 minptime=10;useinbandfec=1\r\na=mid:x";
 const video = "video 9 UDP/TLS/RTP/SAVPF 96\r\na=fmtp:96 useinbandfec=0";
@@ -26,5 +26,45 @@ describe("stunServer", () => {
 
   it("is missing without a candidate", () => {
     expect(stunServer("v=0\r\n")).toBeUndefined();
+  });
+});
+
+describe("gathered", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal("window", globalThis);
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  function gather() {
+    const pc = Object.assign(new EventTarget(), { iceGatheringState: "gathering" });
+    const done = vi.fn();
+    void gathered(pc as unknown as RTCPeerConnection).then(done);
+    const find = (type: string) =>
+      pc.dispatchEvent(Object.assign(new Event("icecandidate"), { candidate: { type } }));
+    return { done, find };
+  }
+
+  it("keeps going while public addresses arrive, then stops", async () => {
+    const { done, find } = gather();
+    for (let i = 0; i < 4; i++) {
+      find("srflx");
+      await vi.advanceTimersByTimeAsync(400);
+    }
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(100);
+    expect(done).toHaveBeenCalled();
+  });
+
+  it("waits up to four seconds without one", async () => {
+    const { done, find } = gather();
+    find("host");
+    await vi.advanceTimersByTimeAsync(3_999);
+    expect(done).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(done).toHaveBeenCalled();
   });
 });

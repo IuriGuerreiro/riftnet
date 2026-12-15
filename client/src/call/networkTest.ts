@@ -24,7 +24,7 @@ const WINDOW_MS = 2_000;
 const BURST_MS = 2_200;
 const SLICE_MS = 100;
 const BEST_SLICES = 3;
-const GIVE_UP_MS = 15_000;
+const GIVE_UP_MS = 25_000;
 const BULK_BYTES = 1_100;
 const PROBE_BYTES = 100;
 const HIGH_WATER = 128 * 1024;
@@ -87,6 +87,10 @@ export class NetworkTest {
     this.begin("lead");
     const sdps = await this.describeLanes();
     if (sdps) this.tell({ t: "start", sdps });
+  }
+
+  cancel() {
+    if (this.role !== "none") this.close();
   }
 
   close() {

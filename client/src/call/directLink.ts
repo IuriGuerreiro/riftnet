@@ -55,11 +55,16 @@ export class DirectLink {
     this.test?.start().catch((e: unknown) => console.warn("network test", e));
   }
 
+  cancelNetworkTest() {
+    this.test?.cancel();
+  }
+
   async receive(attempt: number, kind: SdpKind, sdp: string) {
     try {
       if (kind === "answer") {
         if (!this.offering || attempt !== this.attempt || attempt === this.answered) return;
         this.answered = attempt;
+        this.retryIn(ATTEMPT_MS);
         await this.pc?.setRemoteDescription({ type: "answer", sdp });
         return;
       }
