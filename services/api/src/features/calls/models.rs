@@ -56,6 +56,28 @@ pub enum ControlError {
     NotAllowed,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct P2p {
+    pub requester_id: i64,
+    pub request_id: i64,
+    pub accepted: bool,
+    pub peer_ids: [u64; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pAction {
+    Request,
+    Accept { request_id: i64 },
+    Decline { request_id: i64 },
+    Stop { request_id: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pError {
+    NotAvailable,
+    NotAllowed,
+}
+
 #[derive(Debug, Clone)]
 pub struct Call {
     pub revision: u64,
@@ -66,6 +88,7 @@ pub struct Call {
     pub member_ids: Vec<i64>,
     pub participants: Vec<Participant>,
     pub control: Option<Control>,
+    pub p2p: Option<P2p>,
 }
 
 impl Call {
@@ -212,6 +235,66 @@ impl Call {
         }
     }
 
+    pub fn apply_p2p(
+        &mut self,
+        me: i64,
+        connection_id: u64,
+        action: P2pAction,
+        new_id: i64,
+    ) -> Result<(), P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        match action {
+            P2pAction::Request => {
+                let [a, b] = self.participants.as_slice() else {
+                    return Err(P2pError::NotAvailable);
+                };
+                if self.member_ids.len() != 2 || self.state != CallState::Active {
+                    return Err(P2pError::NotAvailable);
+                }
+                let peer_ids = [a.peer_id, b.peer_id];
+                match self.p2p.as_mut() {
+                    Some(p) => p.accepted |= p.requester_id != me,
+                    None => {
+                        self.p2p = Some(P2p {
+                            requester_id: me,
+                            request_id: new_id,
+                            accepted: false,
+                            peer_ids,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            P2pAction::Accept { request_id } => match self.p2p.as_mut() {
+                Some(p) if p.request_id == request_id && p.requester_id != me => {
+                    p.accepted = true;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Decline { request_id } => match self.p2p {
+                Some(p) if p.request_id == request_id && p.requester_id != me && !p.accepted => {
+                    self.p2p = None;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Stop { request_id } => {
+                self.p2p = self.p2p.filter(|p| p.request_id != request_id);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn settle(&mut self) {
+        self.settle_control();
+        let peers: Vec<u64> = self.participants.iter().map(|p| p.peer_id).collect();
+        self.p2p = self
+            .p2p
+            .filter(|p| peers.len() == 2 && p.peer_ids.iter().all(|id| peers.contains(id)));
+    }
+
     pub fn settle_control(&mut self) -> bool {
         let Some(c) = self.control else {
             return false;
@@ -271,6 +354,7 @@ mod tests {
             member_ids: vec![HOST, VIEWER, OTHER],
             participants: vec![participant(HOST, true), participant(VIEWER, false)],
             control: None,
+            p2p: None,
         }
     }
 

@@ -93,6 +93,7 @@ Client ↔ api: `proto/v1/calls.proto`. **Envelope fields 100–139 are reserved
 | 103 | `CallJoin {call_id, sdp_offer}` | request → `CallJoined {call, sdp_answer}` |
 | 105 | `CallLeave {call_id}` | request → `CallResult` |
 | 106 | `CallControl {call_id, action, user_id, request_id}` | Share Play request/grant/deny/revoke → `CallResult` |
+| 108 | `CallP2p {call_id, action, request_id}` | Peer-to-peer request/accept/decline/stop → `CallResult` |
 | 120 | `CallResult {call}` | reply |
 | 121 | `CallJoined {call, sdp_answer}` | reply |
 | 130 | `CallIncoming {call}` | push: ring |
@@ -198,6 +199,16 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
   - One input thread runs control messages before queued input. The input queue is bounded at 256; overflow revokes.
   - A 2 s lease is renewed by viewer pings every 500 ms. It also ends on transport loss.
   - Strict key allowlist. Delete is always blocked. Linux also blocks Backspace and F-keys regardless of modifiers held locally. Other platforms block those keys while remote Ctrl+Alt are held. Failed native releases revoke control, remain tracked for retry, and prevent rearming until cleanup succeeds. Clicks and wheel only land after the OS confirms the cursor is at their position; if it can't say, they are refused.
+
+## 8c. Peer-to-peer consent (1:1 calls)
+
+Both people must agree before either learns the other's IP address. **Only the consent step exists so far: media still goes through the SFU.**
+
+- **State** (api, `Call.p2p`): one request per call, with a fresh `request_id`. Answers must name it, so a late answer can't accept a newer request.
+- **Who:** direct calls with both people joined. Only the connection that is in the call may ask or answer.
+- Asking while the other person's request is open counts as accepting it.
+- Either side can stop it. It also clears when either media peer changes or leaves.
+- **Always allow** is stored on the device, per account and friend (`p2p-trust`). The client then accepts or asks without the pop-up. The api still needs both answers.
 
 ## 9. Risks / open questions
 
