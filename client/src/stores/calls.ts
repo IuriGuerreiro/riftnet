@@ -483,8 +483,8 @@ export const useCalls = create<CallsState>((set, get) => {
         unlistenHotkey = null;
         const gen = ++attachGen;
         void listen("share-play://revoked", () => {
-          hostLost("Remote control ended");
-          void get().revokeControl(ws);
+          if (host.armed === null) void get().revokeControl(ws);
+          else hostLost("Remote control ended");
         }).then((off) => {
           if (gen === attachGen) unlistenHotkey = off;
           else off();
