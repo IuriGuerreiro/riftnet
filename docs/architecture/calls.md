@@ -228,6 +228,13 @@ Both people must agree before either learns the other's IP address. Then voice, 
 - **Speed:** each side in turn sends up to 50 Mbps for about 2 s. One data channel slows down hard after any loss, so the test opens 4 temporary connections and scores the best 300 ms.
 - WebRTC's own speed estimate isn't used: it was still at about 7 Mbps after 6 s on a fast local link.
 
+**Stream start** (`client/src/call/streamStart.ts`), on both the direct link and the SFU link:
+
+- Chrome starts each stream at about 0.5 Mbps. A 1080p picture is too big for that, so it dropped to 2–7 fps for several seconds.
+- A stream starts at about 360p. It goes to full size once Chrome measures 3 Mbps, the small picture is easy to encode, or the screen stops changing. It checks four times a second.
+- Below 3 Mbps, a busy picture stays small and smooth.
+- Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
+
 ## 9. Risks / open questions
 
 1. **libwebrtc in Tauri** is heavy (prebuilt C++ binaries, big app). Must work on Windows, macOS, Linux.
