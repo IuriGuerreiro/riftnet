@@ -141,6 +141,17 @@ describe("DirectLink", () => {
     expect(pcs.every((pc) => pc.closed)).toBe(true);
   });
 
+  it("gives the connection its full time after a slow answer", async () => {
+    const { link } = setup(true);
+    await vi.advanceTimersByTimeAsync(9_000);
+    await link.receive(1, "answer", "answer");
+    await vi.advanceTimersByTimeAsync(9_000);
+    expect(pcs).toHaveLength(1);
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(pcs).toHaveLength(2);
+    link.close();
+  });
+
   it("ignores answers to an older try and repeated answers", async () => {
     const { link } = setup(true);
     await vi.advanceTimersByTimeAsync(10_000);

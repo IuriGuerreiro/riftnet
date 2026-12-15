@@ -138,8 +138,22 @@ describe("NetworkTest", () => {
     a.control.onmessage?.({ data: "{" });
     a.control.onmessage?.({ data: '{"t":"uploaded","mbps":"fast"}' });
     a.control.onmessage?.({ data: "null" });
-    await vi.advanceTimersByTimeAsync(15_000);
+    await vi.advanceTimersByTimeAsync(25_000);
     expect(states[0]?.at(-1)).toEqual({ step: "failed" });
+  });
+
+  it("can be cancelled, but keeps a finished result", async () => {
+    const { a, b, states } = pair();
+    void a.test.start();
+    await vi.advanceTimersByTimeAsync(3_000);
+    a.test.cancel();
+    b.test.cancel();
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(states.map((s) => s.at(-1))).toEqual([{ step: "idle" }, { step: "idle" }]);
+    void a.test.start();
+    await vi.advanceTimersByTimeAsync(12_000);
+    a.test.cancel();
+    expect(states[0]?.at(-1)?.step).toBe("done");
   });
 
   it("stops sending when the link closes", async () => {
@@ -148,7 +162,7 @@ describe("NetworkTest", () => {
     await vi.advanceTimersByTimeAsync(1_000);
     a.test.close();
     expect(Lane.all.slice(0, 4).every((lane) => lane.closed)).toBe(true);
-    await vi.advanceTimersByTimeAsync(20_000);
+    await vi.advanceTimersByTimeAsync(30_000);
     expect(states[0]?.at(-1)).toEqual({ step: "idle" });
     expect(states[1]?.at(-1)).toEqual({ step: "failed" });
   });

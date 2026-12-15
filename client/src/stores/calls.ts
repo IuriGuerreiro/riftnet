@@ -996,6 +996,7 @@ function refreshMicrophone(allowDefault = false) {
 
 useCalls.subscribe((state, previous) => {
   if (state.current !== previous.current) syncDirect(state.current);
+  if (state.current?.sharingUserIds.length) direct?.cancelNetworkTest();
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();
 });
 

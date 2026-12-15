@@ -27,15 +27,26 @@ export function stunServer(sdp: string): string | undefined {
   return `stun:${host.includes(":") ? `[${host}]` : host}:${port}`;
 }
 
-const GATHER_MS = 2_000;
+const GATHER_MS = 4_000;
+const QUIET_MS = 500;
 
+// INVARIANT: virtual adapters can keep gathering from completing. Stop once no address arrives for a while, never at the first public one: it may belong to an adapter that can't reach the other person.
 export function gathered(pc: RTCPeerConnection) {
   if (pc.iceGatheringState === "complete") return Promise.resolve();
   return new Promise<void>((resolve) => {
-    const timer = window.setTimeout(resolve, GATHER_MS);
+    const limit = window.setTimeout(resolve, GATHER_MS);
+    let quiet = 0;
+    let found = false;
+    pc.addEventListener("icecandidate", ({ candidate }) => {
+      found ||= candidate?.type === "srflx";
+      if (!found) return;
+      window.clearTimeout(quiet);
+      quiet = window.setTimeout(resolve, QUIET_MS);
+    });
     pc.addEventListener("icegatheringstatechange", () => {
       if (pc.iceGatheringState !== "complete") return;
-      window.clearTimeout(timer);
+      window.clearTimeout(limit);
+      window.clearTimeout(quiet);
       resolve();
     });
   });

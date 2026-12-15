@@ -214,15 +214,16 @@ Both people must agree before either learns the other's IP address. Then voice, 
 **Direct link** (`client/src/call/directLink.ts`):
 
 - The person who asked sends the offer. `CallP2pSignal` (envelope 109) carries offer and answer. The api relays it only to the other participant, and only while the agreement with that `request_id` stands. It is never logged.
-- Addresses are collected before sending (up to 2 s), so there is no trickle ICE. Media sections have a fixed order: voice, screen, screen audio.
+- Addresses are collected before sending, so there is no trickle ICE. Collecting stops 500 ms after the last address once a public one is known, or after 4 s. Stopping at the first public address breaks computers with several adapters: it may belong to one that can't reach the other person. Media sections have a fixed order: voice, screen, screen audio.
 - **STUN:** the media server answers plain binding requests on its own UDP port, so no third party sees users' addresses. There is no TURN. If no direct path works, the call stays on the SFU.
 - **One sender at a time:** `routeMedia` puts our tracks on the live link and clears the other. Both links play on the receiving side, so voice needs no handover. A `link` data channel tells the viewer which video to show.
-- **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer every 10 s, and both stop after 40 s.
+- **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer if there is no connection 10 s after the answer, and both stop after 40 s.
 - Share Play input and the laser pointer stay on the SFU link, so their checks don't change.
 
 **Network test** (`client/src/call/networkTest.ts`), over the direct link only:
 
 - One side leads. Steps and results go over a `test` data channel, so the api never sees them. If both start together, the side that made the link's offer leads.
+- It stops after 25 s, or as soon as someone shares their screen.
 - **Delay and loss:** 200 small packets over 2 s, echoed by the other side.
 - **Speed:** each side in turn sends up to 50 Mbps for about 2 s. One data channel slows down hard after any loss, so the test opens 4 temporary connections and scores the best 300 ms.
 - WebRTC's own speed estimate isn't used: it was still at about 7 Mbps after 6 s on a fast local link.
