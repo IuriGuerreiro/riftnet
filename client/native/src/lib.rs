@@ -1,3 +1,4 @@
+pub mod timers;
 pub mod voice;
 
 use std::sync::{Arc, Mutex};

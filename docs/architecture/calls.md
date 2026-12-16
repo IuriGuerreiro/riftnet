@@ -255,6 +255,7 @@ Both people must agree before either learns the other's IP address. Then voice, 
 - It shrinks to 720p or 360p when less than a third of the captured frames get sent for 1.5 s at the lowest quality. It then waits 5 s before growing, doubling up to 20 s if it keeps happening.
 - **H.264 needs its own rules.** A card keeps sending 60 FPS on a slow link and blurs the picture or queues packets instead. So it shrinks after 2.5 s of blur on a link too slow for the current size, or of packets waiting 150 ms or more. Some Intel cards hide the blur, hence the second check.
 - A new card encoder makes its first frames several times too big. At 1080p that froze the picture for 1–2 s, so H.264 always starts at 360p, also when a stream switches to it, and stays 1 s at each size.
+- **Capture speed on Windows 11:** Windows makes the timers of a hidden app less precise. With Riftnet behind a game, capture fell to 32 FPS, with or without encoding. The desktop app turns this off at the first share (`keepTimersPrecise` in `client/native/src/timers.rs`), which gave 54–56 FPS in the same test. Browsers can't do this.
 - Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
 
 ## 9. Risks / open questions

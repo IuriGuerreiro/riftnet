@@ -3696,6 +3696,7 @@ dependencies = [
  "napi-derive",
  "serde_json",
  "share-play",
+ "windows",
 ]
 
 [[package]]
