@@ -231,8 +231,8 @@ Both people must agree before either learns the other's IP address. Then voice, 
 **Stream start** (`client/src/call/streamStart.ts`), on both the direct link and the SFU link:
 
 - Chrome starts each stream at about 0.5 Mbps. A 1080p picture is too big for that, so it dropped to 2–7 fps for several seconds.
-- A stream starts at about 360p. It goes to full size once Chrome measures 3 Mbps, the small picture is easy to encode, or the screen stops changing. It checks four times a second.
-- Below 3 Mbps, a busy picture stays small and smooth.
+- A stream starts at about 360p. It goes to about 720p once Chrome measures 2.5 Mbps, and to full size at 5 Mbps. It also grows one step when the picture is easy to encode, and goes to full size when the screen stops changing. It checks four times a second.
+- On a slower link, a busy picture stays small and smooth. It never shrinks again after growing.
 - Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
 
 ## 9. Risks / open questions

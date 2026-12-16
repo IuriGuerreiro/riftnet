@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { progress, readyForFullSize, startScale, StreamStart } from "./streamStart";
+import { nextSize, progress, scaleFor, StreamStart } from "./streamStart";
 
 const at = (encoded: number, qp: number, bitrate: number, captured = encoded) => ({
   captured,
@@ -10,39 +10,48 @@ const at = (encoded: number, qp: number, bitrate: number, captured = encoded) =>
   bitrate,
 });
 
-describe("startScale", () => {
-  it("starts big screens near 360p and leaves small windows alone, guessing big when unsure", () => {
-    expect(startScale({ width: 1920, height: 1080 })).toBe(3);
-    expect(startScale({ width: 3840, height: 2160 })).toBe(6);
-    expect(startScale({ width: 400, height: 300 })).toBe(1);
-    expect(startScale({})).toBe(3);
+describe("scaleFor", () => {
+  it("starts near 360p, then 720p, then full size", () => {
+    expect([0, 1, 2].map((size) => scaleFor({ width: 1920, height: 1080 }, size))).toEqual([
+      3, 1.5, 1,
+    ]);
+    expect(scaleFor({ width: 3840, height: 2160 }, 0)).toBe(6);
+  });
+
+  it("leaves small windows alone and guesses big when unsure", () => {
+    expect(scaleFor({ width: 400, height: 300 }, 0)).toBe(1);
+    expect(scaleFor({}, 0)).toBe(3);
   });
 });
 
-describe("readyForFullSize", () => {
+describe("nextSize", () => {
   const first = at(100, 0, 500_000);
+  const before = at(110, 1000, 1e6);
 
   it("waits while the picture is hard to send and the link looks slow", () => {
-    expect(readyForFullSize(first, at(110, 1000, 1e6), at(120, 2000, 2.9e6))).toBe(false);
+    expect(nextSize(0, first, before, at(120, 2000, 2.4e6))).toBe(0);
+    expect(nextSize(1, first, before, at(120, 2000, 4.9e6))).toBe(1);
   });
 
-  it("grows once the link is fast enough", () => {
-    expect(readyForFullSize(first, at(110, 1000, 1e6), at(120, 2000, 3e6))).toBe(true);
+  it("follows the measured speed and skips 720p on a fast link", () => {
+    expect(nextSize(0, first, before, at(120, 2000, 2.5e6))).toBe(1);
+    expect(nextSize(0, first, before, at(120, 2000, 5e6))).toBe(2);
   });
 
   it("needs a few frames of this stream, not of an earlier one", () => {
-    expect(readyForFullSize(first, first, at(104, 400, 8e6))).toBe(false);
+    expect(nextSize(0, first, first, at(104, 400, 8e6))).toBe(0);
   });
 
-  it("grows on a slow link when the picture is easy", () => {
-    expect(readyForFullSize(first, at(110, 1000, 1e6), at(120, 1400, 1e6))).toBe(true);
+  it("grows one step on a slow link when the picture is easy", () => {
+    expect(nextSize(0, first, before, at(120, 1400, 1e6))).toBe(1);
+    expect(nextSize(1, first, before, at(120, 1400, 1e6))).toBe(2);
   });
 
-  it("grows when the screen is still, but not when frames are stuck", () => {
+  it("goes to full size when the screen is still, but not when frames are stuck", () => {
     const sent = at(101, 100, 6e5, 101);
-    expect(readyForFullSize(first, sent, sent)).toBe(true);
-    expect(readyForFullSize(first, sent, at(101, 100, 6e5, 116))).toBe(false);
-    expect(readyForFullSize(first, first, first)).toBe(false);
+    expect(nextSize(0, first, sent, sent)).toBe(2);
+    expect(nextSize(0, first, sent, at(101, 100, 6e5, 116))).toBe(0);
+    expect(nextSize(0, first, first, first)).toBe(0);
   });
 });
 
@@ -94,16 +103,19 @@ describe("StreamStart", () => {
     return { sender, scales };
   };
 
-  it("starts small and grows once", async () => {
+  it("starts small and grows with the speed", async () => {
     let bitrate = 1e6;
     const { sender, scales } = fakeSender(() => bitrate);
     const start = new StreamStart();
     start.begin(sender, track());
     await vi.advanceTimersByTimeAsync(3000);
     expect(scales).toEqual([3]);
+    bitrate = 3e6;
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(scales).toEqual([3, 1.5]);
     bitrate = 5e6;
     await vi.advanceTimersByTimeAsync(3000);
-    expect(scales).toEqual([3, 1]);
+    expect(scales).toEqual([3, 1.5, 1]);
   });
 
   it("doesn't shrink again when the same stream is routed again", async () => {

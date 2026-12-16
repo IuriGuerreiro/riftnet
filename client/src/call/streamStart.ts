@@ -1,7 +1,9 @@
-const START_PIXELS = 640 * 360;
+const SIZES = [640 * 360, 1280 * 720, Infinity];
+const FULL = SIZES.length - 1;
 const CHECK_MS = 250;
 const FRAMES = 5;
-const READY_BITRATE = 3_000_000;
+const MEDIUM_BITRATE = 2_500_000;
+const FULL_BITRATE = 5_000_000;
 const EASY = 0.4;
 const MAX_QP: Record<string, number> = { "video/VP8": 127, "video/H264": 51 };
 
@@ -13,17 +15,19 @@ export interface Progress {
   bitrate: number;
 }
 
-export function startScale({ width = 1920, height = 1080 }: MediaTrackSettings) {
-  return Math.max(1, Math.sqrt((width * height) / START_PIXELS));
+export function scaleFor({ width = 1920, height = 1080 }: MediaTrackSettings, size: number) {
+  return Math.max(1, Math.sqrt((width * height) / (SIZES[size] ?? Infinity)));
 }
 
-export function readyForFullSize(first: Progress, before: Progress, now: Progress) {
+export function nextSize(size: number, first: Progress, before: Progress, now: Progress) {
   const sent = now.encoded - first.encoded;
   const recent = now.encoded - before.encoded;
-  if (sent <= 0) return false;
-  if (recent === 0) return now.captured === before.captured;
-  if (sent < FRAMES) return false;
-  return now.bitrate >= READY_BITRATE || (now.qp - before.qp) / recent <= EASY * now.maxQp;
+  if (sent <= 0) return size;
+  if (recent === 0) return now.captured === before.captured ? FULL : size;
+  if (sent < FRAMES) return size;
+  if (now.bitrate >= FULL_BITRATE) return FULL;
+  const easy = (now.qp - before.qp) / recent <= EASY * now.maxQp;
+  return Math.min(FULL, Math.max(size + (easy ? 1 : 0), now.bitrate >= MEDIUM_BITRATE ? 1 : 0));
 }
 
 // WARN: Chrome guesses a low speed for new streams. Starting at full size drops most frames.
@@ -37,9 +41,9 @@ export class StreamStart {
     this.stop();
     this.sender = sender;
     this.track = track;
-    const scale = startScale(track.getSettings());
-    void limit(sender, scale);
-    if (scale > 1) this.grow(sender, track);
+    const screen = track.getSettings();
+    void limit(sender, scaleFor(screen, 0));
+    if (scaleFor(screen, 0) > 1) this.grow(sender, track, screen);
   }
 
   stop() {
@@ -47,7 +51,8 @@ export class StreamStart {
     this.sender = this.track = null;
   }
 
-  private grow(sender: RTCRtpSender, track: MediaStreamTrack) {
+  private grow(sender: RTCRtpSender, track: MediaStreamTrack, screen: MediaTrackSettings) {
+    let size = 0;
     let first: Progress | null = null;
     let before: Progress | null = null;
     let reading = false;
@@ -57,10 +62,13 @@ export class StreamStart {
       const now = await sender.getStats().then(progress, () => null);
       reading = false;
       if (!now || this.timer !== timer || this.sender !== sender || this.track !== track) return;
-      if (first && before && readyForFullSize(first, before, now)) {
-        window.clearInterval(timer);
-        void limit(sender, 1);
-        return;
+      const next = first && before ? nextSize(size, first, before, now) : size;
+      if (next !== size) {
+        size = next;
+        first = now;
+        const scale = scaleFor(screen, size);
+        if (scale === 1) window.clearInterval(timer);
+        void limit(sender, scale);
       }
       first ??= now;
       before = now;
