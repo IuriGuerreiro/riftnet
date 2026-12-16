@@ -1,6 +1,6 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 
-import { type Progress, progress, scaleFor, SizePicker, StreamSize } from "./streamSize";
+import { type Progress, progress, scaleFor, SizePicker } from "./streamSize";
 
 describe("scaleFor", () => {
   it("starts near 360p, then 720p, then full size", () => {
@@ -20,19 +20,32 @@ interface Link {
   fps?: number;
   captured?: number;
   qp?: number;
+  delay?: number;
   bitrate: number;
 }
 
-function stream() {
+function stream({ h264 = false } = {}) {
   const picker = new SizePicker();
-  const now: Progress = { at: 0, captured: 100, encoded: 100, qp: 0, maxQp: 127, bitrate: 0 };
-  const run = (seconds: number, { fps = 60, captured = 60, qp = 100, bitrate }: Link) => {
+  const now: Progress = {
+    ...progress(new Map()),
+    at: 0,
+    captured: 100,
+    encoded: 100,
+    maxQp: h264 ? 51 : 127,
+    h264,
+  };
+  const run = (
+    seconds: number,
+    { fps = 60, captured = 60, qp = 100, delay = 0, bitrate }: Link,
+  ) => {
     const sizes: number[] = [];
     for (let i = 0; i < seconds * 4; i++) {
       now.at += 250;
       now.captured += captured / 4;
       now.encoded += fps / 4;
       now.qp += (qp * fps) / 4;
+      now.packets += 100;
+      now.sendDelay += 100 * delay;
       now.bitrate = bitrate;
       const size = picker.next({ ...now });
       if (size !== (sizes.at(-1) ?? -1)) sizes.push(size);
@@ -91,6 +104,44 @@ describe("SizePicker", () => {
   });
 });
 
+describe("SizePicker with H.264", () => {
+  it("settles for a second before each step up", () => {
+    const run = stream({ h264: true });
+    expect(run(0.75, { bitrate: 3e6, qp: 30 })).toEqual([0]);
+    expect(run(1, { bitrate: 3e6, qp: 30 })).toEqual([0, 1]);
+  });
+
+  it("shrinks when the picture stays blurry at 60 FPS", () => {
+    const run = stream({ h264: true });
+    run(5, { bitrate: 6e6, qp: 30 });
+    expect(run(2, { bitrate: 3e6, qp: 45 })).toEqual([2]);
+    expect(run(2, { bitrate: 3e6, qp: 45 })).toEqual([2, 1]);
+    expect(run(10, { bitrate: 2.4e6, qp: 34 })).toEqual([1]);
+    expect(run(4, { bitrate: 1.2e6, qp: 48 })).toEqual([1, 0]);
+  });
+
+  it("shrinks when packets keep waiting, even if the picture claims to be sharp", () => {
+    const run = stream({ h264: true });
+    run(5, { bitrate: 6e6, qp: 30 });
+    expect(run(4, { bitrate: 3e6, qp: 35, fps: 25, delay: 0.7 })).toEqual([2, 1]);
+    expect(run(10, { bitrate: 3e6, qp: 35 })).toEqual([1]);
+  });
+
+  it("ignores a short blur after one big frame", () => {
+    const run = stream({ h264: true });
+    run(5, { bitrate: 6e6, qp: 30 });
+    run(2, { bitrate: 4e6, qp: 51 });
+    expect(run(2, { bitrate: 4e6, qp: 35 })).toEqual([2]);
+    expect(run(2, { bitrate: 4e6, qp: 51 })).toEqual([2]);
+  });
+
+  it("keeps full size on a fast link, however busy the picture is", () => {
+    const run = stream({ h264: true });
+    run(5, { bitrate: 6e6, qp: 30 });
+    expect(run(10, { bitrate: 6e6, qp: 50 })).toEqual([2]);
+  });
+});
+
 const report = (encoded: number, bitrate: number) =>
   new Map<string, object>([
     ["S", { type: "media-source", frames: encoded * 2 }],
@@ -110,72 +161,5 @@ describe("progress", () => {
       maxQp: 127,
       bitrate: 2e6,
     });
-  });
-});
-
-describe("StreamSize", () => {
-  beforeEach(() => {
-    vi.useFakeTimers();
-    vi.stubGlobal("window", globalThis);
-  });
-  afterEach(() => {
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-  });
-
-  const track = () =>
-    ({ getSettings: () => ({ width: 1920, height: 1080 }) }) as unknown as MediaStreamTrack;
-  const fakeSender = (bitrate: () => number) => {
-    const scales: (number | undefined)[] = [];
-    let encoded = 0;
-    const sender = {
-      getParameters: () => ({ encodings: [{}] }),
-      setParameters: (p: RTCRtpSendParameters) => {
-        scales.push(p.encodings[0]?.scaleResolutionDownBy);
-        return Promise.resolve();
-      },
-      getStats: () => Promise.resolve(report((encoded += 10), bitrate())),
-    } as unknown as RTCRtpSender;
-    return { sender, scales };
-  };
-
-  it("starts small and grows with the speed", async () => {
-    let bitrate = 1e6;
-    const { sender, scales } = fakeSender(() => bitrate);
-    const start = new StreamSize();
-    start.begin(sender, track());
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(scales).toEqual([3]);
-    bitrate = 3e6;
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(scales).toEqual([3, 1.5]);
-    bitrate = 5e6;
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(scales).toEqual([3, 1.5, 1]);
-  });
-
-  it("doesn't shrink again when the same stream is routed again", async () => {
-    const { sender, scales } = fakeSender(() => 5e6);
-    const start = new StreamSize();
-    const screen = track();
-    start.begin(sender, screen);
-    await vi.advanceTimersByTimeAsync(3000);
-    start.begin(sender, screen);
-    expect(scales).toEqual([3, 1]);
-    start.begin(sender, track());
-    expect(scales).toEqual([3, 1, 3]);
-  });
-
-  it("leaves the old link alone after a switch", async () => {
-    const server = fakeSender(() => 5e6);
-    const direct = fakeSender(() => 5e6);
-    const start = new StreamSize();
-    const screen = track();
-    start.begin(server.sender, screen);
-    start.begin(direct.sender, screen);
-    await vi.advanceTimersByTimeAsync(3000);
-    expect(server.scales).toEqual([3]);
-    expect(direct.scales).toEqual([3, 1]);
-    start.stop();
   });
 });

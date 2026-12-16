@@ -1,11 +1,15 @@
 const SIZES = [640 * 360, 1280 * 720, Infinity];
 const FULL = SIZES.length - 1;
-const CHECK_MS = 250;
 const FRAMES = 5;
 const MEDIUM_BITRATE = 2_500_000;
 const FULL_BITRATE = 5_000_000;
 const EASY = 0.4;
 const HARD = 0.7;
+const BLURRY = 0.78;
+const QUEUED_S = 0.15;
+const STRUGGLE_MS = 2_500;
+const H264_SETTLE_MS = 1_000;
+const H264_MEDIUM_BITRATE = 1_600_000;
 const WINDOW_MS = 1_500;
 const MOVING_FPS = 15;
 const HOLD_MS = 5_000;
@@ -18,11 +22,21 @@ export interface Progress {
   encoded: number;
   qp: number;
   maxQp: number;
+  packets: number;
+  sendDelay: number;
   bitrate: number;
+  h264: boolean;
+  onCard: boolean | null;
+  encoder: string;
 }
 
 export function scaleFor({ width = 1920, height = 1080 }: MediaTrackSettings, size: number) {
   return Math.max(1, Math.sqrt((width * height) / (SIZES[size] ?? Infinity)));
+}
+
+function sizeFor(bitrate: number) {
+  if (bitrate >= FULL_BITRATE) return FULL;
+  return bitrate >= MEDIUM_BITRATE ? 1 : 0;
 }
 
 export class SizePicker {
@@ -31,17 +45,39 @@ export class SizePicker {
   private changedAt = 0;
   private hold = HOLD_MS;
   private holdUntil = 0;
+  private strugglingSince: number | null = null;
 
   next(now: Progress) {
-    const size = this.choking(now) ? this.shrink(now) : this.grow(now);
+    const size = this.struggling(now) || this.choking(now) ? this.shrink(now) : this.grow(now);
     if (size !== this.size) {
       this.size = size;
       this.changedAt = now.at;
       this.history = [];
+      this.strugglingSince = null;
     }
     this.history.push(now);
     while ((this.history[2]?.at ?? Infinity) <= now.at - WINDOW_MS) this.history.splice(1, 1);
     return size;
+  }
+
+  // INVARIANT: a graphics card blurs frames or queues packets instead of dropping frames. Some Intel cards hide the blur, so check both.
+  private struggling(now: Progress) {
+    const before = this.history.at(-1);
+    if (!now.h264 || !before || this.size === 0) {
+      this.strugglingSince = null;
+      return false;
+    }
+    const frames = now.encoded - before.encoded;
+    const packets = now.packets - before.packets;
+    if (frames <= 0 && packets <= 0) return false;
+    const blurry =
+      this.size > sizeFor(now.bitrate) &&
+      frames > 0 &&
+      (now.qp - before.qp) / frames >= BLURRY * now.maxQp;
+    const queued = packets > 0 && (now.sendDelay - before.sendDelay) / packets >= QUEUED_S;
+    if (blurry || queued) this.strugglingSince ??= now.at;
+    else this.strugglingSince = null;
+    return this.strugglingSince !== null && now.at - this.strugglingSince >= STRUGGLE_MS;
   }
 
   private choking(now: Progress) {
@@ -57,7 +93,7 @@ export class SizePicker {
     if (now.at - this.changedAt > MAX_HOLD_MS) this.hold = HOLD_MS;
     this.holdUntil = now.at + this.hold;
     this.hold = Math.min(this.hold * 2, MAX_HOLD_MS);
-    return now.bitrate < MEDIUM_BITRATE ? 0 : this.size - 1;
+    return now.bitrate < (now.h264 ? H264_MEDIUM_BITRATE : MEDIUM_BITRATE) ? 0 : this.size - 1;
   }
 
   private grow(now: Progress) {
@@ -69,58 +105,12 @@ export class SizePicker {
     if (sent <= 0) return this.size;
     if (recent === 0) return now.captured === before.captured ? FULL : this.size;
     if (sent < FRAMES || now.at < this.holdUntil) return this.size;
-    if (now.bitrate >= FULL_BITRATE) return FULL;
+    if (now.h264 && now.at - first.at < H264_SETTLE_MS) return this.size;
+    const fits = sizeFor(now.bitrate);
+    if (fits === FULL) return FULL;
     const easy = (now.qp - before.qp) / recent <= EASY * now.maxQp;
-    const fits = now.bitrate >= MEDIUM_BITRATE ? 1 : 0;
     return Math.min(FULL, Math.max(this.size + (easy ? 1 : 0), fits));
   }
-}
-
-// WARN: Chrome guesses a low speed for new streams. Starting at full size drops most frames.
-export class StreamSize {
-  private sender: RTCRtpSender | null = null;
-  private track: MediaStreamTrack | null = null;
-  private timer = 0;
-
-  begin(sender: RTCRtpSender, track: MediaStreamTrack) {
-    if (this.sender === sender && this.track === track) return;
-    this.stop();
-    this.sender = sender;
-    this.track = track;
-    void limit(sender, scaleFor(track.getSettings(), 0));
-    this.follow(sender, track);
-  }
-
-  stop() {
-    window.clearInterval(this.timer);
-    this.sender = this.track = null;
-  }
-
-  private follow(sender: RTCRtpSender, track: MediaStreamTrack) {
-    const picker = new SizePicker();
-    let reading = false;
-    const timer = window.setInterval(async () => {
-      if (reading) return;
-      reading = true;
-      const now = await sender.getStats().then(progress, () => null);
-      reading = false;
-      if (!now || this.timer !== timer || this.sender !== sender || this.track !== track) return;
-      const size = picker.size;
-      if (picker.next(now) !== size) void limit(sender, scaleFor(track.getSettings(), picker.size));
-    }, CHECK_MS);
-    this.timer = timer;
-  }
-}
-
-async function limit(sender: RTCRtpSender, scale: number) {
-  const params = sender.getParameters();
-  const encoding = params.encodings[0] ?? {};
-  encoding.maxBitrate = 8_000_000;
-  encoding.maxFramerate = 60;
-  encoding.scaleResolutionDownBy = scale;
-  params.encodings = [encoding, ...params.encodings.slice(1)];
-  params.degradationPreference = "maintain-framerate";
-  await sender.setParameters(params).catch((e: unknown) => console.warn("setParameters", e));
 }
 
 interface Stat {
@@ -128,9 +118,13 @@ interface Stat {
   frames?: number;
   framesEncoded?: number;
   qpSum?: number;
+  packetsSent?: number;
+  totalPacketSendDelay?: number;
   availableOutgoingBitrate?: number;
   codecId?: string;
   mimeType?: string;
+  powerEfficientEncoder?: boolean;
+  encoderImplementation?: string;
 }
 
 export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport): Progress {
@@ -140,21 +134,32 @@ export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport):
     encoded: 0,
     qp: 0,
     maxQp: 255,
+    packets: 0,
+    sendDelay: 0,
     bitrate: 0,
+    h264: false,
+    onCard: null,
+    encoder: "",
   };
-  const codecs = new Map<string, number>();
+  const codecs = new Map<string, string>();
   let codec = "";
   report.forEach((s: Stat, id) => {
     if (s.type === "outbound-rtp") {
       now.encoded = s.framesEncoded ?? 0;
       now.qp = s.qpSum ?? 0;
+      now.packets = s.packetsSent ?? 0;
+      now.sendDelay = s.totalPacketSendDelay ?? 0;
+      now.onCard = s.powerEfficientEncoder ?? null;
+      now.encoder = s.encoderImplementation ?? "";
       codec = s.codecId ?? "";
     }
     if (s.type === "media-source") now.captured = s.frames ?? 0;
-    if (s.type === "codec") codecs.set(id, MAX_QP[s.mimeType ?? ""] ?? 255);
+    if (s.type === "codec") codecs.set(id, s.mimeType ?? "");
     if (s.type === "candidate-pair")
       now.bitrate = Math.max(now.bitrate, s.availableOutgoingBitrate ?? 0);
   });
-  now.maxQp = codecs.get(codec) ?? 255;
+  const format = codecs.get(codec) ?? "";
+  now.maxQp = MAX_QP[format] ?? 255;
+  now.h264 = format === "video/H264";
   return now;
 }
