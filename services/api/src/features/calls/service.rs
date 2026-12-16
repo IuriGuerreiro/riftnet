@@ -5,6 +5,7 @@ use common::snowflake::Snowflake;
 use protocol::Message as _;
 use protocol::v1::{self, Envelope, envelope::Payload};
 
+use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
     Call, CallState, ControlAction, ControlError, EndReason, P2pAction, P2pError, Participant,
@@ -27,6 +28,7 @@ pub struct CallService {
     media: Arc<dyn MediaClient>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
+    h264: bool,
 }
 
 impl CallService {
@@ -37,6 +39,7 @@ impl CallService {
         media: Arc<dyn MediaClient>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
+        h264: bool,
     ) -> Self {
         Self {
             store,
@@ -45,6 +48,7 @@ impl CallService {
             media,
             events,
             ids,
+            h264,
         }
     }
 
@@ -168,6 +172,11 @@ impl CallService {
             return Err(already_in());
         }
 
+        let h264 = if self.h264 {
+            H264::offered(&sdp_offer)
+        } else {
+            H264::None
+        };
         let (peer_id, answer) = self.media.join(call_id, me, sdp_offer).await.map_err(|e| {
             tracing::warn!(error = %e, "media join failed");
             ApiError::bad_request("media_unavailable", "could not connect to the media server")
@@ -182,6 +191,7 @@ impl CallService {
             controllable: false,
             laser: false,
             share_id: 0,
+            h264,
         };
         let activate = call.caller_id != me;
         let call = match self
@@ -735,6 +745,13 @@ mod tests {
     fn setup_with_members(
         members: Vec<i64>,
     ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
+        setup_with(members, true)
+    }
+
+    fn setup_with(
+        members: Vec<i64>,
+        h264: bool,
+    ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
         let events = Arc::new(FakeEvents::default());
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
@@ -744,6 +761,7 @@ mod tests {
             media.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
+            h264,
         ));
         (svc, events, media)
     }
@@ -888,6 +906,7 @@ mod tests {
             controllable: false,
             laser: false,
             share_id: 0,
+            h264: H264::None,
         };
         assert!(store.add_participant(call.id, p(20), true).await.is_ok());
         assert_eq!(
@@ -1329,6 +1348,25 @@ mod tests {
         let call = svc.start(ALICE, DM).await.unwrap();
         svc.end_dm_call(ALICE, EVE).await;
         assert!(svc.store.get(call.id).await.is_some());
+    }
+
+    #[tokio::test]
+    async fn h264_follows_who_is_in_the_call_and_the_switch() {
+        let main = "a=fmtp:1 packetization-mode=1;profile-level-id=4d001f\r\n";
+        let high = format!("{main}a=fmtp:2 packetization-mode=1;profile-level-id=64001f\r\n");
+        for on in [true, false] {
+            let expect = |h264| if on { h264 } else { H264::None };
+            let (svc, _, _) = setup_with(vec![ALICE, BOB, EVE], on);
+            let id = svc.start(ALICE, DM).await.unwrap().id;
+            let (call, _) = svc.join(ALICE, 1, 10, id, high.clone()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::High));
+            let (call, _) = svc.join(BOB, 2, 20, id, main.into()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+            let (call, _) = svc.join(EVE, 3, 30, id, "offer".into()).await.unwrap();
+            assert_eq!(call.h264(), H264::None);
+            let call = svc.leave(EVE, 30, id).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+        }
     }
 
     async fn joined_dm() -> (Arc<CallService>, i64) {

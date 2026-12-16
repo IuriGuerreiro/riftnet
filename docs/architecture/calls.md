@@ -101,7 +101,7 @@ Client ↔ api: `proto/v1/calls.proto`. **Envelope fields 100–139 are reserved
 | 131 | `CallUpdated {call}` | push: accepted, someone joined/left |
 | 133 | `CallEnded {call_id, conversation_id, reason}` | push: `hangup`, `declined`, `missed` |
 
-`Call` = `{id, conversation_id, caller_id, state (ringing/active), participant_ids}`.
+`Call` = `{id, conversation_id, caller_id, state (ringing/active), participant_ids}`. Plus `h264`: see [H.264](#h264).
 Free for later: 104 (renegotiate, for 3+ people), 106 (mute status), 132.
 
 api ↔ media (internal, NATS): `proto/v1/media.proto`.
@@ -184,6 +184,21 @@ Not done yet: native video *rendering* in Tauri, macOS (untested, no Mac), Wayla
 - SFU needs: forward video, pick simulcast layer per viewer, react to **PLI/FIR** (viewer asks "send me a full frame"), pass **TWCC** feedback (bandwidth estimate). str0m supports these; we write the layer-picking logic.
 - Desktop: native capture (DXGI / ScreenCaptureKit / PipeWire) → HW encoder → libwebrtc as a custom video source. This is the gate prototype.
 - Contentful mode: set `contentHint = "detail"` / degradation preference "maintain-framerate" for games.
+
+### H.264
+
+Screen shares use H.264 on the graphics card when they can, and VP8 on the processor otherwise. `Call.h264` says which H.264 everyone in the call can play:
+
+| Value | Who is in the call | Sender may use |
+|---|---|---|
+| `HIGH` | only apps that offer High (e.g. Chrome on Windows with a graphics card) | High or Main |
+| `MAIN` | someone without High (e.g. Chrome on Linux) | Main |
+| `NONE` | someone without both, or `H264=off` | VP8 only |
+
+- The api reads this from each person's `call_join` offer and sends it with every `CallUpdated`. It covers peer-to-peer calls too, as both people joined through the server first.
+- **Never use baseline H.264.** Chrome encodes it on the processor: 9 FPS at 3 Mbps, where the card holds 60.
+- **Off switch:** set `H264=off` on the api and restart it. Use it for a licence problem or a driver bug.
+- The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
 
 ## 8b. Share Play (remote control, v1)
 

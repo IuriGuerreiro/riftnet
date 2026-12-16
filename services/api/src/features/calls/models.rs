@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use super::h264::H264;
+
 pub const RING_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -25,6 +27,7 @@ pub struct Participant {
     pub controllable: bool,
     pub laser: bool,
     pub share_id: i64,
+    pub h264: H264,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -121,6 +124,11 @@ impl Call {
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    pub fn h264(&self) -> H264 {
+        let plays = self.participants.iter().map(|p| p.h264);
+        plays.min().unwrap_or_default()
     }
 
     fn joined(&self, user_id: i64, connection_id: u64) -> Option<&Participant> {
@@ -359,6 +367,7 @@ mod tests {
             controllable: sharing,
             laser: sharing,
             share_id: if sharing { 7 } else { 0 },
+            h264: H264::High,
         }
     }
 
@@ -395,6 +404,19 @@ mod tests {
             },
             id,
         )
+    }
+
+    #[test]
+    fn h264_is_what_everyone_plays() {
+        let mut c = call();
+        assert_eq!(c.h264(), H264::High);
+        c.participants[1].h264 = H264::Main;
+        assert_eq!(c.h264(), H264::Main);
+        c.participants.push(participant(OTHER, false));
+        c.participants[2].h264 = H264::None;
+        assert_eq!(c.h264(), H264::None);
+        c.participants.clear();
+        assert_eq!(c.h264(), H264::None);
     }
 
     #[test]

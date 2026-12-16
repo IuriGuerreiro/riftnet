@@ -124,6 +124,7 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         attachment_max_bytes: 1024 * 1024,
         attachment_ttl_hours: 1,
         rate_limits: true,
+        h264: true,
         smtp_url: None,
         mail_from: "Riftnet <test@localhost>".into(),
     };

@@ -23,6 +23,7 @@ pub struct Config {
     pub attachment_max_bytes: i64,
     pub attachment_ttl_hours: u64,
     pub rate_limits: bool,
+    pub h264: bool,
     pub smtp_url: Option<String>,
     pub mail_from: String,
 }
@@ -67,6 +68,7 @@ impl Config {
             attachment_max_bytes: env_or("ATTACHMENT_MAX_BYTES", "104857600").parse()?,
             attachment_ttl_hours: env_or("ATTACHMENT_TTL_HOURS", "168").parse()?,
             rate_limits: parse_switch("RATE_LIMITS", &env_or("RATE_LIMITS", "on"))?,
+            h264: parse_switch("H264", &env_or("H264", "on"))?,
             cors_origins: env_or(
                 "CORS_ORIGINS",
                 "http://localhost:7104,http://127.0.0.1:7104,https://server.tailcbbc1b.ts.net:7103,tauri://localhost,http://tauri.localhost,app://riftnet",

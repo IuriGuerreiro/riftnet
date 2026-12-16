@@ -8,6 +8,13 @@ enum CallState {
   CALL_STATE_ACTIVE = 2;
 }
 
+// The best H.264 everyone in the call can play. NONE = send VP8.
+enum CallH264 {
+  CALL_H264_NONE = 0; // also while the server has H.264 turned off
+  CALL_H264_MAIN = 1;
+  CALL_H264_HIGH = 2; // Main plays too
+}
+
 message Call {
   uint64 id = 1;
   uint64 conversation_id = 2;
@@ -23,6 +30,7 @@ message Call {
   repeated uint64 laser_user_ids = 9;
   // Peer-to-peer consent (1:1 calls only). Unset = media stays on the server.
   CallP2pState p2p = 11;
+  CallH264 h264 = 12;
 }
 
 message CallP2pState {
