@@ -37,6 +37,7 @@ impl From<&Call> for v1::Call {
                 request_id: p.request_id as u64,
                 accepted: p.accepted,
             }),
+            h264: c.h264() as i32,
         }
     }
 }

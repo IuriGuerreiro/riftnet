@@ -167,6 +167,7 @@ pub async fn build(
         media.clone(),
         events.clone(),
         ids.clone(),
+        config.h264,
     ));
     {
         let calls = calls.clone();

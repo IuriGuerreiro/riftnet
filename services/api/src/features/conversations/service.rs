@@ -671,6 +671,7 @@ mod tests {
                 Arc::new(NoMedia),
                 events.clone(),
                 Arc::new(Snowflake::new(1)),
+                true,
             )),
         );
         Setup {
