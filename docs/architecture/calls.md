@@ -200,6 +200,7 @@ Screen shares use H.264 on the graphics card when they can, and VP8 on the proce
 - **Off switch:** set `H264=off` on the api and restart it. Use it for a licence problem or a driver bug.
 - The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
 - The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at 1080p60. If not, it sends VP8.
+- **Chrome on Windows ends up on VP8.** Its default encoder there (D3D12) makes moving 3D pictures blocky and delays them by up to 0.5 s. Its name is only known once a stream runs, so the first stream starts with it and leaves within about half a second. Later streams skip it until the app reloads. The desktop app (Electron 39) uses Media Foundation instead, which is fine. Check this again when Electron is updated.
 - It switches format during a stream, without a new offer, when someone joins or leaves who plays less or more.
 - It goes back to VP8 for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
 

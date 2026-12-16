@@ -27,6 +27,7 @@ export interface Progress {
   bitrate: number;
   h264: boolean;
   onCard: boolean | null;
+  encoder: string;
 }
 
 export function scaleFor({ width = 1920, height = 1080 }: MediaTrackSettings, size: number) {
@@ -123,6 +124,7 @@ interface Stat {
   codecId?: string;
   mimeType?: string;
   powerEfficientEncoder?: boolean;
+  encoderImplementation?: string;
 }
 
 export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport): Progress {
@@ -137,6 +139,7 @@ export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport):
     bitrate: 0,
     h264: false,
     onCard: null,
+    encoder: "",
   };
   const codecs = new Map<string, string>();
   let codec = "";
@@ -147,6 +150,7 @@ export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport):
       now.packets = s.packetsSent ?? 0;
       now.sendDelay = s.totalPacketSendDelay ?? 0;
       now.onCard = s.powerEfficientEncoder ?? null;
+      now.encoder = s.encoderImplementation ?? "";
       codec = s.codecId ?? "";
     }
     if (s.type === "media-source") now.captured = s.frames ?? 0;

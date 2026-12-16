@@ -1,5 +1,5 @@
 import { progress, scaleFor, SizePicker } from "./streamSize";
-import { cardProfiles, CardWatch, pickCodec, type Profile } from "./videoCodec";
+import { badEncoder, cardProfiles, CardWatch, pickCodec, type Profile } from "./videoCodec";
 
 const CHECK_MS = 250;
 
@@ -59,8 +59,10 @@ export class StreamTuner {
       if (!now || this.timer !== timer || this.sender !== sender || this.track !== track) return;
       const broken = !this.cardFailed && watch.broken(now);
       if (broken) this.cardFailed = true;
+      const bad = this.card.size > 0 && badEncoder(now);
+      if (bad) this.card = new Set();
       const { size } = this.picker;
-      if (this.picker.next(now) !== size || broken) this.apply();
+      if (this.picker.next(now) !== size || broken || bad) this.apply();
     }, CHECK_MS);
     this.timer = timer;
   }

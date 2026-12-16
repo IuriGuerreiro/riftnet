@@ -37,6 +37,10 @@ export async function cardProfiles(): Promise<ReadonlySet<Profile>> {
   return found;
 }
 
+// WARN: Chrome on Windows picks this encoder by default. It turns moving 3D pictures blocky and delays them, worse than VP8. Its name is only known once a stream runs.
+export const badEncoder = (now: Progress) =>
+  now.h264 && now.encoder.startsWith("D3D12VideoEncodeAccelerator");
+
 export class CardWatch {
   private offCardSince: number | null = null;
   private last: Progress | null = null;

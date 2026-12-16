@@ -83,7 +83,7 @@ describe("StreamTuner", () => {
     mimeType: "video/H264",
     sdpFmtpLine: "packetization-mode=1;profile-level-id=640034",
   };
-  const cardSender = ({ onCard = true, fails = false } = {}) => {
+  const cardSender = ({ onCard = true, fails = false, encoder = "" } = {}) => {
     vi.stubGlobal("navigator", {
       mediaCapabilities: {
         encodingInfo: () => Promise.resolve({ supported: true, powerEfficient: true }),
@@ -116,6 +116,7 @@ describe("StreamTuner", () => {
           ...stats.get("O"),
           qpSum: encoded * 30,
           powerEfficientEncoder: type !== VP8.mimeType && onCard,
+          encoderImplementation: encoder,
         });
         return Promise.resolve(stats);
       },
@@ -137,6 +138,22 @@ describe("StreamTuner", () => {
     tuner.allow(["high", "main"]);
     await vi.advanceTimersByTimeAsync(1000);
     expect(used).toEqual(["video/H264", "video/VP8", "video/H264"]);
+    tuner.stop();
+  });
+
+  it("leaves Chrome's blocky encoder at once, and skips it for later streams", async () => {
+    const { sender, used, scales } = cardSender({ encoder: "D3D12VideoEncodeAccelerator" });
+    const tuner = new StreamTuner();
+    tuner.allow(["high"]);
+    await vi.advanceTimersByTimeAsync(0);
+    tuner.begin(sender, track());
+    await vi.advanceTimersByTimeAsync(600);
+    expect(used).toEqual(["video/H264", "video/VP8"]);
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(scales.at(-1)).toBe(1);
+    tuner.begin(sender, track());
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(used).toEqual(["video/H264", "video/VP8"]);
     tuner.stop();
   });
 
