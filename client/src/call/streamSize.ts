@@ -5,9 +5,15 @@ const FRAMES = 5;
 const MEDIUM_BITRATE = 2_500_000;
 const FULL_BITRATE = 5_000_000;
 const EASY = 0.4;
+const HARD = 0.7;
+const WINDOW_MS = 1_500;
+const MOVING_FPS = 15;
+const HOLD_MS = 5_000;
+const MAX_HOLD_MS = 20_000;
 const MAX_QP: Record<string, number> = { "video/VP8": 127, "video/H264": 51 };
 
 export interface Progress {
+  at: number;
   captured: number;
   encoded: number;
   qp: number;
@@ -19,19 +25,59 @@ export function scaleFor({ width = 1920, height = 1080 }: MediaTrackSettings, si
   return Math.max(1, Math.sqrt((width * height) / (SIZES[size] ?? Infinity)));
 }
 
-export function nextSize(size: number, first: Progress, before: Progress, now: Progress) {
-  const sent = now.encoded - first.encoded;
-  const recent = now.encoded - before.encoded;
-  if (sent <= 0) return size;
-  if (recent === 0) return now.captured === before.captured ? FULL : size;
-  if (sent < FRAMES) return size;
-  if (now.bitrate >= FULL_BITRATE) return FULL;
-  const easy = (now.qp - before.qp) / recent <= EASY * now.maxQp;
-  return Math.min(FULL, Math.max(size + (easy ? 1 : 0), now.bitrate >= MEDIUM_BITRATE ? 1 : 0));
+export class SizePicker {
+  size = 0;
+  private history: Progress[] = [];
+  private changedAt = 0;
+  private hold = HOLD_MS;
+  private holdUntil = 0;
+
+  next(now: Progress) {
+    const size = this.choking(now) ? this.shrink(now) : this.grow(now);
+    if (size !== this.size) {
+      this.size = size;
+      this.changedAt = now.at;
+      this.history = [];
+    }
+    this.history.push(now);
+    while ((this.history[2]?.at ?? Infinity) <= now.at - WINDOW_MS) this.history.splice(1, 1);
+    return size;
+  }
+
+  private choking(now: Progress) {
+    const then = this.history.findLast((p) => now.at - p.at >= WINDOW_MS);
+    if (!then || this.size === 0) return false;
+    const captured = now.captured - then.captured;
+    const sent = now.encoded - then.encoded;
+    if (captured < (MOVING_FPS * (now.at - then.at)) / 1000 || sent >= captured / 3) return false;
+    return sent === 0 || (now.qp - then.qp) / sent >= HARD * now.maxQp;
+  }
+
+  private shrink(now: Progress) {
+    if (now.at - this.changedAt > MAX_HOLD_MS) this.hold = HOLD_MS;
+    this.holdUntil = now.at + this.hold;
+    this.hold = Math.min(this.hold * 2, MAX_HOLD_MS);
+    return now.bitrate < MEDIUM_BITRATE ? 0 : this.size - 1;
+  }
+
+  private grow(now: Progress) {
+    const first = this.history[0];
+    const before = this.history.at(-1);
+    if (!first || !before) return this.size;
+    const sent = now.encoded - first.encoded;
+    const recent = now.encoded - before.encoded;
+    if (sent <= 0) return this.size;
+    if (recent === 0) return now.captured === before.captured ? FULL : this.size;
+    if (sent < FRAMES || now.at < this.holdUntil) return this.size;
+    if (now.bitrate >= FULL_BITRATE) return FULL;
+    const easy = (now.qp - before.qp) / recent <= EASY * now.maxQp;
+    const fits = now.bitrate >= MEDIUM_BITRATE ? 1 : 0;
+    return Math.min(FULL, Math.max(this.size + (easy ? 1 : 0), fits));
+  }
 }
 
 // WARN: Chrome guesses a low speed for new streams. Starting at full size drops most frames.
-export class StreamStart {
+export class StreamSize {
   private sender: RTCRtpSender | null = null;
   private track: MediaStreamTrack | null = null;
   private timer = 0;
@@ -41,9 +87,8 @@ export class StreamStart {
     this.stop();
     this.sender = sender;
     this.track = track;
-    const screen = track.getSettings();
-    void limit(sender, scaleFor(screen, 0));
-    if (scaleFor(screen, 0) > 1) this.grow(sender, track, screen);
+    void limit(sender, scaleFor(track.getSettings(), 0));
+    this.follow(sender, track);
   }
 
   stop() {
@@ -51,10 +96,8 @@ export class StreamStart {
     this.sender = this.track = null;
   }
 
-  private grow(sender: RTCRtpSender, track: MediaStreamTrack, screen: MediaTrackSettings) {
-    let size = 0;
-    let first: Progress | null = null;
-    let before: Progress | null = null;
+  private follow(sender: RTCRtpSender, track: MediaStreamTrack) {
+    const picker = new SizePicker();
     let reading = false;
     const timer = window.setInterval(async () => {
       if (reading) return;
@@ -62,16 +105,8 @@ export class StreamStart {
       const now = await sender.getStats().then(progress, () => null);
       reading = false;
       if (!now || this.timer !== timer || this.sender !== sender || this.track !== track) return;
-      const next = first && before ? nextSize(size, first, before, now) : size;
-      if (next !== size) {
-        size = next;
-        first = now;
-        const scale = scaleFor(screen, size);
-        if (scale === 1) window.clearInterval(timer);
-        void limit(sender, scale);
-      }
-      first ??= now;
-      before = now;
+      const size = picker.size;
+      if (picker.next(now) !== size) void limit(sender, scaleFor(track.getSettings(), picker.size));
     }, CHECK_MS);
     this.timer = timer;
   }
@@ -99,7 +134,14 @@ interface Stat {
 }
 
 export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport): Progress {
-  const now: Progress = { captured: 0, encoded: 0, qp: 0, maxQp: 255, bitrate: 0 };
+  const now: Progress = {
+    at: performance.now(),
+    captured: 0,
+    encoded: 0,
+    qp: 0,
+    maxQp: 255,
+    bitrate: 0,
+  };
   const codecs = new Map<string, number>();
   let codec = "";
   report.forEach((s: Stat, id) => {
