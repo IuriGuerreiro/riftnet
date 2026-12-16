@@ -27,8 +27,9 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
-import { StreamSize } from "../call/streamSize";
+import { StreamTuner } from "../call/streamTuner";
 import { suppressionNotice } from "../call/suppression";
+import type { Profile } from "../call/videoCodec";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
@@ -37,6 +38,7 @@ import {
   CallControlAction,
   CallControlSchema,
   CallDeclineSchema,
+  CallH264,
   CallJoinSchema,
   CallLeaveSchema,
   CallP2pAction,
@@ -106,7 +108,12 @@ let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
 let onAir: MediaStream | null = null;
-const streamSize = new StreamSize();
+const streamTuner = new StreamTuner();
+const PLAYABLE: Partial<Record<CallH264, Profile[]>> = {
+  [CallH264.NONE]: [],
+  [CallH264.MAIN]: ["main"],
+  [CallH264.HIGH]: ["high", "main"],
+};
 let direct: DirectLink | null = null;
 let directScreen: MediaStream | null = null;
 let stun: string | undefined;
@@ -262,7 +269,7 @@ function hangUpMedia() {
   stopShortcutEvents = undefined;
   resetPushToTalk();
   closeDirect();
-  streamSize.stop();
+  streamTuner.stop();
   pc?.close();
   mic?.close();
   for (const t of screen?.getTracks() ?? []) t.stop();
@@ -779,8 +786,8 @@ async function routeMedia() {
     video: onAir?.getVideoTracks()[0],
     stream: onAir?.getAudioTracks()[0],
   };
-  if (active.video && tracks.video) streamSize.begin(active.video, tracks.video);
-  else streamSize.stop();
+  if (active.video && tracks.video) streamTuner.begin(active.video, tracks.video);
+  else streamTuner.stop();
   const sent = SLOTS.map(async (slot) => active[slot]?.replaceTrack(tracks[slot] ?? null));
   for (const slot of SLOTS) idle?.[slot]?.replaceTrack(null).catch(() => {});
   await Promise.all(sent);
@@ -989,6 +996,8 @@ function refreshMicrophone(allowDefault = false) {
 }
 
 useCalls.subscribe((state, previous) => {
+  if (state.current !== previous.current && state.current)
+    streamTuner.allow(PLAYABLE[state.current.h264] ?? []);
   if (state.current !== previous.current) syncDirect(state.current);
   if (state.current?.sharingUserIds.length) direct?.cancelNetworkTest();
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();

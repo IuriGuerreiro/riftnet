@@ -199,6 +199,9 @@ Screen shares use H.264 on the graphics card when they can, and VP8 on the proce
 - **Never use baseline H.264.** Chrome encodes it on the processor: 9 FPS at 3 Mbps, where the card holds 60.
 - **Off switch:** set `H264=off` on the api and restart it. Use it for a licence problem or a driver bug.
 - The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
+- The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at 1080p60. If not, it sends VP8.
+- It switches format during a stream, without a new offer, when someone joins or leaves who plays less or more.
+- It goes back to VP8 for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
 
 ## 8b. Share Play (remote control, v1)
 
@@ -243,12 +246,14 @@ Both people must agree before either learns the other's IP address. Then voice, 
 - **Speed:** each side in turn sends up to 50 Mbps for about 2 s. One data channel slows down hard after any loss, so the test opens 4 temporary connections and scores the best 300 ms.
 - WebRTC's own speed estimate isn't used: it was still at about 7 Mbps after 6 s on a fast local link.
 
-**Stream size** (`client/src/call/streamSize.ts`), on both the direct link and the SFU link:
+**Stream size** (`client/src/call/streamSize.ts`, applied by `streamTuner.ts`), on both the direct link and the SFU link:
 
 - Chrome starts each stream at about 0.5 Mbps. A 1080p picture is too big for that, so it dropped to 2–7 fps for several seconds.
 - A stream starts at about 360p. It goes to about 720p once Chrome measures 2.5 Mbps, and to full size at 5 Mbps. It also grows one step when the picture is easy to encode, and goes to full size when the screen stops changing. It checks four times a second.
 - On a slower link, a busy picture stays small and smooth.
 - It shrinks to 720p or 360p when less than a third of the captured frames get sent for 1.5 s at the lowest quality. It then waits 5 s before growing, doubling up to 20 s if it keeps happening.
+- **H.264 needs its own rules.** A card keeps sending 60 FPS on a slow link and blurs the picture or queues packets instead. So it shrinks after 2.5 s of blur on a link too slow for the current size, or of packets waiting 150 ms or more. Some Intel cards hide the blur, hence the second check.
+- A new card encoder makes its first frames several times too big. At 1080p that froze the picture for 1–2 s, so H.264 always starts at 360p, also when a stream switches to it, and stays 1 s at each size.
 - Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
 
 ## 9. Risks / open questions
