@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { CallCard } from "@/call/CallCard";
 import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
-import { PeerRequest } from "@/call/PeerToPeer";
+import { FirewallHelp, PeerRequest } from "@/call/PeerToPeer";
 import { ControlBanner } from "@/call/SharePlay";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
@@ -93,6 +93,7 @@ export function HomePage() {
         <IncomingCall ws={ws} callerName={(id) => nameFor(id)} />
         <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
         <PeerRequest ws={ws} nameFor={(id) => nameFor(id)} />
+        <FirewallHelp ws={ws} />
       </div>
       {!showStage && <StreamPip />}
       {settings && (

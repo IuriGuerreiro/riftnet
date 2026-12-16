@@ -1,9 +1,10 @@
 import { Server, ShieldAlert, Zap } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import type { WsClient } from "@/api/ws";
 import { Button, Modal } from "@/components/form";
 import { cn } from "@/lib/utils";
+import { invoke, isDesktop } from "@/platform/desktop";
 import { CallP2pAction, myId, sendP2p, useCalls } from "@/stores/calls";
 
 import { isTrusted, p2pView, useP2pTrust } from "./p2pTrust";
@@ -224,6 +225,77 @@ function RequestCard({
           </Button>
           <Button size="sm" onClick={() => onAnswer(true, always)}>
             Use peer-to-peer
+          </Button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+type Fix = "idle" | "fixing" | "failed";
+
+export function FirewallHelp({ ws }: { ws: WsClient | null }) {
+  const { call, view } = useP2p();
+  const direct = useCalls((s) => s.direct);
+  const callId = call?.id;
+  const requestId = view.state === "agreed" && direct === "failed" ? view.requestId : undefined;
+  if (!isDesktop || !ws || callId === undefined || requestId === undefined) return null;
+  return (
+    <FirewallCard
+      key={requestId.toString()}
+      onFixed={async () => {
+        await sendP2p(ws, callId, CallP2pAction.STOP, requestId);
+        await sendP2p(ws, callId, CallP2pAction.REQUEST);
+      }}
+    />
+  );
+}
+
+function FirewallCard({ onFixed }: { onFixed: () => Promise<void> }) {
+  const [blocked, setBlocked] = useState(false);
+  const [fix, setFix] = useState<Fix>("idle");
+  const mounted = useRef(false);
+  useEffect(() => {
+    mounted.current = true;
+    invoke("direct_calls_blocked").then(
+      (found) => mounted.current && setBlocked(found === true),
+      (e: unknown) => console.warn("firewall check", e),
+    );
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  if (!blocked) return null;
+
+  const start = async () => {
+    setFix("fixing");
+    const fixed = await invoke("direct_calls_allow").catch(() => false);
+    // INVARIANT: the card closes when this attempt ends, so a late answer must not restart another call.
+    if (!mounted.current) return;
+    if (fixed === true) await onFixed();
+    else setFix("failed");
+  };
+
+  return (
+    <div
+      role="alertdialog"
+      aria-label="Windows is blocking direct calls"
+      className="flex w-full items-start gap-3 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+    >
+      <ShieldAlert className="size-5 shrink-0 text-warning" />
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <p className="text-sm font-semibold">Windows is blocking direct calls</p>
+        <p className="text-sm text-muted-foreground">
+          {fix === "failed"
+            ? "That didn’t work. Your call still goes through the server."
+            : "This may be why you couldn’t connect directly. Riftnet can fix it: Windows will ask for permission to change its firewall, for Riftnet only."}
+        </p>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button size="sm" variant="ghost" onClick={() => setBlocked(false)}>
+            Stay on server
+          </Button>
+          <Button size="sm" disabled={fix === "fixing"} onClick={() => void start()}>
+            {fix === "fixing" ? "Waiting for Windows…" : fix === "failed" ? "Try again" : "Fix it"}
           </Button>
         </div>
       </div>
