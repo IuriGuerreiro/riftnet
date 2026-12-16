@@ -1,14 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-import { nextSize, progress, scaleFor, StreamStart } from "./streamStart";
-
-const at = (encoded: number, qp: number, bitrate: number, captured = encoded) => ({
-  captured,
-  encoded,
-  qp,
-  maxQp: 127,
-  bitrate,
-});
+import { type Progress, progress, scaleFor, SizePicker, StreamSize } from "./streamSize";
 
 describe("scaleFor", () => {
   it("starts near 360p, then 720p, then full size", () => {
@@ -24,34 +16,78 @@ describe("scaleFor", () => {
   });
 });
 
-describe("nextSize", () => {
-  const first = at(100, 0, 500_000);
-  const before = at(110, 1000, 1e6);
+interface Link {
+  fps?: number;
+  captured?: number;
+  qp?: number;
+  bitrate: number;
+}
 
-  it("waits while the picture is hard to send and the link looks slow", () => {
-    expect(nextSize(0, first, before, at(120, 2000, 2.4e6))).toBe(0);
-    expect(nextSize(1, first, before, at(120, 2000, 4.9e6))).toBe(1);
+function stream() {
+  const picker = new SizePicker();
+  const now: Progress = { at: 0, captured: 100, encoded: 100, qp: 0, maxQp: 127, bitrate: 0 };
+  const run = (seconds: number, { fps = 60, captured = 60, qp = 100, bitrate }: Link) => {
+    const sizes: number[] = [];
+    for (let i = 0; i < seconds * 4; i++) {
+      now.at += 250;
+      now.captured += captured / 4;
+      now.encoded += fps / 4;
+      now.qp += (qp * fps) / 4;
+      now.bitrate = bitrate;
+      const size = picker.next({ ...now });
+      if (size !== (sizes.at(-1) ?? -1)) sizes.push(size);
+    }
+    return sizes;
+  };
+  return run;
+}
+
+describe("SizePicker", () => {
+  it("stays small while the picture is hard to send and the link looks slow", () => {
+    expect(stream()(10, { bitrate: 2.4e6 })).toEqual([0]);
   });
 
   it("follows the measured speed and skips 720p on a fast link", () => {
-    expect(nextSize(0, first, before, at(120, 2000, 2.5e6))).toBe(1);
-    expect(nextSize(0, first, before, at(120, 2000, 5e6))).toBe(2);
+    const run = stream();
+    expect(run(2, { bitrate: 2.5e6 })).toEqual([0, 1]);
+    expect(run(2, { bitrate: 5e6 })).toEqual([2]);
+    expect(stream()(2, { bitrate: 5e6 })).toEqual([0, 2]);
   });
 
-  it("needs a few frames of this stream, not of an earlier one", () => {
-    expect(nextSize(0, first, first, at(104, 400, 8e6))).toBe(0);
-  });
-
-  it("grows one step on a slow link when the picture is easy", () => {
-    expect(nextSize(0, first, before, at(120, 1400, 1e6))).toBe(1);
-    expect(nextSize(1, first, before, at(120, 1400, 1e6))).toBe(2);
+  it("grows step by step on a slow link when the picture is easy", () => {
+    expect(stream()(3, { bitrate: 1e6, qp: 40 })).toEqual([0, 1, 2]);
   });
 
   it("goes to full size when the screen is still, but not when frames are stuck", () => {
-    const sent = at(101, 100, 6e5, 101);
-    expect(nextSize(0, first, sent, sent)).toBe(2);
-    expect(nextSize(0, first, sent, at(101, 100, 6e5, 116))).toBe(0);
-    expect(nextSize(0, first, first, first)).toBe(0);
+    const still = stream();
+    still(0.5, { bitrate: 6e5 });
+    expect(still(1, { bitrate: 6e5, fps: 0, captured: 0 }).at(-1)).toBe(2);
+    const stuck = stream();
+    stuck(0.5, { bitrate: 6e5 });
+    expect(stuck(3, { bitrate: 6e5, fps: 0 })).toEqual([0]);
+  });
+
+  it("shrinks when the link slows down, and grows back after a pause", () => {
+    const run = stream();
+    run(5, { bitrate: 6e6 });
+    expect(run(2, { bitrate: 3e6, fps: 4 })).toEqual([2, 1]);
+    expect(run(2, { bitrate: 1.5e6, fps: 4 })).toEqual([1, 0]);
+    expect(run(5, { bitrate: 6e6 })).toEqual([0]);
+    expect(run(10, { bitrate: 6e6 })).toEqual([0, 2]);
+  });
+
+  it("goes straight to the smallest size on a very slow link", () => {
+    const run = stream();
+    run(5, { bitrate: 6e6 });
+    expect(run(2, { bitrate: 1.5e6, fps: 0 })).toEqual([2, 0]);
+  });
+
+  it("keeps full size when frames drop for another reason", () => {
+    const run = stream();
+    run(5, { bitrate: 6e6 });
+    expect(run(5, { bitrate: 6e6, fps: 30 })).toEqual([2]);
+    expect(run(5, { bitrate: 6e6, fps: 10, qp: 50 })).toEqual([2]);
+    expect(run(5, { bitrate: 6e6, fps: 1, captured: 5 })).toEqual([2]);
   });
 });
 
@@ -67,7 +103,7 @@ const report = (encoded: number, bitrate: number) =>
 
 describe("progress", () => {
   it("reads the numbers of our stream", () => {
-    expect(progress(report(10, 2e6))).toEqual({
+    expect(progress(report(10, 2e6))).toMatchObject({
       captured: 20,
       encoded: 10,
       qp: 1000,
@@ -77,7 +113,7 @@ describe("progress", () => {
   });
 });
 
-describe("StreamStart", () => {
+describe("StreamSize", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     vi.stubGlobal("window", globalThis);
@@ -106,7 +142,7 @@ describe("StreamStart", () => {
   it("starts small and grows with the speed", async () => {
     let bitrate = 1e6;
     const { sender, scales } = fakeSender(() => bitrate);
-    const start = new StreamStart();
+    const start = new StreamSize();
     start.begin(sender, track());
     await vi.advanceTimersByTimeAsync(3000);
     expect(scales).toEqual([3]);
@@ -120,7 +156,7 @@ describe("StreamStart", () => {
 
   it("doesn't shrink again when the same stream is routed again", async () => {
     const { sender, scales } = fakeSender(() => 5e6);
-    const start = new StreamStart();
+    const start = new StreamSize();
     const screen = track();
     start.begin(sender, screen);
     await vi.advanceTimersByTimeAsync(3000);
@@ -133,7 +169,7 @@ describe("StreamStart", () => {
   it("leaves the old link alone after a switch", async () => {
     const server = fakeSender(() => 5e6);
     const direct = fakeSender(() => 5e6);
-    const start = new StreamStart();
+    const start = new StreamSize();
     const screen = track();
     start.begin(server.sender, screen);
     start.begin(direct.sender, screen);

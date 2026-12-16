@@ -27,7 +27,7 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
-import { StreamStart } from "../call/streamStart";
+import { StreamSize } from "../call/streamSize";
 import { suppressionNotice } from "../call/suppression";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
@@ -106,7 +106,7 @@ let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
 let onAir: MediaStream | null = null;
-const streamStart = new StreamStart();
+const streamSize = new StreamSize();
 let direct: DirectLink | null = null;
 let directScreen: MediaStream | null = null;
 let stun: string | undefined;
@@ -262,7 +262,7 @@ function hangUpMedia() {
   stopShortcutEvents = undefined;
   resetPushToTalk();
   closeDirect();
-  streamStart.stop();
+  streamSize.stop();
   pc?.close();
   mic?.close();
   for (const t of screen?.getTracks() ?? []) t.stop();
@@ -779,8 +779,8 @@ async function routeMedia() {
     video: onAir?.getVideoTracks()[0],
     stream: onAir?.getAudioTracks()[0],
   };
-  if (active.video && tracks.video) streamStart.begin(active.video, tracks.video);
-  else streamStart.stop();
+  if (active.video && tracks.video) streamSize.begin(active.video, tracks.video);
+  else streamSize.stop();
   const sent = SLOTS.map(async (slot) => active[slot]?.replaceTrack(tracks[slot] ?? null));
   for (const slot of SLOTS) idle?.[slot]?.replaceTrack(null).catch(() => {});
   await Promise.all(sent);
