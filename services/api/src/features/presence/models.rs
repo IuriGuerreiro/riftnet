@@ -30,12 +30,25 @@ pub struct Snapshot {
     pub preference_loaded: bool,
 }
 
+impl From<Status> for v1::PresenceStatus {
+    fn from(status: Status) -> Self {
+        match status {
+            Status::Offline => Self::Offline,
+            Status::Online => Self::Online,
+            Status::Idle => Self::Idle,
+            Status::DoNotDisturb => Self::DoNotDisturb,
+        }
+    }
+}
+
+#[cfg(test)]
 #[derive(Debug, Clone, Copy)]
 pub struct Conn {
     pub expires_at: i64,
     pub idle: bool,
 }
 
+#[cfg(test)]
 pub fn status_of(conns: impl IntoIterator<Item = Conn>, now: i64) -> Status {
     let mut any = false;
     for conn in conns {
@@ -48,17 +61,6 @@ pub fn status_of(conns: impl IntoIterator<Item = Conn>, now: i64) -> Status {
         any = true;
     }
     if any { Status::Idle } else { Status::Offline }
-}
-
-impl From<Status> for v1::PresenceStatus {
-    fn from(status: Status) -> Self {
-        match status {
-            Status::Offline => Self::Offline,
-            Status::Online => Self::Online,
-            Status::Idle => Self::Idle,
-            Status::DoNotDisturb => Self::DoNotDisturb,
-        }
-    }
 }
 
 #[cfg(test)]

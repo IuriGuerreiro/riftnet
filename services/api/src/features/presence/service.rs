@@ -364,7 +364,7 @@ mod tests {
     use crate::features::friends::models::FriendshipStatus;
     use crate::features::friends::repository::tests::FakeFriendRepo;
     use crate::features::presence::models::Status;
-    use crate::features::presence::store::MemoryPresenceStore;
+    use crate::features::presence::store::memory::MemoryPresenceStore;
 
     struct TestPreferences;
     #[async_trait]
