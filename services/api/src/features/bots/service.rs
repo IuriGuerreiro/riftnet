@@ -16,6 +16,7 @@ pub struct BotService {
     ids: Arc<Snowflake>,
 }
 
+#[derive(serde::Serialize)]
 pub struct IssuedKey {
     pub key: KeyMetadata,
     pub token: String,
