@@ -14,7 +14,7 @@ use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct FriendEntry {
     pub user: User,
     pub state: FriendState,
