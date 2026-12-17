@@ -1,8 +1,6 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
-import { StartTypingSchema } from "../gen/v1/messages_pb";
 
 const SEND_EVERY = 3_000;
 const SHOW_FOR = 8_000;
@@ -69,7 +67,7 @@ export const useTyping = create<TypingState>()((set, get) => {
       for (const [c, at] of lastSent) if (now - at >= SEND_EVERY) lastSent.delete(c);
       if (now - (lastSent.get(k) ?? 0) < SEND_EVERY) return;
       lastSent.set(k, now);
-      ws.notify({ case: "startTyping", value: createProto(StartTypingSchema, { conversationId }) });
+      ws.notify({ case: "startTyping", value: { conversationId } });
     },
 
     reset: () => {

@@ -1,13 +1,7 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
-import {
-  GetPresenceSchema,
-  PresenceStatus,
-  type PresenceUpdated,
-  SetIdleSchema,
-} from "../gen/v1/presence_pb";
+import { PresenceStatus, type PresenceUpdated } from "../gen/v1/presence_pb";
 
 export { PresenceStatus };
 
@@ -36,7 +30,7 @@ export const usePresence = create<PresenceState>()((set) => ({
     });
     stopIdle?.();
     stopIdle = watchIdle((idle) => {
-      ws.request({ case: "setIdle", value: createProto(SetIdleSchema, { idle }) }).catch(() => {});
+      ws.request({ case: "setIdle", value: { idle } }).catch(() => {});
     });
   },
 
@@ -49,7 +43,7 @@ export const usePresence = create<PresenceState>()((set) => ({
         try {
           const reply = await ws.request({
             case: "getPresence",
-            value: createProto(GetPresenceSchema, { userIds: page.map(BigInt) }),
+            value: { userIds: page.map(BigInt) },
           });
           if (reply.case !== "presences") return;
           set((s) => {

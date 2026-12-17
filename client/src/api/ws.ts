@@ -1,9 +1,10 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 
-import { AuthenticateSchema, type Envelope, EnvelopeSchema } from "../gen/v1/envelope_pb";
+import { type Envelope, EnvelopeSchema } from "../gen/v1/envelope_pb";
 import type { User } from "../gen/v1/users_pb";
 import { platform } from "../platform";
 
+export type Outgoing = NonNullable<MessageInitShape<typeof EnvelopeSchema>["payload"]>;
 type Payload = Envelope["payload"];
 
 export class WsError extends Error {
@@ -49,29 +50,22 @@ export class WsClient {
       );
     });
     const ws = new WsClient(socket);
-    const reply = await ws.request({
-      case: "authenticate",
-      value: create(AuthenticateSchema, { accessToken }),
-    });
-    if (reply.case !== "authOk") throw new WsError("bad_reply", "Unexpected server response");
-    return { ws, user: reply.value.user };
+    return { ws, user: await ws.authenticate(accessToken) };
   }
 
-  async reauthenticate(accessToken: string): Promise<void> {
-    const reply = await this.request({
-      case: "authenticate",
-      value: create(AuthenticateSchema, { accessToken }),
-    });
+  async authenticate(accessToken: string) {
+    const reply = await this.request({ case: "authenticate", value: { accessToken } });
     if (reply.case !== "authOk") throw new WsError("bad_reply", "Unexpected server response");
+    return reply.value.user;
   }
 
-  request(payload: Payload): Promise<Payload> {
+  request(payload: Outgoing): Promise<Payload> {
     const id = this.nextId++;
     this.ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id, payload })));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
   }
 
-  notify(payload: Payload) {
+  notify(payload: Outgoing) {
     if (this.ws.readyState !== WebSocket.OPEN) return;
     this.ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id: 0n, payload })));
   }

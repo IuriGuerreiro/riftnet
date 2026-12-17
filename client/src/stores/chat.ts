@@ -1,31 +1,9 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
-import type { WsClient } from "../api/ws";
-import {
-  AddMemberSchema,
-  type Conversation,
-  ConversationKind,
-  CreateGroupSchema,
-  LeaveGroupSchema,
-  ListConversationsSchema,
-  MarkReadSchema,
-  OpenDmSchema,
-  RenameGroupSchema,
-} from "../gen/v1/conversations_pb";
+import type { Outgoing, WsClient } from "../api/ws";
+import { type Conversation, ConversationKind } from "../gen/v1/conversations_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import {
-  AddReactionSchema,
-  type Attachment,
-  DeleteMessageSchema,
-  EditMessageSchema,
-  GetHistorySchema,
-  GetReactorsSchema,
-  type Message,
-  RemoveReactionSchema,
-  SendMessageSchema,
-  SyncSchema,
-} from "../gen/v1/messages_pb";
+import type { Attachment, Message } from "../gen/v1/messages_pb";
 import { applyReaction, fromProto as reactionsFromProto, type ReactionChip } from "./reactions";
 
 type Key = string;
@@ -160,13 +138,13 @@ export const useChat = create<ChatState>()((set, get) => {
     try {
       const reply = await ws.request({
         case: "sendMessage",
-        value: createProto(SendMessageSchema, {
+        value: {
           conversationId,
           content: enc.encode(text),
           nonce,
           attachmentIds,
           replyTo: replyTo ?? 0n,
-        }),
+        },
       });
       if (reply.case === "messageAck" && reply.value.message) {
         addMessages(conversationId, [
@@ -222,7 +200,7 @@ export const useChat = create<ChatState>()((set, get) => {
     const after = get().lastSeq[key(conversationId)] ?? 0n;
     const reply = await ws.request({
       case: "sync",
-      value: createProto(SyncSchema, { conversationId, afterSeq: after }),
+      value: { conversationId, afterSeq: after },
     });
     if (reply.case !== "syncResult") return;
     if (!reply.value.complete) {
@@ -246,7 +224,7 @@ export const useChat = create<ChatState>()((set, get) => {
   async function loadConversations(ws: WsClient) {
     const reply = await ws.request({
       case: "listConversations",
-      value: createProto(ListConversationsSchema),
+      value: {},
     });
     if (reply.case === "conversations") set({ conversations: reply.value.conversations });
   }
@@ -276,12 +254,10 @@ export const useChat = create<ChatState>()((set, get) => {
 
   async function markRead(ws: WsClient, conversationId: bigint, seq: bigint) {
     patchConversation(conversationId, () => ({ unreadCount: 0 }));
-    await ws
-      .request({ case: "markRead", value: createProto(MarkReadSchema, { conversationId, seq }) })
-      .catch(() => null);
+    await ws.request({ case: "markRead", value: { conversationId, seq } }).catch(() => null);
   }
 
-  async function groupRequest(ws: WsClient, payload: Envelope["payload"]) {
+  async function groupRequest(ws: WsClient, payload: Outgoing) {
     try {
       const reply = await ws.request(payload);
       if (reply.case === "conversation" && reply.value.conversation)
@@ -376,7 +352,7 @@ export const useChat = create<ChatState>()((set, get) => {
         if (oldest !== 0n && oldest < messageId) break;
         const reply = await ws.request({
           case: "getHistory",
-          value: createProto(GetHistorySchema, { conversationId, beforeId: oldest, limit: 100 }),
+          value: { conversationId, beforeId: oldest, limit: 100 },
         });
         if (reply.case !== "history" || !reply.value.messages.length) break;
         addMessages(
@@ -402,7 +378,7 @@ export const useChat = create<ChatState>()((set, get) => {
       try {
         const reply = await ws.request({
           case: "openDm",
-          value: createProto(OpenDmSchema, { username }),
+          value: { username },
         });
         if (reply.case !== "conversation" || !reply.value.conversation) return;
         await loadConversations(ws);
@@ -416,7 +392,7 @@ export const useChat = create<ChatState>()((set, get) => {
     createGroup: async (ws, name, usernames) => {
       const reply = await groupRequest(ws, {
         case: "createGroup",
-        value: createProto(CreateGroupSchema, { name, usernames, nonce: crypto.randomUUID() }),
+        value: { name, usernames, nonce: crypto.randomUUID() },
       });
       if (reply?.case === "conversation" && reply.value.conversation)
         await get().select(ws, reply.value.conversation.id);
@@ -427,7 +403,7 @@ export const useChat = create<ChatState>()((set, get) => {
       if (conversationId)
         await groupRequest(ws, {
           case: "addMember",
-          value: createProto(AddMemberSchema, { conversationId, username }),
+          value: { conversationId, username },
         });
     },
 
@@ -436,7 +412,7 @@ export const useChat = create<ChatState>()((set, get) => {
       if (conversationId)
         await groupRequest(ws, {
           case: "renameGroup",
-          value: createProto(RenameGroupSchema, { conversationId, name }),
+          value: { conversationId, name },
         });
     },
 
@@ -445,7 +421,7 @@ export const useChat = create<ChatState>()((set, get) => {
       if (!conversationId) return;
       const reply = await groupRequest(ws, {
         case: "leaveGroup",
-        value: createProto(LeaveGroupSchema, { conversationId }),
+        value: { conversationId },
       });
       if (reply)
         set((s) => ({
@@ -463,7 +439,7 @@ export const useChat = create<ChatState>()((set, get) => {
       }
       const reply = await ws.request({
         case: "getHistory",
-        value: createProto(GetHistorySchema, { conversationId, limit: 50 }),
+        value: { conversationId, limit: 50 },
       });
       if (reply.case === "history")
         addMessages(
@@ -537,11 +513,11 @@ export const useChat = create<ChatState>()((set, get) => {
       try {
         const reply = await ws.request({
           case: "editMessage",
-          value: createProto(EditMessageSchema, {
+          value: {
             conversationId,
             messageId,
             content: enc.encode(text),
-          }),
+          },
         });
         if (reply.case === "editMessageAck" && reply.value.message) {
           addMessages(conversationId, [toChat(reply.value.message)]);
@@ -561,7 +537,7 @@ export const useChat = create<ChatState>()((set, get) => {
       try {
         const reply = await ws.request({
           case: "deleteMessage",
-          value: createProto(DeleteMessageSchema, { conversationId, messageId }),
+          value: { conversationId, messageId },
         });
         removeMessages(conversationId, [messageId]);
         if (reply.case === "deleteMessageAck" && reply.value.seq)
@@ -582,9 +558,7 @@ export const useChat = create<ChatState>()((set, get) => {
       try {
         const value = { conversationId, messageId, emoji };
         const reply = await ws.request(
-          mine
-            ? { case: "removeReaction", value: createProto(RemoveReactionSchema, value) }
-            : { case: "addReaction", value: createProto(AddReactionSchema, value) },
+          mine ? { case: "removeReaction", value } : { case: "addReaction", value },
         );
         if (reply.case === "reactionAck") {
           const chips = reactionsFromProto(reply.value.reactions);
@@ -602,7 +576,7 @@ export const useChat = create<ChatState>()((set, get) => {
       if (!conversationId) return [];
       const reply = await ws.request({
         case: "getReactors",
-        value: createProto(GetReactorsSchema, { conversationId, messageId, emoji }),
+        value: { conversationId, messageId, emoji },
       });
       return reply.case === "reactors" ? reply.value.userIds : [];
     },

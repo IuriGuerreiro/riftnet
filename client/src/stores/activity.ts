@@ -1,8 +1,7 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
-import { type FriendActivity, GetActivitiesSchema, SetActivitySchema } from "../gen/v1/presence_pb";
+import type { FriendActivity } from "../gen/v1/presence_pb";
 
 interface ActivityState {
   byId: Record<string, FriendActivity>;
@@ -23,7 +22,7 @@ export const useActivity = create<ActivityState>((set) => ({
     const version = ++publication;
     const reply = await ws.request({
       case: "setActivity",
-      value: createProto(SetActivitySchema, { label }),
+      value: { label },
     });
     if (reply.case !== "pong") throw new Error("Could not update activity");
     if (version === publication) set({ published: { ws, label } });
@@ -40,7 +39,7 @@ export const useActivity = create<ActivityState>((set) => ({
         for (let i = 0; i < ids.length; i += 200) {
           const reply = await ws.request({
             case: "getActivities",
-            value: createProto(GetActivitiesSchema, { userIds: ids.slice(i, i + 200).map(BigInt) }),
+            value: { userIds: ids.slice(i, i + 200).map(BigInt) },
           });
           if (reply.case !== "activities") throw new Error("Could not load activity");
           for (const activity of reply.value.activities)

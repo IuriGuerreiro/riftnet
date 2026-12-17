@@ -1,4 +1,3 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
@@ -27,20 +26,8 @@ import {
 import { suppressionNotice } from "../call/suppression";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
-import {
-  type Call,
-  CallAcceptSchema,
-  CallControlAction,
-  CallControlSchema,
-  CallDeclineSchema,
-  CallJoinSchema,
-  CallLeaveSchema,
-  CallScreenShareSchema,
-  CallStartSchema,
-  CallState,
-} from "../gen/v1/calls_pb";
+import { type Call, CallControlAction, CallState } from "../gen/v1/calls_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import { JoinFriendCallSchema } from "../gen/v1/presence_pb";
 import { platform } from "../platform";
 import { invoke, listen } from "../platform/desktop";
 
@@ -326,17 +313,17 @@ export const useCalls = create<CallsState>((set, get) => {
       target.kind === "friend"
         ? {
             case: "joinFriendCall",
-            value: createProto(JoinFriendCallSchema, {
+            value: {
               friendId: target.id,
               sdpOffer: offer.sdp ?? "",
-            }),
+            },
           }
         : {
             case: "callJoin",
-            value: createProto(CallJoinSchema, {
+            value: {
               callId: target.call.id,
               sdpOffer: offer.sdp ?? "",
-            }),
+            },
           },
     );
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
@@ -359,12 +346,12 @@ export const useCalls = create<CallsState>((set, get) => {
     if (!call) return;
     await ws.request({
       case: "callScreenShare",
-      value: createProto(CallScreenShareSchema, {
+      value: {
         callId: call.id,
         sharing,
         controllable,
         laser: sharing && laserOn,
-      }),
+      },
     });
   }
 
@@ -438,7 +425,7 @@ export const useCalls = create<CallsState>((set, get) => {
     try {
       const reply = await ws.request({
         case: "callControl",
-        value: createProto(CallControlSchema, { callId: call.id, action, userId, requestId }),
+        value: { callId: call.id, action, userId, requestId },
       });
       if (reply.case === "callResult" && reply.value.call && get().current?.id === call.id) {
         set({ current: reply.value.call });
@@ -511,7 +498,7 @@ export const useCalls = create<CallsState>((set, get) => {
       run(async () => {
         const reply = await ws.request({
           case: "callStart",
-          value: createProto(CallStartSchema, { conversationId }),
+          value: { conversationId },
         });
         if (reply.case !== "callResult" || !reply.value.call)
           throw new Error("Could not start the call");
@@ -540,7 +527,7 @@ export const useCalls = create<CallsState>((set, get) => {
         set({ incoming: null, current: call });
         await ws.request({
           case: "callAccept",
-          value: createProto(CallAcceptSchema, { callId: call.id }),
+          value: { callId: call.id },
         });
         await join(ws, { kind: "call", call });
       }),
@@ -552,7 +539,7 @@ export const useCalls = create<CallsState>((set, get) => {
         set({ incoming: null });
         await ws.request({
           case: "callDecline",
-          value: createProto(CallDeclineSchema, { callId: call.id }),
+          value: { callId: call.id },
         });
       }),
 
@@ -564,7 +551,7 @@ export const useCalls = create<CallsState>((set, get) => {
         if (call)
           await ws.request({
             case: "callLeave",
-            value: createProto(CallLeaveSchema, { callId: call.id }),
+            value: { callId: call.id },
           });
       }),
 
