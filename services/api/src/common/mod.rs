@@ -9,3 +9,8 @@ pub mod secrets;
 pub mod shutdown;
 pub mod storage;
 pub mod user_limits;
+
+// INVARIANT: Snowflake IDs must survive JavaScript's number precision limit.
+pub fn serialize_id<S: serde::Serializer>(id: &i64, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_str(id)
+}
