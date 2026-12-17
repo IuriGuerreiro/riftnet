@@ -3,17 +3,12 @@ import * as React from "react";
 
 import { cn } from "@/lib/utils";
 
-function ContextMenu({ ...props }: React.ComponentProps<typeof ContextMenuPrimitive.Root>) {
-  return <ContextMenuPrimitive.Root data-slot="context-menu" {...props} />;
-}
+import { styled } from "./styled";
 
-function ContextMenuTrigger({
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Trigger>) {
-  return <ContextMenuPrimitive.Trigger data-slot="context-menu-trigger" {...props} />;
-}
+export const ContextMenu = ContextMenuPrimitive.Root;
+export const ContextMenuTrigger = styled(ContextMenuPrimitive.Trigger, "context-menu-trigger");
 
-function ContextMenuContent({
+export function ContextMenuContent({
   className,
   ...props
 }: React.ComponentProps<typeof ContextMenuPrimitive.Content>) {
@@ -31,7 +26,7 @@ function ContextMenuContent({
   );
 }
 
-function ContextMenuItem({
+export function ContextMenuItem({
   className,
   variant = "default",
   ...props
@@ -51,23 +46,8 @@ function ContextMenuItem({
   );
 }
 
-function ContextMenuSeparator({
-  className,
-  ...props
-}: React.ComponentProps<typeof ContextMenuPrimitive.Separator>) {
-  return (
-    <ContextMenuPrimitive.Separator
-      data-slot="context-menu-separator"
-      className={cn("-mx-1 my-1 h-px bg-border", className)}
-      {...props}
-    />
-  );
-}
-
-export {
-  ContextMenu,
-  ContextMenuContent,
-  ContextMenuItem,
-  ContextMenuSeparator,
-  ContextMenuTrigger,
-};
+export const ContextMenuSeparator = styled(
+  ContextMenuPrimitive.Separator,
+  "context-menu-separator",
+  "-mx-1 my-1 h-px bg-border",
+);
