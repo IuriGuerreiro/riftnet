@@ -99,6 +99,7 @@ const initialChat: ChatState = {
 
 const chat = combine(initialChat, (set, get) => {
   const run = withRequestError(set);
+  let myId = 0n;
   let sendCounter = 0;
 
   function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
@@ -214,31 +215,33 @@ const chat = combine(initialChat, (set, get) => {
     if (reply.case === "conversations") set({ conversations: reply.value.conversations });
   }
 
-  function upsertConversation(c: Conversation, myId: bigint) {
-    const stillMember = c.members.some((m) => m.id === myId);
-    set((s) => {
-      const old = s.conversations.find((x) => x.id === c.id);
-      if (old) {
-        c.unreadCount = old.unreadCount;
-        c.lastReadSeq = old.lastReadSeq;
-      }
-      return {
-        conversations: stillMember
-          ? [c, ...s.conversations.filter((x) => x.id !== c.id)]
-          : s.conversations.filter((x) => x.id !== c.id),
-        selected: !stillMember && s.selected === c.id ? null : s.selected,
-      };
-    });
+  function moveToFront(c: Conversation) {
+    set({ conversations: [c, ...get().conversations.filter((x) => x.id !== c.id)] });
   }
 
-  function patchConversation(id: bigint, patch: (c: Conversation) => Partial<Conversation>) {
+  function upsertConversation(c: Conversation) {
+    const { conversations, selected } = get();
+    if (!c.members.some((m) => m.id === myId)) {
+      set({
+        conversations: conversations.filter((x) => x.id !== c.id),
+        selected: selected === c.id ? null : selected,
+      });
+      return;
+    }
+    const previous = conversations.find((x) => x.id === c.id);
+    moveToFront(
+      previous ? { ...c, unreadCount: previous.unreadCount, lastReadSeq: previous.lastReadSeq } : c,
+    );
+  }
+
+  function patchConversation(id: bigint, patch: Partial<Conversation>) {
     set((s) => ({
-      conversations: s.conversations.map((c) => (c.id === id ? { ...c, ...patch(c) } : c)),
+      conversations: s.conversations.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     }));
   }
 
   async function markRead(ws: WsClient, conversationId: bigint, seq: bigint) {
-    patchConversation(conversationId, () => ({ unreadCount: 0 }));
+    patchConversation(conversationId, { unreadCount: 0 });
     await ws.request("markRead", { conversationId, seq }).catch(() => null);
   }
 
@@ -246,7 +249,7 @@ const chat = combine(initialChat, (set, get) => {
     return run(async () => {
       const reply = await ws.request(...args);
       if (reply.case === "conversation" && reply.value.conversation)
-        upsertConversation(reply.value.conversation, myId);
+        upsertConversation(reply.value.conversation);
       return reply;
     });
   }
@@ -268,16 +271,14 @@ const chat = combine(initialChat, (set, get) => {
     if (seq > 0n) return markRead(ws, conversationId, seq);
   }
 
-  let myId = 0n;
-
   function onPush(payload: Envelope["payload"], ws: WsClient) {
     if (payload.case === "conversationUpdated" && payload.value.conversation) {
-      upsertConversation(payload.value.conversation, myId);
+      upsertConversation(payload.value.conversation);
       return;
     }
     if (payload.case === "readStateUpdated") {
       const { conversationId, lastReadSeq, unreadCount } = payload.value;
-      patchConversation(conversationId, () => ({ lastReadSeq, unreadCount }));
+      patchConversation(conversationId, { lastReadSeq, unreadCount });
       return;
     }
     if (payload.case === "messageUpdated" && payload.value.message) {
@@ -305,21 +306,17 @@ const chat = combine(initialChat, (set, get) => {
     const last = get().lastSeq[k];
     if (last !== undefined && m.seq > last + 1n) void sync(ws, m.conversationId);
     addMessages(m.conversationId, [toChat(m)]);
-    if (!get().conversations.some((c) => c.id === m.conversationId)) {
+    const c = get().conversations.find((x) => x.id === m.conversationId);
+    if (!c) {
       void loadConversations(ws);
       return;
     }
     const mine = m.authorId === myId;
     const open = get().selected === m.conversationId;
-    set((s) => {
-      const c = s.conversations.find((x) => x.id === m.conversationId);
-      if (!c) return {};
-      const bumped = {
-        ...c,
-        lastSeq: m.seq > c.lastSeq ? m.seq : c.lastSeq,
-        unreadCount: mine || open ? c.unreadCount : Math.min(c.unreadCount + 1, 10),
-      };
-      return { conversations: [bumped, ...s.conversations.filter((x) => x.id !== c.id)] };
+    moveToFront({
+      ...c,
+      lastSeq: m.seq > c.lastSeq ? m.seq : c.lastSeq,
+      unreadCount: mine || open ? c.unreadCount : Math.min(c.unreadCount + 1, 10),
     });
     if (open && !mine) void markRead(ws, m.conversationId, m.seq);
   }

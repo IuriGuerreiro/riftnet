@@ -2,7 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEnvelope, type RequestArgs, type WsClient } from "../api/ws";
-import { ConversationSchema } from "../gen/v1/conversations_pb";
+import { ConversationSchema, ConversationUpdatedSchema } from "../gen/v1/conversations_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
 import {
   HistorySchema,
@@ -278,4 +278,25 @@ it("keeps a message and shows the request error until deletion succeeds", async 
   expect(await useChat.getState().remove(online, 1n)).toBe(true);
   expect(useChat.getState().error).toBeNull();
   expect(useChat.getState().messages["7"]).toEqual([]);
+});
+
+it("preserves private read state without mutating group updates and closes removed chats", async () => {
+  const { ws } = fakeWs(() => ({ case: undefined }));
+  const previous = create(ConversationSchema, { id: 7n, unreadCount: 2, lastReadSeq: 5n });
+  useChat.setState({ selected: 7n, conversations: [previous], lastSeq: {} });
+  await useChat.getState().attach(ws, 1n);
+  const updated = create(ConversationUpdatedSchema, {
+    conversation: { id: 7n, name: "Renamed", members: [{ id: 1n }] },
+  });
+  ws.onPush({ case: "conversationUpdated", value: updated });
+  expect(useChat.getState().conversations).toMatchObject([
+    { name: "Renamed", unreadCount: 2, lastReadSeq: 5n },
+  ]);
+  expect(updated.conversation?.unreadCount).toBe(0);
+  ws.onPush({
+    case: "conversationUpdated",
+    value: create(ConversationUpdatedSchema, { conversation: { id: 7n, members: [] } }),
+  });
+  expect(useChat.getState().conversations).toEqual([]);
+  expect(useChat.getState().selected).toBeNull();
 });
