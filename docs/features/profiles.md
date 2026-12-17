@@ -1,18 +1,26 @@
 # Profiles
 
-Choose your account in the sidebar to open **Edit profile**. The panel lets you save a display name, bio, and custom status, upload an avatar, or remove it.
+## How it works
 
-Choose Online, Idle, Do not disturb, or Invisible in the Presence selector. This choice is saved for your account and applies across devices. Invisible appears offline to other users. Online allows automatic idle detection.
+Click your account in the sidebar to open **Edit profile**. Your profile is visible to other signed-in users via floating profile cards when they click your name or avatar in chat, member lists, or DM headers. Changes sync live to your friends and shared conversations.
 
-Custom status appears below your name in friends lists and updates live.
+What you can customize today:
 
-## Check an update from another account
+- **Display name:** 1 to 32 characters.
+- **Bio:** Up to 190 characters (newlines allowed).
+- **Pronouns:** Up to 40 characters.
+- **Custom status:** Up to 128 characters, shown under your name in friend lists and updated live.
+- **Avatar and banner:** Upload PNG, JPEG, WebP, or GIF (first frame) up to 8 MB each. The server strips EXIF/GPS metadata, center-crops, and saves lossless WebP images (avatars at 128 px and 512 px; banners at 960x384). Unlike chat attachments, avatars and banners do not expire.
+- **Accent color:** Hex `#rrggbb` tint for your profile card.
+- **Presence selector:** Choose **Online**, **Idle**, **Do not disturb**, or **Invisible**. Saved to your account across devices. **Invisible** appears offline to everyone else; **Online** enables automatic idle detection after 5 minutes of inactivity.
 
-Use two accounts with an existing DM and a small image to upload.
+For API endpoints and image-processing rules, see [docs/architecture/profiles.md](../architecture/profiles.md) and [docs/architecture/user-settings.md](../architecture/user-settings.md).
 
-1. Open a DM between two test accounts.
-2. Change the first account's display name and choose **Save profile**.
-3. Select an image for the avatar and choose **Save avatar**.
-4. In the second session, confirm the DM shows the new display name and avatar. Reload that session and check both again.
+## Verify an update from another account
 
-The [profile architecture](../architecture/profiles.md) describes profile updates and avatar caching.
+Use two accounts with an existing DM and a small test image.
+
+1. Open a DM between both accounts.
+2. Change account A's display name, custom status, or accent color and choose **Save profile**.
+3. Upload an avatar and choose **Save avatar**.
+4. In account B's session, confirm the DM and profile card show the new display name and avatar live. Reload session B and confirm both persist.

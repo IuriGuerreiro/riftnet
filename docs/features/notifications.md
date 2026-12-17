@@ -1,67 +1,59 @@
 # Notifications
 
-Riftnet alerts you about new messages, incoming calls, friend requests, and friends who start a game. Open **Settings → Notifications** to choose what alerts you and what popups show.
+## How it works
 
-## How alerts are delivered
+Riftnet alerts you about new DM and group messages, incoming calls, friend requests, and friends who start a game. Open **Settings -> Notifications** to pick which categories alert you (synced to your account) and how much detail popups show on this device.
 
-| Riftnet window | What you get |
+| Riftnet window | What you see |
 | --- | --- |
-| In the background | A system popup (desktop app, or a browser with permission) |
-| Focused | An in-app toast in the bottom-right corner; calls use the existing ringing prompt |
-| Focused, on the chat that got the message | Nothing |
+| In the background | System popup (desktop app, or browser with permission) |
+| Focused on another view | In-app toast in the bottom-right corner (calls use the ringing prompt) |
+| Focused on the chat that received the message | Nothing |
 
-Popups and toasts show the person's profile picture, their name on top, and the message or event below. People without a picture get their initial on a coloured circle.
+Popups and toasts show the sender's avatar (or initial on a colored circle), their name, and the message or event. Clicking one brings Riftnet to the front and opens the conversation (for messages and calls), **Requests** (for friend requests), or **Friends** (for game alerts).
 
-Clicking a popup or toast brings Riftnet to the front and opens the source:
+Alerts clear automatically once they stop mattering (the chat is read on any device, the call is answered or ends, or the friend request is resolved). Signing out of the desktop app closes its open popups.
 
-- Messages and calls open the conversation.
-- Friend requests open **Requests**.
-- Game alerts open **Friends**.
+## What silences an alert
 
-Alerts clear themselves when they stop mattering. Examples: the chat is read on any device, the call is answered or ends, or the friend request is accepted or removed.
+Checks run in order; the first match suppresses the alert:
 
-## What can silence an alert
+1. Your presence is set to **Do not disturb**.
+2. The category is off in **Notify me about** (account-wide, stored at `/me/settings/notifications`).
+3. The sender or caller is blocked, or the message is your own from another device.
+4. The conversation is muted (bell icon in the chat header; affects messages only, not calls).
+5. The same event already triggered an alert (deduplicated for 24 hours for messages, 10 minutes for calls and friend requests, and 30 minutes for games).
 
-Checks run in this order. The first match drops the alert.
+Games already running when you sign in or reconnect are treated as a baseline and do not trigger alerts.
 
-1. **Do not disturb** status silences everything.
-2. The category is off in **Notify me about**. These four switches are saved to your account (`/me/settings/notifications`).
-3. The author or caller is blocked, or the message is your own from another device.
-4. The chat is muted. Use the bell in the chat header. Mutes are saved per account and affect messages only, not calls.
-5. The same event was already shown. Each message, call, friend request, or game alerts at most once. Repeats are dropped for 24 hours, 10 minutes, 10 minutes, and 30 minutes respectively.
+## Privacy controls (per device)
 
-The first friend activity list after you sign in or reconnect is a baseline. Games that were already running are not announced.
+**On this device -> Privacy** controls what popups and toasts display:
 
-## Privacy
+- **Name and message:** Sender name plus up to 140 characters of text.
+- **Name only:** Sender name without message text.
+- **Nothing:** Generic text ("You have a new message") with no names, groups, game titles, or avatars.
 
-**On this device → Privacy** controls what popups and toasts may show:
-
-- **Name and message**: sender and up to 140 characters of text.
-- **Name only**: sender, but not the text.
-- **Nothing**: "You have a new message" with no names, groups, game titles, or avatars.
-
-Encrypted messages never show their content. This choice, **Desktop notifications**, and **Notification sound** are stored on this device only. A shared or lock-screen device can be stricter than your others.
-
-## Try it
-
-Use two test accounts that are friends and share a DM.
-
-1. As account A, open **Settings → Notifications**. Turn a category off, reload the page, and confirm it stays off.
-2. Focus another app. As account B, send A a message. A gets a system popup. Click it: Riftnet comes forward on the DM.
-3. Keep A focused on another chat. B sends again. A sees an in-app toast and no system popup.
-4. In A, open the DM and choose **Mute notifications**. Focus another app. B sends again. A gets no popup, but the unread badge still updates.
-5. Set A to **Do not disturb**. Nothing alerts until you change it back.
+Privacy level, **Desktop notifications**, and **Notification sound** are saved per device so a shared computer can stay stricter than your main PC.
 
 ## Platform limits
 
-- **Riftnet must be running.** There is no push service yet. Closed apps, closed browser tabs, and signed-out sessions get nothing. On macOS, closing the last window stops alerts until it is reopened.
-- **Every signed-in device alerts.** The server does not pick one active device. Reading the chat on one device clears the alert on the others.
-- **Web** needs HTTPS (or localhost) and browser permission. Choose **Allow** in settings. If you blocked notifications, re-enable them in the browser's site settings. Browsers collapse alerts with the same tag across tabs, so two tabs do not double up. They may still stay quiet while the tab is focused or the OS is in focus mode.
-- **Windows** shows toasts only for an installed app whose Start menu shortcut has the app's AppUserModelID (`app.riftnet.desktop`). The installer sets this up. Focus Assist can hide toasts.
-- **macOS** asks for permission the first time an alert is shown. Focus modes can hold alerts.
-- **Linux** needs a desktop notification service (`org.freedesktop.Notifications`). Most desktops include one. Window managers without one show nothing. Click-through needs a service that supports actions.
-- **App name:** unpackaged development builds may show "Electron" as the sender. Packaged builds show Riftnet.
-- **Profile pictures** load with a short time limit. If the picture is slow or fails, the popup uses the initial instead. Some systems crop or hide popup images. macOS always shows the app icon and may show the picture only as a small side image. Linux shows it only if the notification service supports images.
-- **Sound** uses the system's default sound. There is no custom sound, and toasts are silent.
-- **Coverage:** server channel messages, mentions, and a notification history are not included yet.
-- **Muted chat cache:** mute changes made on another device can take up to a minute to apply here.
+- **Riftnet must be running.** There is no background push service yet. Closed apps, closed tabs, and signed-out sessions do not receive alerts.
+- **Every signed-in device alerts.** Reading the chat on one device clears the alert on the others.
+- **Web:** Needs HTTPS (or `localhost`) and browser notification permission.
+- **Windows:** Requires an installed build whose Start menu shortcut carries `app.riftnet.desktop`. Focus Assist can suppress toasts.
+- **Linux:** Requires a desktop notification daemon (`org.freedesktop.Notifications`). Click-through requires action support.
+- **Development builds:** Unpackaged Electron dev builds may show "Electron" instead of "Riftnet" as the sender.
+- **Sound:** Uses the OS default notification sound. In-app toasts are silent.
+- **Coverage:** Community server channel messages, mentions, and a notification inbox are not supported yet.
+- **Mute sync delay:** Mute changes made on another device can take up to one minute to take effect locally.
+
+## Verify notifications
+
+Use two accounts that are friends and share a DM.
+
+1. As account A, open **Settings -> Notifications**, turn a category off, reload, and confirm it stays off.
+2. Focus another app. As account B, send A a message. Confirm A gets a system popup and clicking it focuses the DM.
+3. Focus A on a different chat and have B send again. Confirm A sees an in-app toast instead of a system popup.
+4. Mute the DM in A, focus another app, and have B send again. Confirm no popup appears while the unread badge still updates.
+5. Set A to **Do not disturb** and confirm no alerts fire until you switch back.
