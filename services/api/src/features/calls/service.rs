@@ -16,7 +16,7 @@ use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 
 pub struct CallService {
-    store: Arc<dyn CallStore>,
+    store: CallStore,
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     media: Arc<dyn MediaClient>,
@@ -26,7 +26,6 @@ pub struct CallService {
 
 impl CallService {
     pub fn new(
-        store: Arc<dyn CallStore>,
         conversations: Arc<dyn ConversationRepo>,
         blocks: Arc<dyn BlockRepo>,
         media: Arc<dyn MediaClient>,
@@ -34,7 +33,7 @@ impl CallService {
         ids: Arc<Snowflake>,
     ) -> Self {
         Self {
-            store,
+            store: CallStore::default(),
             conversations,
             blocks,
             media,
@@ -65,9 +64,9 @@ impl CallService {
             participants: Vec::new(),
             control: None,
         };
-        let call = match self.store.insert_if_none(call).await {
+        let call = match self.store.insert_if_none(call) {
             Ok(new) => new,
-            Err(existing) => return self.member_call(me, existing.id, false).await,
+            Err(existing_id) => return self.member_call(me, existing_id, false).await,
         };
 
         let current = self.conversations.get(conversation_id).await;
@@ -83,7 +82,6 @@ impl CallService {
         let call = self
             .store
             .get(call.id)
-            .await
             .filter(|call| call.member_ids.contains(&me))
             .ok_or_else(not_found)?;
 
@@ -105,8 +103,7 @@ impl CallService {
         let call_id = call.id;
         tokio::spawn(async move {
             tokio::time::sleep(RING_TIMEOUT).await;
-            this.end_if(call_id, EndReason::Missed, Box::new(still_ringing))
-                .await;
+            this.end_if(call_id, EndReason::Missed, still_ringing).await;
         });
 
         Ok(call)
@@ -115,18 +112,14 @@ impl CallService {
     #[tracing::instrument(name = "calls.accept", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn accept(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
         self.member_call(me, call_id, true).await?;
-        let call = self
+        let (call, ()) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    if c.member_ids.contains(&me) {
-                        c.state = CallState::Active;
-                    }
-                }),
-            )
-            .await
-            .filter(|c| c.member_ids.contains(&me))
+            .update(call_id, |c| {
+                if c.member_ids.contains(&me) {
+                    c.state = CallState::Active;
+                }
+            })
+            .filter(|(c, _)| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
         self.push_updated(&call).await;
         Ok(call)
@@ -136,13 +129,9 @@ impl CallService {
     pub async fn decline(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
         let call = self.member_call(me, call_id, false).await?;
         if call.caller_id != me {
-            self.end_if(
-                call_id,
-                EndReason::Declined,
-                Box::new(move |c| {
-                    c.member_ids.len() <= 2 && still_ringing(c) && c.member_ids.contains(&me)
-                }),
-            )
+            self.end_if(call_id, EndReason::Declined, |c| {
+                c.member_ids.len() <= 2 && still_ringing(c) && c.member_ids.contains(&me)
+            })
             .await;
         }
         Ok(call)
@@ -178,11 +167,7 @@ impl CallService {
             share_id: 0,
         };
         let activate = call.caller_id != me;
-        let call = match self
-            .store
-            .add_participant(call_id, participant, activate)
-            .await
-        {
+        let call = match self.store.add_participant(call_id, participant, activate) {
             Ok(call) => call,
             Err(e) => {
                 let _ = self.media.leave(peer_id).await;
@@ -226,36 +211,32 @@ impl CallService {
             ));
         }
         let new_share = self.ids.next_id() as i64;
-        let call = self
+        let (call, ()) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    if sharing
-                        && c.participants
-                            .iter()
-                            .any(|p| p.sharing_screen && p.connection_id != connection_id)
-                    {
-                        return;
+            .update(call_id, |c| {
+                if sharing
+                    && c.participants
+                        .iter()
+                        .any(|p| p.sharing_screen && p.connection_id != connection_id)
+                {
+                    return;
+                }
+                for p in c
+                    .participants
+                    .iter_mut()
+                    .filter(|p| p.connection_id == connection_id)
+                {
+                    if !sharing {
+                        p.share_id = 0;
+                    } else if !p.sharing_screen {
+                        p.share_id = new_share;
                     }
-                    for p in c
-                        .participants
-                        .iter_mut()
-                        .filter(|p| p.connection_id == connection_id)
-                    {
-                        if !sharing {
-                            p.share_id = 0;
-                        } else if !p.sharing_screen {
-                            p.share_id = new_share;
-                        }
-                        p.sharing_screen = sharing;
-                        p.controllable = sharing && controllable;
-                        p.laser = sharing && laser;
-                    }
-                    c.settle_control();
-                }),
-            )
-            .await
+                    p.sharing_screen = sharing;
+                    p.controllable = sharing && controllable;
+                    p.laser = sharing && laser;
+                }
+                c.settle_control();
+            })
             .ok_or_else(not_found)?;
         if !call
             .participants
@@ -281,28 +262,19 @@ impl CallService {
     ) -> Result<Call, ApiError> {
         self.member_call(me, call_id, true).await?;
         let new_id = self.ids.next_id() as i64;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let call = self
+        let (call, result) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    let _ = tx.send(c.apply_control(me, connection_id, action, new_id));
-                }),
-            )
-            .await
+            .update(call_id, |c| {
+                c.apply_control(me, connection_id, action, new_id)
+            })
             .ok_or_else(not_found)?;
-        match rx.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(control_error(e)),
-            Err(_) => return Err(not_found()),
-        }
+        result.map_err(control_error)?;
         self.push_updated(&call).await;
         Ok(call)
     }
 
     pub async fn connection_closed(&self, connection_id: u64) {
-        for call in self.store.with_connection(connection_id).await {
+        for call in self.store.with_connection(connection_id) {
             self.remove_connection(call.id, connection_id).await;
         }
     }
@@ -311,9 +283,8 @@ impl CallService {
         match notice {
             MediaNotice::PeerGone { peer_id } => {
                 tracing::info!(peer_id, "media peer lost");
-                for call in self.store.with_peer(peer_id).await {
-                    self.remove_where(call.id, Box::new(move |p| p.peer_id == peer_id))
-                        .await;
+                for call in self.store.with_peer(peer_id) {
+                    self.remove_where(call.id, |p| p.peer_id == peer_id).await;
                 }
             }
             MediaNotice::RouteFailed { room_id, grant_id } => {
@@ -325,7 +296,7 @@ impl CallService {
                         c.control = None;
                     }
                 };
-                if let Some(call) = self.store.update(room_id, Box::new(clear)).await {
+                if let Some((call, ())) = self.store.update(room_id, clear) {
                     self.push_updated(&call).await;
                 }
             }
@@ -333,8 +304,7 @@ impl CallService {
     }
 
     pub async fn member_left(&self, conversation_id: i64, user_id: i64) {
-        let Some((call, participant)) = self.store.withdraw_member(conversation_id, user_id).await
-        else {
+        let Some((call, participant)) = self.store.withdraw_member(conversation_id, user_id) else {
             return;
         };
         let removed_participant = participant.is_some();
@@ -345,46 +315,34 @@ impl CallService {
         }
 
         self.push_ended(&call, &[user_id], EndReason::Hangup).await;
-        self.end_if(
-            call.id,
-            EndReason::Hangup,
-            Box::new(move |c| {
-                c.member_ids.len() < 2
-                    || (still_ringing(c) && !c.member_ids.contains(&c.caller_id))
-                    || (removed_participant
-                        && c.state == CallState::Active
-                        && c.participants.len() < 2)
-            }),
-        )
+        self.end_if(call.id, EndReason::Hangup, |c| {
+            c.member_ids.len() < 2
+                || (still_ringing(c) && !c.member_ids.contains(&c.caller_id))
+                || (removed_participant && c.state == CallState::Active && c.participants.len() < 2)
+        })
         .await;
         self.push_updated(&call).await;
     }
 
     pub(crate) async fn remove_connection(&self, call_id: i64, connection_id: u64) -> Option<Call> {
-        self.remove_where(call_id, Box::new(move |p| p.connection_id == connection_id))
+        self.remove_where(call_id, |p| p.connection_id == connection_id)
             .await
     }
 
     async fn remove_where(
         &self,
         call_id: i64,
-        gone: Box<dyn Fn(&Participant) -> bool + Send>,
+        gone: impl Fn(&Participant) -> bool,
     ) -> Option<Call> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let call = self
-            .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    for p in c.participants.iter().filter(|p| gone(p)) {
-                        let _ = tx.send(p.peer_id);
-                    }
-                    c.participants.retain(|p| !gone(p));
-                    c.settle_control();
-                }),
-            )
-            .await?;
-        let peers: Vec<u64> = rx.try_iter().collect();
+        let (call, peers) = self.store.update(call_id, |c| {
+            let peers = c
+                .participants
+                .extract_if(.., |p| gone(p))
+                .map(|p| p.peer_id)
+                .collect::<Vec<_>>();
+            c.settle_control();
+            peers
+        })?;
         for peer_id in peers {
             let _ = self.media.leave(peer_id).await;
         }
@@ -398,11 +356,11 @@ impl CallService {
     }
 
     async fn end(&self, call_id: i64, reason: EndReason) {
-        self.end_if(call_id, reason, Box::new(|_| true)).await;
+        self.end_if(call_id, reason, |_| true).await;
     }
 
-    async fn end_if(&self, call_id: i64, reason: EndReason, condition: super::store::Condition) {
-        let Some(call) = self.store.remove_if(call_id, condition).await else {
+    async fn end_if(&self, call_id: i64, reason: EndReason, condition: impl FnOnce(&Call) -> bool) {
+        let Some(call) = self.store.remove_if(call_id, condition) else {
             return;
         };
         for p in &call.participants {
@@ -426,7 +384,6 @@ impl CallService {
         let call = self
             .store
             .with_user(friend)
-            .await
             .into_iter()
             .next()
             .ok_or_else(not_found)?;
@@ -435,19 +392,15 @@ impl CallService {
     }
 
     pub async fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
-        self.store
-            .with_connection(connection_id)
-            .await
-            .iter()
-            .any(|c| {
-                c.participants.iter().any(|p| {
-                    p.user_id == user_id && p.connection_id == connection_id && p.sharing_screen
-                })
+        self.store.with_connection(connection_id).iter().any(|c| {
+            c.participants.iter().any(|p| {
+                p.user_id == user_id && p.connection_id == connection_id && p.sharing_screen
             })
+        })
     }
 
     pub async fn end_dm_call(&self, a: i64, b: i64) {
-        for call in self.store.with_member(a).await {
+        for call in self.store.with_member(a) {
             if call.member_ids.len() == 2
                 && call.member_ids.contains(&b)
                 && matches!(self.conversations.get(call.conversation_id).await,
@@ -468,7 +421,6 @@ impl CallService {
         let call = self
             .store
             .get(call_id)
-            .await
             .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
         let conversation = self
@@ -484,7 +436,7 @@ impl CallService {
     }
 
     async fn push_updated(&self, call: &Call) {
-        let Some(call) = self.store.get(call.id).await else {
+        let Some(call) = self.store.get(call.id) else {
             return;
         };
         if let Err(e) = self
@@ -549,7 +501,6 @@ mod tests {
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::features::calls::store::{AddError, MemoryCallStore};
     use crate::features::conversations::tests::FakeConversations;
 
     const ALICE: i64 = 1;
@@ -618,7 +569,6 @@ mod tests {
         let events = Arc::new(FakeEvents::default());
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
-            Arc::new(MemoryCallStore::default()),
             Arc::new(FakeConversations::dm(DM, members)),
             Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             media.clone(),
@@ -673,7 +623,7 @@ mod tests {
         assert!(svc.friend_call(BOB, ALICE).await.is_err());
 
         let (svc, _, _) = setup_with_members(vec![ALICE]);
-        let call = svc.store.insert_if_none(test_call()).await.unwrap();
+        let call = svc.store.insert_if_none(test_call()).unwrap();
         svc.join(ALICE, 10, 100, call.id, "offer".into())
             .await
             .unwrap();
@@ -715,7 +665,7 @@ mod tests {
     #[tokio::test]
     async fn stale_call_membership_does_not_authorize_accept() {
         let (svc, events, _) = setup_with_members(vec![ALICE]);
-        let call = svc.store.insert_if_none(test_call()).await.unwrap();
+        let call = svc.store.insert_if_none(test_call()).unwrap();
 
         assert!(svc.accept(BOB, call.id).await.is_err());
         assert!(pushes(&events, ALICE).is_empty());
@@ -752,12 +702,12 @@ mod tests {
         assert!(media.left.lock().unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn store_rejects_second_device_even_if_quick_check_passed() {
-        let store = MemoryCallStore::default();
+    #[test]
+    fn store_rejects_second_device_even_if_quick_check_passed() {
+        let store = CallStore::default();
         let mut call = test_call();
         call.participants.clear();
-        let call = store.insert_if_none(call).await.unwrap();
+        let call = store.insert_if_none(call).unwrap();
         let p = |device: i64| Participant {
             user_id: BOB,
             device_id: device,
@@ -768,12 +718,9 @@ mod tests {
             laser: false,
             share_id: 0,
         };
-        assert!(store.add_participant(call.id, p(20), true).await.is_ok());
+        assert!(store.add_participant(call.id, p(20), true).is_ok());
         assert_eq!(
-            store
-                .add_participant(call.id, p(21), true)
-                .await
-                .unwrap_err(),
+            store.add_participant(call.id, p(21), true).unwrap_err(),
             AddError::AlreadyIn
         );
     }
@@ -956,16 +903,13 @@ mod tests {
         svc.control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
             .unwrap();
-        svc.control(ALICE, 10, id, grant(svc, id).await)
-            .await
-            .unwrap()
+        svc.control(ALICE, 10, id, grant(svc, id)).await.unwrap()
     }
 
-    async fn grant(svc: &CallService, id: i64) -> ControlAction {
+    fn grant(svc: &CallService, id: i64) -> ControlAction {
         let request_id = svc
             .store
             .get(id)
-            .await
             .and_then(|c| c.control)
             .map_or(0, |k| k.request_id);
         ControlAction::Grant {
@@ -981,10 +925,7 @@ mod tests {
     #[tokio::test]
     async fn share_play_request_grant_and_errors() {
         let (svc, media, id) = share_play_call().await;
-        let err = svc
-            .control(BOB, 20, id, grant(&svc, id).await)
-            .await
-            .unwrap_err();
+        let err = svc.control(BOB, 20, id, grant(&svc, id)).await.unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
         let call = grant_bob(&svc, id).await;
         let control = call.control.unwrap();
@@ -1009,11 +950,11 @@ mod tests {
             .await
             .unwrap();
         let err = svc
-            .control(ALICE, 11, id, grant(&svc, id).await)
+            .control(ALICE, 11, id, grant(&svc, id))
             .await
             .unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
-        assert!(!svc.store.get(id).await.unwrap().control.unwrap().granted);
+        assert!(!svc.store.get(id).unwrap().control.unwrap().granted);
     }
 
     #[tokio::test]
@@ -1050,14 +991,13 @@ mod tests {
         let call = svc
             .store
             .get(id)
-            .await
             .expect("call stays open with Alice and Eve");
         assert_eq!(call.participant_user_ids(), [ALICE, EVE]);
         assert_eq!(call.control, None);
         assert_eq!(last_route(&media), None, "SFU route cleared");
 
         let err = svc
-            .control(ALICE, 10, id, grant(&svc, id).await)
+            .control(ALICE, 10, id, grant(&svc, id))
             .await
             .unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
@@ -1066,7 +1006,7 @@ mod tests {
             .await
             .unwrap();
         let again = svc
-            .control(ALICE, 10, id, grant(&svc, id).await)
+            .control(ALICE, 10, id, grant(&svc, id))
             .await
             .unwrap()
             .control
@@ -1079,7 +1019,7 @@ mod tests {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
         svc.media_notice(MediaNotice::PeerGone { peer_id: 2 }).await;
-        let call = svc.store.get(id).await.unwrap();
+        let call = svc.store.get(id).unwrap();
         assert_eq!(call.control, None);
         assert_eq!(call.participant_user_ids(), [ALICE, EVE]);
         assert_eq!(last_route(&media), None);
@@ -1089,13 +1029,13 @@ mod tests {
     async fn share_play_route_failure_revokes() {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        let grant_id = svc.store.get(id).await.unwrap().control.unwrap().grant_id;
+        let grant_id = svc.store.get(id).unwrap().control.unwrap().grant_id;
         svc.media_notice(MediaNotice::RouteFailed {
             room_id: id,
             grant_id,
         })
         .await;
-        let call = svc.store.get(id).await.unwrap();
+        let call = svc.store.get(id).unwrap();
         assert_eq!(call.control, None);
         assert_eq!(call.participant_user_ids(), [ALICE, BOB, EVE]);
         assert_eq!(last_route(&media), None);
@@ -1115,7 +1055,7 @@ mod tests {
             grant_id: old,
         })
         .await;
-        assert_eq!(svc.store.get(id).await.unwrap().control, Some(new));
+        assert_eq!(svc.store.get(id).unwrap().control, Some(new));
     }
 
     #[tokio::test]
@@ -1124,7 +1064,7 @@ mod tests {
         svc.control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
             .unwrap();
-        let approved = grant(&svc, id).await;
+        let approved = grant(&svc, id);
         svc.control(BOB, 20, id, ControlAction::Revoke)
             .await
             .unwrap();
@@ -1133,7 +1073,7 @@ mod tests {
             .unwrap();
         let err = svc.control(ALICE, 10, id, approved).await.unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
-        assert!(!svc.store.get(id).await.unwrap().control.unwrap().granted);
+        assert!(!svc.store.get(id).unwrap().control.unwrap().granted);
     }
 
     #[tokio::test]
@@ -1153,7 +1093,7 @@ mod tests {
     #[tokio::test]
     async fn laser_toggle_keeps_the_share_and_its_grant() {
         let (svc, _, id) = share_play_call().await;
-        assert!(svc.store.get(id).await.unwrap().laser_user_ids().is_empty());
+        assert!(svc.store.get(id).unwrap().laser_user_ids().is_empty());
         let before = grant_bob(&svc, id).await;
         let on = svc
             .screen_share(ALICE, 10, id, true, true, true)
@@ -1197,7 +1137,7 @@ mod tests {
         assert_eq!(err.describe().1, "cannot_message");
 
         svc.end_dm_call(BOB, ALICE).await;
-        assert!(svc.store.get(call.id).await.is_none());
+        assert!(svc.store.get(call.id).is_none());
         assert!(pushes(&events, ALICE).contains(&"ended".to_string()));
         assert!(pushes(&events, BOB).contains(&"ended".to_string()));
     }
@@ -1207,6 +1147,6 @@ mod tests {
         let (svc, _, _) = setup();
         let call = svc.start(ALICE, DM).await.unwrap();
         svc.end_dm_call(ALICE, EVE).await;
-        assert!(svc.store.get(call.id).await.is_some());
+        assert!(svc.store.get(call.id).is_some());
     }
 }

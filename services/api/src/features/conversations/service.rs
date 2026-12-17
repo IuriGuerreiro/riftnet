@@ -582,7 +582,6 @@ mod tests {
             events.clone(),
             Arc::new(Snowflake::new(1)),
             Arc::new(crate::features::calls::service::CallService::new(
-                Arc::new(crate::features::calls::store::MemoryCallStore::default()),
                 repo.clone(),
                 blocks.clone(),
                 Arc::new(NoMedia),

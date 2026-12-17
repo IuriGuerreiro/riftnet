@@ -26,7 +26,6 @@ use crate::features::bots::repository::PgBotRepo;
 use crate::features::bots::service::BotService;
 use crate::features::calls::media::NatsMediaClient;
 use crate::features::calls::service::CallService;
-use crate::features::calls::store::MemoryCallStore;
 use crate::features::conversations::repository::{
     ConversationRepo, ReadStateRepo, ScyllaConversationRepo,
 };
@@ -161,7 +160,6 @@ pub async fn build(
 
     let media = Arc::new(NatsMediaClient::connect(&config.nats_url).await?);
     let calls = Arc::new(CallService::new(
-        Arc::new(MemoryCallStore::default()),
         conversation_repo.clone(),
         block_repo.clone(),
         media.clone(),
