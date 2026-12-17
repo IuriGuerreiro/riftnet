@@ -87,38 +87,31 @@ impl UserService {
 
     #[tracing::instrument(name = "users.update_profile", skip_all, fields(user.id = me))]
     pub async fn update_profile(&self, me: i64, changes: ProfileChanges) -> Result<User, ApiError> {
-        let display_name = changes
-            .display_name
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_DISPLAY_NAME_CHARS, false, "invalid_display_name"))
-            .transpose()?;
-        let bio = changes
-            .bio
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_BIO_CHARS, true, "invalid_bio"))
-            .transpose()?;
-
-        let custom_status = changes
-            .custom_status
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_CUSTOM_STATUS_CHARS, false, "invalid_custom_status"))
-            .transpose()?;
-        let pronouns = changes
-            .pronouns
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_PRONOUNS_CHARS, false, "invalid_pronouns"))
-            .transpose()?;
-        let accent_color = changes
-            .accent_color
-            .as_deref()
-            .map(parse_accent_color)
-            .transpose()?;
         let update = ProfileUpdate {
-            display_name: display_name.as_ref().map(Option::as_deref),
-            bio: bio.as_ref().map(Option::as_deref),
-            custom_status: custom_status.as_ref().map(Option::as_deref),
-            pronouns: pronouns.as_ref().map(Option::as_deref),
-            accent_color,
+            display_name: clean_text(
+                changes.display_name.as_deref(),
+                MAX_DISPLAY_NAME_CHARS,
+                false,
+                "invalid_display_name",
+            )?,
+            bio: clean_text(changes.bio.as_deref(), MAX_BIO_CHARS, true, "invalid_bio")?,
+            custom_status: clean_text(
+                changes.custom_status.as_deref(),
+                MAX_CUSTOM_STATUS_CHARS,
+                false,
+                "invalid_custom_status",
+            )?,
+            pronouns: clean_text(
+                changes.pronouns.as_deref(),
+                MAX_PRONOUNS_CHARS,
+                false,
+                "invalid_pronouns",
+            )?,
+            accent_color: changes
+                .accent_color
+                .as_deref()
+                .map(parse_accent_color)
+                .transpose()?,
         };
         let user = self
             .repo
@@ -335,12 +328,14 @@ fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
     i32::from_str_radix(digits, 16).map(Some).map_err(|_| bad())
 }
 
-fn clean_text(
-    raw: &str,
+// INVARIANT: an omitted field stays unchanged, while an empty field clears it.
+fn clean_text<'a>(
+    raw: Option<&'a str>,
     max: usize,
     multiline: bool,
     code: &'static str,
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<Option<&'a str>>, ApiError> {
+    let Some(raw) = raw else { return Ok(None) };
     let text = raw.trim();
     if text.chars().count() > max {
         return Err(ApiError::bad_request(
@@ -354,7 +349,7 @@ fn clean_text(
     {
         return Err(ApiError::bad_request(code, "no control characters"));
     }
-    Ok((!text.is_empty()).then(|| text.to_string()))
+    Ok(Some((!text.is_empty()).then_some(text)))
 }
 
 pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
