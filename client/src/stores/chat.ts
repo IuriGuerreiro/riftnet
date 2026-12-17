@@ -68,8 +68,6 @@ export function replyTarget(
 
 const MAX_JUMP_PAGES = 20;
 
-let sendCounter = 0;
-
 // INVARIANT: failed sends sit after the newest message seen when sent; in-flight ones stay last.
 function timelineKey(m: ChatMessage): [bigint | null, number, number] {
   if (m.id !== 0n) return [m.seq, 0, 0];
@@ -101,6 +99,7 @@ const initialChat: ChatState = {
 
 const chat = combine(initialChat, (set, get) => {
   const run = withRequestError(set);
+  let sendCounter = 0;
 
   function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
     const k = key(conversationId);
@@ -121,9 +120,12 @@ const chat = combine(initialChat, (set, get) => {
     set((s) => ({ messages: { ...s.messages, [k]: list }, lastSeq: { ...s.lastSeq, [k]: seen } }));
   }
 
-  async function deliver(ws: WsClient, conversationId: bigint, local: ChatMessage) {
+  async function deliver(ws: WsClient, conversationId: bigint, draft: ChatMessage) {
+    const order = ++sendCounter;
+    const after = get().lastSeq[key(conversationId)] ?? 0n;
+    const local = { ...draft, order, after, pending: true, failed: false };
     const { nonce, text, replyTo, attachmentIds = [] } = local;
-    addMessages(conversationId, [{ ...local, pending: true, failed: false }]);
+    addMessages(conversationId, [local]);
     try {
       const reply = await ws.request("sendMessage", {
         conversationId,
@@ -138,13 +140,10 @@ const chat = combine(initialChat, (set, get) => {
         ]);
       }
     } catch (e) {
-      const order = local.order ?? 0;
       const sentBefore = (get().messages[key(conversationId)] ?? [])
         .filter((m) => m.id !== 0n && m.order !== undefined && m.order < order)
-        .reduce((max, m) => (m.seq > max ? m.seq : max), local.after ?? 0n);
-      addMessages(conversationId, [
-        { ...local, id: 0n, seq: 0n, after: sentBefore, pending: true, failed: true },
-      ]);
+        .reduce((max, m) => (m.seq > max ? m.seq : max), after);
+      addMessages(conversationId, [{ ...local, id: 0n, seq: 0n, after: sentBefore, failed: true }]);
       set({ error: (e as Error).message });
     }
   }
@@ -338,11 +337,7 @@ const chat = combine(initialChat, (set, get) => {
     if (!conversationId) return;
     const m = get().messages[key(conversationId)]?.find((x) => x.nonce === nonce);
     if (!m?.failed) return;
-    await deliver(ws, conversationId, {
-      ...m,
-      after: get().lastSeq[key(conversationId)] ?? 0n,
-      order: ++sendCounter,
-    });
+    await deliver(ws, conversationId, m);
   }
 
   return {
@@ -436,8 +431,6 @@ const chat = combine(initialChat, (set, get) => {
         text,
         replyTo,
         attachmentIds,
-        after: get().lastSeq[key(conversationId)] ?? 0n,
-        order: ++sendCounter,
       });
     },
 
