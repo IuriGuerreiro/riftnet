@@ -69,53 +69,38 @@ pub struct Call {
 }
 
 impl Call {
-    pub fn participant_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self.participants.iter().map(|p| p.user_id).collect();
+    fn user_ids(&self, include: impl Fn(&Participant) -> bool) -> Vec<i64> {
+        let mut ids: Vec<_> = self
+            .participants
+            .iter()
+            .filter(|p| include(p))
+            .map(|p| p.user_id)
+            .collect();
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    pub fn participant_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|_| true)
     }
 
     pub fn sharing_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen)
     }
 
     pub fn controllable_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen && p.controllable)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen && p.controllable)
+    }
+
+    pub fn laser_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|p| p.sharing_screen && p.laser)
     }
 
     fn joined(&self, user_id: i64, connection_id: u64) -> Option<&Participant> {
         self.participants
             .iter()
             .find(|p| p.user_id == user_id && p.connection_id == connection_id)
-    }
-
-    pub fn laser_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen && p.laser)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
     }
 
     fn controllable_share(&self, user_id: i64) -> Option<&Participant> {
