@@ -1,4 +1,4 @@
-# Riftnet (codename Adept)
+# Riftnet
 
 Riftnet is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches. The backend runs in Rust, and the web and desktop apps share one React codebase (packaged with Electron on desktop).
 

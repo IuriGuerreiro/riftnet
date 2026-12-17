@@ -1,4 +1,6 @@
-# Adept brand
+# Riftnet brand assets
+
+Legacy logo and animation source files retained in `docs/brand/`. Live Riftnet UI brand assets live in `client/src/assets/brand/` and `site/public/brand/`.
 
 ## Logo
 

@@ -2,8 +2,7 @@
 
 ## Name
 
-- **Riftnet** (`riftnet.app`) is the public product name used in the web app, desktop app, website, and user-facing guides.
-- **Adept** is the internal codename still used in some repository and package identifiers (such as root `package.json`, `infra/docker-compose.yml`, and `.agents/skills/verify-adept`).
+- **Riftnet** (`riftnet.app`) is the product name used across the web app, desktop app, website, and documentation.
 - Production Docker Compose stacks retain the historical `discord2-prod` and `discord2-media` project names so existing volumes stay intact.
 
 ## Tone

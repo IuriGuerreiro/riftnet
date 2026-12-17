@@ -1,6 +1,6 @@
 # Riftnet documentation
 
-Riftnet (internal codename **Adept**) is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches.
+Riftnet is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches.
 
 Every doc in this folder starts with a plain-English summary of how things work and what is supported today, followed by the technical details for contributors.
 
@@ -59,7 +59,7 @@ Every doc in this folder starts with a plain-English summary of how things work 
 | [product/tiers-and-costs.md](product/tiers-and-costs.md) | Planned free vs paid tiers and cost estimates | Estimates |
 | [product/monetization.md](product/monetization.md) | Revenue ideas | Brainstorm |
 | [product/developers.md](product/developers.md) | Current bot endpoints vs future SDKs and plugins | Ideas |
-| [product/brand.md](product/brand.md) | Riftnet public brand, Adept codename, tone | Active |
+| [product/brand.md](product/brand.md) | Riftnet brand, tone, and taglines | Active |
 | [brand/README.md](brand/README.md) | Logo files, colors, and animation assets | Reference |
 
 ## Conventions
