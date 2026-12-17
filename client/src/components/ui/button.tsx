@@ -41,3 +41,9 @@ export function Button({
     />
   );
 }
+
+export type IconButtonProps = ComponentProps<"button"> & { label: string };
+
+export function IconButton({ label, ...props }: IconButtonProps) {
+  return <button type="button" aria-label={label} title={label} {...props} />;
+}

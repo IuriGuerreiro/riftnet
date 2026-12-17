@@ -2,6 +2,7 @@ import { ArrowUp, CornerUpLeft, Plus, Smile, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { IconButton } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { searchEmoji, useEmojiIndex } from "@/features/emoji/data";
 import { Emoji } from "@/features/emoji/Emoji";
@@ -276,16 +277,14 @@ export function Composer({
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                aria-label="Attach files"
-                title="Attach files"
+              <IconButton
+                label="Attach files"
                 disabled={disabled || busy}
                 onClick={() => fileInput.current?.click()}
                 className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
               >
                 <Plus className="size-5" />
-              </button>
+              </IconButton>
             </>
           )}
           <textarea

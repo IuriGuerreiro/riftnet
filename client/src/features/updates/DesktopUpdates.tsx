@@ -2,6 +2,7 @@ import { Download, RotateCw, X } from "lucide-react";
 import { useEffect } from "react";
 
 import { Button } from "@/components/form";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { desktopUpdatesEnabled, type UpdateChannel, useDesktopUpdates } from "./updates";
@@ -66,9 +67,9 @@ function UpdateBar() {
         </button>
       )}
       {(status.kind === "available" || status.kind === "failed") && (
-        <button type="button" aria-label="Later" title="Later" onClick={dismiss}>
+        <IconButton label="Later" onClick={dismiss}>
           <X className="size-4" />
-        </button>
+        </IconButton>
       )}
     </section>
   );

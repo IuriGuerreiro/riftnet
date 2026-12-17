@@ -2,6 +2,7 @@ import { Download, FileArchive, FileText, Film, ImageIcon, LoaderCircle } from "
 import { useCallback, useEffect, useState } from "react";
 
 import { downloadFile, previewUrl } from "@/api/attachments";
+import { IconButton } from "@/components/ui/button";
 import type { Attachment } from "@/gen/v1/messages_pb";
 import { cn } from "@/lib/utils";
 
@@ -88,11 +89,10 @@ export function FileCard({ a }: { a: Attachment }) {
                 : formatBytes(Number(a.size))}
         </p>
       </div>
-      <button
-        type="button"
+      <IconButton
         disabled={expired || download.state === "busy"}
         onClick={() => void download.run()}
-        aria-label={`Download ${a.filename}`}
+        label={`Download ${a.filename}`}
         title={expired ? "Attachment expired" : "Download"}
         className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
       >
@@ -101,7 +101,7 @@ export function FileCard({ a }: { a: Attachment }) {
         ) : (
           <Download className="size-4" />
         )}
-      </button>
+      </IconButton>
     </div>
   );
 }

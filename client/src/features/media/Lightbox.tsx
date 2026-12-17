@@ -11,6 +11,7 @@ import { Dialog } from "radix-ui";
 import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { IconButton } from "@/components/ui/button";
 import { MediaImage } from "@/features/media/MediaImage";
 import { useNameFor } from "@/features/session/useRealtime";
 import { cn } from "@/lib/utils";
@@ -55,12 +56,11 @@ function TopButton({
     );
   }
   return (
-    <button type="button" aria-label={label} title={label} onClick={onClick} className={cls}>
+    <IconButton label={label} onClick={onClick} className={cls}>
       {children}
-    </button>
+    </IconButton>
   );
 }
-
 export function Lightbox({
   items,
   start,
@@ -79,7 +79,6 @@ export function Lightbox({
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
   const item = items[index];
   const many = items.length > 1;
-
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "ArrowRight" && many) {
@@ -94,13 +93,11 @@ export function Lightbox({
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [items.length, many]);
-
   if (!item) return null;
   const go = (d: number) => {
     setZoom(null);
     setIndex((i) => (i + d + items.length) % items.length);
   };
-
   return (
     <Dialog.Root
       open

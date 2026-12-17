@@ -19,6 +19,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { useNameFor } from "@/features/session/useRealtime";
 import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
@@ -272,30 +273,15 @@ function PersonTile({
 }
 
 function StageButton({
-  label,
   active,
   danger,
   wide,
-  disabled,
-  onClick,
-  children,
-}: {
-  label: string;
-  active?: boolean;
-  danger?: boolean;
-  wide?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
+  ...props
+}: IconButtonProps & { active?: boolean; danger?: boolean; wide?: boolean }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
+    <IconButton
+      {...props}
       aria-pressed={active}
-      disabled={disabled}
-      onClick={onClick}
       className={cn(
         "grid h-12 place-items-center rounded-2xl transition-all duration-150 active:scale-95 disabled:opacity-40",
         wide ? "w-16" : "w-12",
@@ -305,9 +291,7 @@ function StageButton({
             ? "bg-white text-ink hover:bg-white/90"
             : "bg-white/10 text-white hover:bg-white/20",
       )}
-    >
-      {children}
-    </button>
+    />
   );
 }
 

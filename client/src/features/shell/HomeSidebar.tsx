@@ -1,6 +1,7 @@
 import { MessageSquarePlus, Plus, Users } from "lucide-react";
 
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
+import { IconButton } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -139,14 +140,12 @@ export function HomeSidebar({ onNew }: { onNew: (kind: NewConversation) => void 
               action={
                 <DropdownMenu>
                   <DropdownMenuTrigger asChild>
-                    <button
-                      type="button"
-                      aria-label="New message or group"
-                      title="New message or group"
+                    <IconButton
+                      label="New message or group"
                       className="rounded p-0.5 hover:text-foreground"
                     >
                       <Plus className="size-3.5" />
-                    </button>
+                    </IconButton>
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" className="w-44">
                     <DropdownMenuItem onSelect={() => onNew("dm")}>

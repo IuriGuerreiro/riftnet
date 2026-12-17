@@ -4,6 +4,7 @@ import { Ban, Hash, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
@@ -116,10 +117,8 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             </h1>
             {server && <p className="truncate text-xs text-muted-foreground">{server.name}</p>}
           </div>
-          <button
-            type="button"
-            aria-label={membersOpen ? "Hide members" : "Show members"}
-            title={membersOpen ? "Hide members" : "Show members"}
+          <IconButton
+            label={membersOpen ? "Hide members" : "Show members"}
             aria-pressed={membersOpen}
             onClick={toggleMembers}
             className={cn(
@@ -130,7 +129,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             )}
           >
             <Users className="size-[18px]" />
-          </button>
+          </IconButton>
         </header>
         {selected && !channels.isError ? (
           <ChannelChat
@@ -206,15 +205,14 @@ function ServerMemberList({
         people={members.data.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
         rowExtra={(p) =>
           isOwner && !p.owner ? (
-            <button
-              type="button"
-              aria-label={`Ban ${p.name}`}
+            <IconButton
+              label={`Ban ${p.name}`}
               title="Ban"
               onClick={() => setBanning({ id: p.id, name: p.name })}
               className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/person:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100"
             >
               <Ban className="size-3.5" />
-            </button>
+            </IconButton>
           ) : null
         }
         footer={

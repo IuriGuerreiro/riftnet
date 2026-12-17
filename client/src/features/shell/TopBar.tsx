@@ -2,6 +2,7 @@ import { useSearch } from "@tanstack/react-router";
 import { Menu, Search } from "lucide-react";
 
 import { RiftnetMark } from "@/components/brand/RiftnetMark";
+import { IconButton } from "@/components/ui/button";
 import { useMyServers, useServerChannels } from "@/features/servers/useMyServers";
 import { useNameFor } from "@/features/session/useRealtime";
 import { otherMember } from "@/features/sidebar/conversation";
@@ -64,15 +65,13 @@ export function TopBar({
         <RiftnetMark className="size-5 shrink-0" />
         {server ? <ServerCrumb serverId={server} channelId={channel} /> : <HomeCrumb />}
       </div>
-      <button
-        type="button"
-        aria-label="Jump to a chat, channel or person"
-        title="Jump to a chat, channel or person"
+      <IconButton
+        label="Jump to a chat, channel or person"
         onClick={onSearch}
         className="grid size-7 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-foreground md:hidden"
       >
         <Search className="size-4" />
-      </button>
+      </IconButton>
       <button
         type="button"
         onClick={onSearch}

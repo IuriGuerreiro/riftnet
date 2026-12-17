@@ -10,6 +10,7 @@ import {
 import { useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { IconButton } from "@/components/ui/button";
 import { useNameFor } from "@/features/session/useRealtime";
 import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
@@ -136,15 +137,13 @@ export function CallCard() {
             +{extra}
           </span>
         )}
-        <button
-          type="button"
-          aria-label="Call mixer"
-          title="Call mixer"
+        <IconButton
+          label="Call mixer"
           onClick={() => setMixer(true)}
           className="ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-foreground"
         >
           <SlidersHorizontal className="size-3.5" />
-        </button>
+        </IconButton>
         <button
           type="button"
           onClick={open}
@@ -180,10 +179,8 @@ export function CallCard() {
           <MonitorUp className="size-3.5" />
           {sharing ? "Stop sharing" : "Share screen"}
         </button>
-        <button
-          type="button"
-          aria-label={ringing ? "Cancel call" : "Leave call"}
-          title={ringing ? "Cancel call" : "Leave call"}
+        <IconButton
+          label={ringing ? "Cancel call" : "Leave call"}
           disabled={!ws}
           onClick={() => {
             if (!ws) return;
@@ -193,7 +190,7 @@ export function CallCard() {
           className="grid size-8 shrink-0 place-items-center rounded-lg bg-danger-fill/15 text-destructive transition-colors hover:bg-danger-fill hover:text-white"
         >
           <PhoneOff className="size-4" />
-        </button>
+        </IconButton>
       </div>
       {mixer && <CallMixer people={people} onClose={() => setMixer(false)} />}
     </div>
