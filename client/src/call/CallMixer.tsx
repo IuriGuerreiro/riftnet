@@ -3,7 +3,7 @@ import { Button, Modal } from "@/components/form";
 import { useNameFor } from "../features/session/useRealtime";
 import { myId, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";
-import { VolumeControl } from "./AudioSettings";
+import { AudioToggle, AudioVolume, VolumeControl } from "./AudioSettings";
 import { VoiceEqControls } from "./VoiceEqControls";
 
 export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () => void }) {
@@ -13,38 +13,16 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
   const nameFor = useNameFor();
   return (
     <Modal open title="Call mixer" onClose={onClose}>
-      <VolumeControl
-        label="Call volume"
-        value={prefs.voiceVolume}
-        onChange={(voiceVolume) => prefs.update({ voiceVolume })}
-      />
+      <AudioVolume label="Call volume" setting="voiceVolume" />
       <Button size="sm" variant="secondary" aria-pressed={deafened} onClick={toggleDeafen}>
         {deafened ? "Undeafen" : "Deafen"}
       </Button>
-      <VolumeControl
-        label="Stream volume"
-        value={prefs.streamVolume}
-        onChange={(streamVolume) => prefs.update({ streamVolume })}
-      />
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={prefs.normalizeVoices}
-          onChange={(event) => prefs.update({ normalizeVoices: event.currentTarget.checked })}
-        />
-        Automatic volume balancing
-      </label>
+      <AudioVolume label="Stream volume" setting="streamVolume" />
+      <AudioToggle label="Automatic volume balancing" setting="normalizeVoices" />
       <p className="text-xs text-muted-foreground">
         Evens out quiet and loud speakers. Your volume and mute settings still apply.
       </p>
-      <label className="flex items-center gap-2 text-sm">
-        <input
-          type="checkbox"
-          checked={prefs.duckStreams}
-          onChange={(event) => prefs.update({ duckStreams: event.currentTarget.checked })}
-        />
-        Lower stream audio while someone speaks
-      </label>
+      <AudioToggle label="Lower stream audio while someone speaks" setting="duckStreams" />
       {people
         .filter((id) => id !== localUser)
         .map((id) => {
