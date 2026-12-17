@@ -72,6 +72,7 @@ interface ChatState {
     text: string,
     attachmentIds?: bigint[],
     to?: bigint,
+    replyTo?: bigint,
   ) => Promise<void>;
   retry: (ws: WsClient, nonce: string) => Promise<void>;
   retryAll: (ws: WsClient) => Promise<void>;
@@ -476,12 +477,14 @@ export const useChat = create<ChatState>()((set, get) => {
       await readUpToLatest(ws, conversationId);
     },
 
-    send: async (ws, myId, text, attachmentIds = [], to) => {
+    send: async (ws, myId, text, attachmentIds = [], to, reply) => {
       const conversationId = to ?? get().selected;
       if (!conversationId || (!text.trim() && !attachmentIds.length)) return;
-      const ownChat = to === undefined;
-      const replyTo = ownChat ? (get().replyingTo ?? undefined) : undefined;
-      if (ownChat) set({ replyingTo: null });
+      const wanted = to === undefined ? (get().replyingTo ?? undefined) : reply;
+      if (wanted !== undefined && get().replyingTo === wanted) set({ replyingTo: null });
+      const originalDeleted =
+        wanted !== undefined && get().deleted[key(conversationId)]?.includes(wanted) === true;
+      const replyTo = originalDeleted ? undefined : wanted;
       await deliver(ws, conversationId, {
         id: 0n,
         nonce: crypto.randomUUID(),
