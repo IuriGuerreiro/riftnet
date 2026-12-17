@@ -380,91 +380,18 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use chrono::Utc;
     use futures::stream::BoxStream;
 
     use super::*;
     use crate::features::conversations::tests::FakeConversations;
     use crate::features::friends::models::FriendshipStatus;
     use crate::features::friends::repository::tests::FakeFriendRepo;
+    use crate::features::users::repository::tests::FakeUsers;
 
     const ANA: i64 = 10;
     const BOB: i64 = 20;
     const CAT: i64 = 30;
     const DAN: i64 = 40;
-
-    #[derive(Default)]
-    struct FakeUsers(Mutex<HashMap<i64, User>>);
-
-    #[async_trait]
-    impl UserRepo for FakeUsers {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.0.lock().unwrap().get(&id).cloned())
-        }
-        async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn find_by_username(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, id: i64, name: &str) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                u.username = Some(name.into());
-                u.clone()
-            }))
-        }
-        async fn set_profile(
-            &self,
-            id: i64,
-            up: ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                if let Some(v) = up.display_name {
-                    u.display_name = v.map(String::from);
-                }
-                if let Some(v) = up.bio {
-                    u.bio = v.map(String::from);
-                }
-                if let Some(v) = up.custom_status {
-                    u.custom_status = v.map(String::from);
-                }
-                if let Some(v) = up.pronouns {
-                    u.pronouns = v.map(String::from);
-                }
-                if let Some(v) = up.accent_color {
-                    u.accent_color = v;
-                }
-                u.clone()
-            }))
-        }
-        async fn set_image(
-            &self,
-            id: i64,
-            kind: ProfileImage,
-            hash: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                let field = match kind {
-                    ProfileImage::Avatar => &mut u.avatar_hash,
-                    ProfileImage::Banner => &mut u.banner_hash,
-                };
-                let old = std::mem::replace(field, hash.map(<[u8]>::to_vec));
-                (u.clone(), old)
-            }))
-        }
-    }
 
     #[derive(Default)]
     struct FakeStore(Mutex<HashMap<String, Bytes>>);
@@ -534,21 +461,6 @@ mod tests {
         }
     }
 
-    fn user(id: i64) -> User {
-        User {
-            id,
-            username: Some(format!("u{id}")),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
     struct Setup {
         svc: UserService,
         store: Arc<FakeStore>,
@@ -562,10 +474,7 @@ mod tests {
     }
 
     fn setup() -> Setup {
-        let users = FakeUsers::default();
-        for id in [ANA, BOB, CAT, DAN] {
-            users.0.lock().unwrap().insert(id, user(id));
-        }
+        let users = FakeUsers::new(&[(ANA, "u10"), (BOB, "u20"), (CAT, "u30"), (DAN, "u40")]);
         let store = Arc::new(FakeStore::default());
         let events = Arc::new(FakeEvents::default());
         let svc = UserService::new(

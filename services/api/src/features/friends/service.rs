@@ -256,59 +256,7 @@ mod tests {
     use super::*;
     use crate::features::friends::repository::tests::FakeFriendRepo;
     use crate::features::safety::repository::MemoryBlockRepo;
-
-    struct FakeUserRepo {
-        users: Vec<User>,
-    }
-
-    #[async_trait]
-    impl UserRepo for FakeUserRepo {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.users.iter().find(|u| u.id == id).cloned())
-        }
-        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .filter(|u| ids.contains(&u.id))
-                .cloned()
-                .collect())
-        }
-        async fn find_by_username(&self, username: &str) -> Result<Option<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .find(|u| u.username.as_deref() == Some(username))
-                .cloned())
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_profile(
-            &self,
-            _: i64,
-            _: crate::features::users::repository::ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_image(
-            &self,
-            _: i64,
-            _: crate::features::users::image::ProfileImage,
-            _: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            unimplemented!()
-        }
-    }
+    use crate::features::users::repository::tests::FakeUsers;
 
     #[derive(Default)]
     struct FakeEvents {
@@ -334,30 +282,13 @@ mod tests {
     const ANA: i64 = 10;
     const BOB: i64 = 20;
 
-    fn user(id: i64, name: &str) -> User {
-        User {
-            id,
-            username: Some(name.into()),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
     fn setup() -> (FriendService, Arc<FakeEvents>) {
         setup_with_blocks(Arc::new(MemoryBlockRepo::default()))
     }
 
     fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<FakeEvents>) {
         let events = Arc::new(FakeEvents::default());
-        let users = Arc::new(FakeUserRepo {
-            users: vec![user(ANA, "ana"), user(BOB, "bob")],
-        });
+        let users = Arc::new(FakeUsers::new(&[(ANA, "ana"), (BOB, "bob")]));
         let service = FriendService::new(
             Arc::new(FakeFriendRepo::default()),
             users,

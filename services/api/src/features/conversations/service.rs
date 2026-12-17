@@ -417,12 +417,12 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use chrono::Utc;
     use futures::stream::BoxStream;
 
     use super::*;
     use crate::common::error::RepoError;
     use crate::features::conversations::tests::FakeConversations;
+    use crate::features::users::repository::tests::FakeUsers;
 
     const ANA: i64 = 1;
     const BOB: i64 = 2;
@@ -465,51 +465,6 @@ mod tests {
         }
     }
 
-    struct FakeUsers;
-
-    #[async_trait]
-    impl UserRepo for FakeUsers {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(Some(user(id)))
-        }
-        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
-            Ok(ids.iter().map(|id| user(*id)).collect())
-        }
-        async fn find_by_username(&self, name: &str) -> Result<Option<User>, RepoError> {
-            Ok([ANA, BOB, CAT]
-                .into_iter()
-                .map(user)
-                .find(|u| u.username.as_deref() == Some(name)))
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_profile(
-            &self,
-            _: i64,
-            _: crate::features::users::repository::ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_image(
-            &self,
-            _: i64,
-            _: crate::features::users::image::ProfileImage,
-            _: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            unimplemented!()
-        }
-    }
-
     struct NoMedia;
 
     #[async_trait]
@@ -542,26 +497,6 @@ mod tests {
         }
     }
 
-    fn user(id: i64) -> User {
-        let name = match id {
-            ANA => "ana",
-            BOB => "bob",
-            _ => "cat",
-        };
-        User {
-            id,
-            username: Some(name.into()),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
     struct Setup {
         service: ConversationService,
         repo: Arc<FakeConversations>,
@@ -577,7 +512,7 @@ mod tests {
             repo.clone(),
             Arc::new(FakeReads::default()),
             Arc::new(FakeCounter),
-            Arc::new(FakeUsers),
+            Arc::new(FakeUsers::new(&[(ANA, "ana"), (BOB, "bob"), (CAT, "cat")])),
             blocks.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),

@@ -171,3 +171,114 @@ impl UserRepo for PgUserRepo {
         Ok(Some((user, old)))
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+
+    use super::*;
+
+    pub struct FakeUsers(Mutex<HashMap<i64, User>>);
+
+    impl FakeUsers {
+        pub fn new(accounts: &[(i64, &str)]) -> Self {
+            let mut users = HashMap::new();
+            for &(id, name) in accounts {
+                users.insert(
+                    id,
+                    User {
+                        id,
+                        username: Some(name.into()),
+                        display_name: None,
+                        bio: None,
+                        custom_status: None,
+                        avatar_hash: None,
+                        banner_hash: None,
+                        accent_color: None,
+                        pronouns: None,
+                        created_at: chrono::Utc::now(),
+                    },
+                );
+            }
+            Self(Mutex::new(users))
+        }
+    }
+
+    #[async_trait]
+    impl UserRepo for FakeUsers {
+        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
+            Ok(self.0.lock().unwrap().get(&id).cloned())
+        }
+        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
+            let users = self.0.lock().unwrap();
+            Ok(ids.iter().filter_map(|id| users.get(id).cloned()).collect())
+        }
+        async fn find_by_username(&self, name: &str) -> Result<Option<User>, RepoError> {
+            Ok(self
+                .0
+                .lock()
+                .unwrap()
+                .values()
+                .find(|u| u.username.as_deref() == Some(name))
+                .cloned())
+        }
+        async fn search_by_username_prefix(
+            &self,
+            _: &str,
+            _: &str,
+            _: i64,
+            _: i64,
+        ) -> Result<Vec<User>, RepoError> {
+            unimplemented!()
+        }
+        async fn set_username(&self, id: i64, name: &str) -> Result<Option<User>, RepoError> {
+            let mut users = self.0.lock().unwrap();
+            Ok(users.get_mut(&id).map(|u| {
+                u.username = Some(name.into());
+                u.clone()
+            }))
+        }
+        async fn set_profile(
+            &self,
+            id: i64,
+            up: ProfileUpdate<'_>,
+        ) -> Result<Option<User>, RepoError> {
+            let mut users = self.0.lock().unwrap();
+            Ok(users.get_mut(&id).map(|u| {
+                if let Some(v) = up.display_name {
+                    u.display_name = v.map(String::from);
+                }
+                if let Some(v) = up.bio {
+                    u.bio = v.map(String::from);
+                }
+                if let Some(v) = up.custom_status {
+                    u.custom_status = v.map(String::from);
+                }
+                if let Some(v) = up.pronouns {
+                    u.pronouns = v.map(String::from);
+                }
+                if let Some(v) = up.accent_color {
+                    u.accent_color = v;
+                }
+                u.clone()
+            }))
+        }
+        async fn set_image(
+            &self,
+            id: i64,
+            kind: ProfileImage,
+            hash: Option<&[u8]>,
+        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
+            let mut users = self.0.lock().unwrap();
+            Ok(users.get_mut(&id).map(|u| {
+                let field = match kind {
+                    ProfileImage::Avatar => &mut u.avatar_hash,
+                    ProfileImage::Banner => &mut u.banner_hash,
+                };
+                let old = std::mem::replace(field, hash.map(<[u8]>::to_vec));
+                (u.clone(), old)
+            }))
+        }
+    }
+}
