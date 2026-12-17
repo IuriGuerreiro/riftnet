@@ -55,7 +55,7 @@ function JoinInvite({ token }: { token: string }) {
       <p className="text-sm text-fg-muted">Join to start chatting in its channels.</p>
       <ErrorText error={join.error} />
       <div className="flex flex-col gap-2">
-        <Button block disabled={join.isPending} onClick={() => join.mutate()}>
+        <Button className="w-full" disabled={join.isPending} onClick={() => join.mutate()}>
           {join.isPending ? "Joining…" : "Accept invite"}
         </Button>
         <Button
@@ -96,7 +96,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
         <p role="status" className="text-fg">
           This server is no longer available.
         </p>
-        <Button block onClick={() => void navigate({ search: {}, replace: true })}>
+        <Button className="w-full" onClick={() => void navigate({ search: {}, replace: true })}>
           Back to direct messages
         </Button>
       </CenteredCard>

@@ -238,6 +238,7 @@ export function ProfileActions({
       )}
       {message && !blocked && (
         <Button
+          variant="default"
           size="sm"
           className="flex-1"
           disabled={!username}

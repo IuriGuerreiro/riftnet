@@ -1,6 +1,6 @@
 import { type ReactNode, useId, useState } from "react";
 
-import { Button } from "./Button";
+import { Button } from "../ui/button";
 import { Modal } from "./Modal";
 import { Input } from "./TextField";
 
@@ -33,7 +33,7 @@ export function ConfirmDialog({
           <Button variant="ghost" onClick={dialog.onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button variant="danger" autoFocus disabled={pending} onClick={onConfirm}>
+          <Button variant="destructive" autoFocus disabled={pending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>

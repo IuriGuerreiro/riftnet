@@ -78,7 +78,9 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
-              <Button onClick={onClose}>Done</Button>
+              <Button variant="default" onClick={onClose}>
+                Done
+              </Button>
             </DialogFooter>
           </>
         ) : (
