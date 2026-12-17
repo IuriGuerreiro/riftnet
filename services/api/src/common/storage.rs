@@ -342,7 +342,8 @@ mod minio_tests {
     #[ignore]
     async fn minio_multipart_roundtrip() {
         let store = S3FileStore::new(&S3Config {
-            endpoint: "http://127.0.0.1:7106",
+            endpoint: &std::env::var("IT_S3_ENDPOINT")
+                .unwrap_or_else(|_| "http://127.0.0.1:7106".into()),
             public_endpoint: None,
             region: "auto",
             bucket: "attachments-test",
