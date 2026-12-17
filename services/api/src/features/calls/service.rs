@@ -274,8 +274,11 @@ impl CallService {
     }
 
     pub async fn connection_closed(&self, connection_id: u64) {
-        for call in self.store.with_connection(connection_id) {
-            self.remove_connection(call.id, connection_id).await;
+        for id in self
+            .store
+            .participant_calls(|p| p.connection_id == connection_id)
+        {
+            self.remove_connection(id, connection_id).await;
         }
     }
 
@@ -283,8 +286,8 @@ impl CallService {
         match notice {
             MediaNotice::PeerGone { peer_id } => {
                 tracing::info!(peer_id, "media peer lost");
-                for call in self.store.with_peer(peer_id) {
-                    self.remove_where(call.id, |p| p.peer_id == peer_id).await;
+                for id in self.store.participant_calls(|p| p.peer_id == peer_id) {
+                    self.remove_where(id, |p| p.peer_id == peer_id).await;
                 }
             }
             MediaNotice::RouteFailed { room_id, grant_id } => {
@@ -381,32 +384,30 @@ impl CallService {
     }
 
     pub async fn friend_call(&self, me: i64, friend: i64) -> Result<Call, ApiError> {
-        let call = self
+        let id = self
             .store
-            .with_user(friend)
+            .participant_calls(|p| p.user_id == friend)
             .into_iter()
-            .next()
+            .max()
             .ok_or_else(not_found)?;
-        self.member_call(friend, call.id, false).await?;
-        self.member_call(me, call.id, false).await
+        self.member_call(friend, id, false).await?;
+        self.member_call(me, id, false).await
     }
 
-    pub async fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
-        self.store.with_connection(connection_id).iter().any(|c| {
-            c.participants.iter().any(|p| {
+    pub fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
+        !self
+            .store
+            .participant_calls(|p| {
                 p.user_id == user_id && p.connection_id == connection_id && p.sharing_screen
             })
-        })
+            .is_empty()
     }
 
     pub async fn end_dm_call(&self, a: i64, b: i64) {
-        for call in self.store.with_member(a) {
-            if call.member_ids.len() == 2
-                && call.member_ids.contains(&b)
-                && matches!(self.conversations.get(call.conversation_id).await,
-                    Ok(Some(c)) if c.kind == Kind::Dm)
+        for (id, conversation_id) in self.store.between(a, b) {
+            if matches!(self.conversations.get(conversation_id).await, Ok(Some(c)) if c.kind == Kind::Dm)
             {
-                self.end(call.id, EndReason::Hangup).await;
+                self.end(id, EndReason::Hangup).await;
             }
         }
     }
@@ -609,16 +610,16 @@ mod tests {
             .unwrap();
         assert_eq!(svc.friend_call(BOB, ALICE).await.unwrap().id, call.id);
         assert!(svc.friend_call(EVE, ALICE).await.is_err());
-        assert!(!svc.is_streaming(ALICE, 100).await);
+        assert!(!svc.is_streaming(ALICE, 100));
         svc.screen_share(ALICE, 100, call.id, true, false, false)
             .await
             .unwrap();
-        assert!(svc.is_streaming(ALICE, 100).await);
-        assert!(!svc.is_streaming(ALICE, 101).await);
+        assert!(svc.is_streaming(ALICE, 100));
+        assert!(!svc.is_streaming(ALICE, 101));
         svc.screen_share(ALICE, 100, call.id, false, false, false)
             .await
             .unwrap();
-        assert!(!svc.is_streaming(ALICE, 100).await);
+        assert!(!svc.is_streaming(ALICE, 100));
         svc.connection_closed(100).await;
         assert!(svc.friend_call(BOB, ALICE).await.is_err());
 

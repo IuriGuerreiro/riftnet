@@ -93,48 +93,25 @@ impl CallStore {
         Some((call.clone(), participant))
     }
 
-    pub fn with_user(&self, user_id: i64) -> Vec<Call> {
-        let mut calls: Vec<_> = self
-            .calls
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|c| c.participants.iter().any(|p| p.user_id == user_id))
-            .cloned()
-            .collect();
-        calls.sort_by_key(|c| std::cmp::Reverse(c.id));
-        calls
-    }
-
-    pub fn with_member(&self, user_id: i64) -> Vec<Call> {
+    pub fn participant_calls(&self, matches: impl Fn(&Participant) -> bool) -> Vec<i64> {
         self.calls
             .lock()
             .unwrap()
             .values()
-            .filter(|c| c.member_ids.contains(&user_id))
-            .cloned()
+            .filter(|c| c.participants.iter().any(&matches))
+            .map(|c| c.id)
             .collect()
     }
 
-    pub fn with_connection(&self, connection_id: u64) -> Vec<Call> {
-        let calls = self.calls.lock().unwrap();
-        calls
+    pub fn between(&self, a: i64, b: i64) -> Vec<(i64, i64)> {
+        self.calls
+            .lock()
+            .unwrap()
             .values()
             .filter(|c| {
-                c.participants
-                    .iter()
-                    .any(|p| p.connection_id == connection_id)
+                c.member_ids.len() == 2 && c.member_ids.contains(&a) && c.member_ids.contains(&b)
             })
-            .cloned()
-            .collect()
-    }
-
-    pub fn with_peer(&self, peer_id: u64) -> Vec<Call> {
-        let calls = self.calls.lock().unwrap();
-        calls
-            .values()
-            .filter(|c| c.participants.iter().any(|p| p.peer_id == peer_id))
-            .cloned()
+            .map(|c| (c.id, c.conversation_id))
             .collect()
     }
 }

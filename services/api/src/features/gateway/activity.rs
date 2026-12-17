@@ -33,7 +33,7 @@ pub async fn get(
     {
         let mut selected = None;
         for (conn, label) in connections {
-            let streaming = state.calls.is_streaming(id, conn).await;
+            let streaming = state.calls.is_streaming(id, conn);
             if selected.is_none() || streaming {
                 selected = Some(v1::FriendActivity {
                     user_id: id as u64,
