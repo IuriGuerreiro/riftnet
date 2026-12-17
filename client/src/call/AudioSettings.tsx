@@ -145,7 +145,7 @@ export function VoiceSettings() {
         }
         dispose = mic.close;
         micRef.current = mic;
-        if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
+        mic.setVolume(useAudioSettings.getState().inputVolume);
         mic.setStrength(useAudioSettings.getState().suppressionStrength);
         const showSuppressor = () => {
           if (cancelled) return;
@@ -189,8 +189,7 @@ export function VoiceSettings() {
   }, [test, inputId, suppression, echoCancellation, autoGainControl]);
 
   useEffect(() => {
-    const gain = micRef.current?.gain;
-    if (gain) gain.gain.value = inputVolume / 100;
+    micRef.current?.setVolume(inputVolume);
   }, [inputVolume]);
 
   useEffect(() => {

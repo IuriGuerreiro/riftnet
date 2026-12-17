@@ -265,7 +265,7 @@ export const useCalls = create<CallsState>((set, get) => {
     updateShortcut();
     const latest = useAudioSettings.getState();
     if (captureChanged(prefs, latest)) refreshMicrophone();
-    else if (mic.gain) mic.gain.gain.value = latest.inputVolume / 100;
+    else mic.setVolume(latest.inputVolume);
     videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     inputCh = pc.createDataChannel(RELIABLE, { ordered: true });
     moveCh = pc.createDataChannel(LATEST, { ordered: false, maxRetransmits: 0 });
@@ -861,7 +861,7 @@ function refreshMicrophone(allowDefault = false) {
       mic?.close();
       mic = next;
       syncMicrophoneMute();
-      if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
+      mic.setVolume(useAudioSettings.getState().inputVolume);
       watchMicrophone(mic, prefs);
     })
     .catch((error: unknown) => {
@@ -880,8 +880,7 @@ useVoiceEq.subscribe(() => updatePlayback());
 
 useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();
-  if (mic?.gain && prefs.inputVolume !== previous.inputVolume)
-    mic.gain.gain.setTargetAtTime(prefs.inputVolume / 100, mic.gain.context.currentTime, 0.015);
+  if (prefs.inputVolume !== previous.inputVolume) mic?.setVolume(prefs.inputVolume, true);
   if (prefs.suppressionStrength !== previous.suppressionStrength)
     mic?.setStrength(prefs.suppressionStrength);
   if (captureChanged(prefs, previous)) refreshMicrophone();
