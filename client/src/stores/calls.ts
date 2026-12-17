@@ -216,7 +216,18 @@ function onRemoteInput(data: unknown, lossy: boolean) {
   }).catch(() => {});
 }
 
-function hangUpMedia() {
+const idleMedia = {
+  current: null,
+  joined: false,
+  sharing: false,
+  remoteScreen: null,
+  deafened: false,
+  audioError: null,
+  audioStatus: null,
+  speaking: [],
+};
+
+function hangUp(error?: string) {
   useClips.getState().reset();
   disarm();
   inputCh = moveCh = null;
@@ -240,7 +251,7 @@ function hangUpMedia() {
   window.clearInterval(audioPollTimer);
   modernAudio = false;
   updateShortcut();
-  useCalls.setState({ deafened: false, audioError: null, audioStatus: null, speaking: [] });
+  useCalls.setState({ ...idleMedia, ...(error === undefined ? { muted: false } : { error }) });
 }
 
 export const useCalls = create<CallsState>((set, get) => {
@@ -358,14 +369,7 @@ export const useCalls = create<CallsState>((set, get) => {
       set({ error: null });
       await fn();
     } catch (e) {
-      hangUpMedia();
-      set({
-        current: null,
-        joined: false,
-        sharing: false,
-        remoteScreen: null,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      hangUp(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -393,10 +397,7 @@ export const useCalls = create<CallsState>((set, get) => {
         break;
       }
       case "callEnded":
-        if (current?.id === p.value.callId) {
-          hangUpMedia();
-          set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        }
+        if (current?.id === p.value.callId) hangUp();
         if (incoming?.id === p.value.callId) set({ incoming: null });
         break;
       default:
@@ -420,21 +421,14 @@ export const useCalls = create<CallsState>((set, get) => {
   }
 
   return {
-    current: null,
+    ...idleMedia,
     incoming: null,
-    joined: false,
     muted: false,
-    deafened: false,
-    audioError: null,
-    audioStatus: null,
     shortcutStatus: null,
-    speaking: [],
     toggleDeafen: () => {
       set(({ deafened }) => ({ deafened: !deafened }));
       syncMicrophoneMute();
     },
-    sharing: false,
-    remoteScreen: null,
     error: null,
     hostArmedFor: null,
 
@@ -464,16 +458,7 @@ export const useCalls = create<CallsState>((set, get) => {
         onPush(p, myId);
         chatPush(p);
       };
-      if (get().current) {
-        hangUpMedia();
-        set({
-          current: null,
-          joined: false,
-          sharing: false,
-          remoteScreen: null,
-          error: "Disconnected from the call",
-        });
-      }
+      if (get().current) hangUp("Disconnected from the call");
     },
 
     call: (ws, conversationId) =>
@@ -519,8 +504,7 @@ export const useCalls = create<CallsState>((set, get) => {
     leave: (ws) =>
       run(async () => {
         const call = get().current;
-        hangUpMedia();
-        set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
+        hangUp();
         if (call) await ws.request("callLeave", { callId: call.id });
       }),
 

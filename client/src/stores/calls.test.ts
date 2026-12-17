@@ -69,3 +69,25 @@ it("still revokes when the hotkey fires before the session is armed", () => {
 
   expect(sent).toEqual([CallControlAction.REVOKE]);
 });
+
+it("resets mute on leave but preserves it when a reconnect interrupts the call", async () => {
+  vi.stubGlobal("window", globalThis);
+  try {
+    const { ws } = connect();
+    const active = { current: callWith(false, 0n), sharing: true, joined: true, muted: true };
+    useCalls.setState(active);
+    await useCalls.getState().leave(ws);
+    const ended = { current: null, joined: false, sharing: false, remoteScreen: null };
+    expect(useCalls.getState()).toMatchObject({ ...ended, muted: false, error: null });
+
+    useCalls.setState(active);
+    connect();
+    expect(useCalls.getState()).toMatchObject({
+      ...ended,
+      muted: true,
+      error: "Disconnected from the call",
+    });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
