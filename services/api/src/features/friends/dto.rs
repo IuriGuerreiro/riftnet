@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use super::models::FriendState;
 use super::service::FriendEntry;
-use crate::features::users::dto::UserDto;
+use crate::features::users::models::User;
 
 #[derive(Debug, Deserialize)]
 pub struct SendRequestBody {
@@ -12,7 +12,7 @@ pub struct SendRequestBody {
 
 #[derive(Debug, Serialize)]
 pub struct FriendDto {
-    pub user: UserDto,
+    pub user: User,
     pub state: &'static str,
     pub since: DateTime<Utc>,
 }
@@ -20,7 +20,7 @@ pub struct FriendDto {
 impl From<FriendEntry> for FriendDto {
     fn from(entry: FriendEntry) -> Self {
         Self {
-            user: entry.user.into(),
+            user: entry.user,
             state: match entry.state {
                 FriendState::None => "none",
                 FriendState::Incoming => "incoming",

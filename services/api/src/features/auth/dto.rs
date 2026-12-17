@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::features::users::dto::UserDto;
+use crate::features::users::models::User;
 
 #[derive(Deserialize)]
 pub struct DeviceInfo {
@@ -91,5 +91,5 @@ pub struct SessionResponse {
     pub access_token: String,
     pub access_expires_at: i64,
     pub refresh_token: String,
-    pub user: UserDto,
+    pub user: User,
 }

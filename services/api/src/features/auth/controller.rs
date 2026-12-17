@@ -246,7 +246,7 @@ impl From<Session> for SessionResponse {
             access_token: s.access_token,
             access_expires_at: s.access_expires_at,
             refresh_token: s.refresh_token,
-            user: s.user.into(),
+            user: s.user,
         }
     }
 }

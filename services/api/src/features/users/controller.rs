@@ -5,32 +5,29 @@ use axum::body::Body;
 use axum::extract::{Path, Query, State};
 
 use super::dto::{
-    ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest, UpdateProfileRequest, UserDto,
+    ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest, UpdateProfileRequest,
 };
 use super::image::{MAX_IMAGE_BYTES, ProfileImage};
+use super::models::User;
 use super::service::ProfileChanges;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
 
-pub async fn get_me(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(state.users.get(auth.user_id).await?.into()))
+pub async fn get_me(auth: AuthUser, State(state): State<AppState>) -> Result<Json<User>, ApiError> {
+    Ok(Json(state.users.get(auth.user_id).await?))
 }
 
 pub async fn set_username(
     auth: AuthUser,
     State(state): State<AppState>,
     Json(req): Json<SetUsernameRequest>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     Ok(Json(
         state
             .users
             .set_username(auth.user_id, &req.username)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
@@ -41,7 +38,7 @@ pub async fn search_users(
     auth: AuthUser,
     State(state): State<AppState>,
     Query(query): Query<SearchUsersQuery>,
-) -> Result<Json<Vec<UserDto>>, ApiError> {
+) -> Result<Json<Vec<User>>, ApiError> {
     state.limiter.check(
         &format!("search_users:user:{}", auth.user_id),
         SEARCH_LIMIT_PER_USER,
@@ -51,14 +48,14 @@ pub async fn search_users(
         .users
         .search(auth.user_id, &query.q, query.limit)
         .await?;
-    Ok(Json(users.into_iter().map(UserDto::from).collect()))
+    Ok(Json(users))
 }
 
 pub async fn update_me(
     auth: AuthUser,
     State(state): State<AppState>,
     Json(req): Json<UpdateProfileRequest>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     let changes = ProfileChanges {
         display_name: req.display_name,
         bio: req.bio,
@@ -67,11 +64,7 @@ pub async fn update_me(
         accent_color: req.accent_color,
     };
     Ok(Json(
-        state
-            .users
-            .update_profile(auth.user_id, changes)
-            .await?
-            .into(),
+        state.users.update_profile(auth.user_id, changes).await?,
     ))
 }
 
@@ -82,7 +75,7 @@ pub async fn put_avatar(
     auth: AuthUser,
     state: State<AppState>,
     body: Body,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     put_image(auth, state, ProfileImage::Avatar, body).await
 }
 
@@ -90,7 +83,7 @@ pub async fn put_banner(
     auth: AuthUser,
     state: State<AppState>,
     body: Body,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     put_image(auth, state, ProfileImage::Banner, body).await
 }
 
@@ -99,7 +92,7 @@ async fn put_image(
     State(state): State<AppState>,
     kind: ProfileImage,
     body: Body,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     state.limiter.check(
         &format!("profile_image:user:{}", auth.user_id),
         IMAGE_LIMIT_PER_USER,
@@ -118,34 +111,31 @@ async fn put_image(
         state
             .users
             .set_image(auth.user_id, kind, data, slot)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
 pub async fn delete_avatar(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     Ok(Json(
         state
             .users
             .remove_image(auth.user_id, ProfileImage::Avatar)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
 pub async fn delete_banner(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     Ok(Json(
         state
             .users
             .remove_image(auth.user_id, ProfileImage::Banner)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
@@ -153,8 +143,8 @@ pub async fn get_user(
     _auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(state.users.get(id).await?.into()))
+) -> Result<Json<User>, ApiError> {
+    Ok(Json(state.users.get(id).await?))
 }
 
 pub async fn get_avatar(

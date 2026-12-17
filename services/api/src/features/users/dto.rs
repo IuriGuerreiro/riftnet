@@ -2,36 +2,22 @@ use serde::{Deserialize, Serialize};
 
 use super::models::User;
 
-// INVARIANT: IDs are strings in JSON because Snowflakes don't fit in a JS number.
-#[derive(Debug, Serialize)]
-pub struct UserDto {
-    pub id: String,
-    pub username: Option<String>,
-    pub display_name: Option<String>,
-    pub bio: Option<String>,
-    pub custom_status: Option<String>,
-    pub avatar_hash: Option<String>,
-    pub banner_hash: Option<String>,
-    pub accent_color: Option<String>,
-    pub pronouns: Option<String>,
-}
+// INVARIANT: expose only public profile fields and keep Snowflakes precise in JavaScript.
+impl Serialize for User {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
 
-impl From<User> for UserDto {
-    fn from(u: User) -> Self {
-        let avatar_hash = u.avatar_hex();
-        let banner_hash = u.banner_hex();
-        let accent_color = u.accent_hex();
-        Self {
-            id: u.id.to_string(),
-            username: u.username,
-            display_name: u.display_name,
-            bio: u.bio,
-            custom_status: u.custom_status,
-            avatar_hash,
-            banner_hash,
-            accent_color,
-            pronouns: u.pronouns,
-        }
+        let mut profile = serializer.serialize_struct("User", 9)?;
+        profile.serialize_field("id", &self.id.to_string())?;
+        profile.serialize_field("username", &self.username)?;
+        profile.serialize_field("display_name", &self.display_name)?;
+        profile.serialize_field("bio", &self.bio)?;
+        profile.serialize_field("custom_status", &self.custom_status)?;
+        profile.serialize_field("avatar_hash", &self.avatar_hex())?;
+        profile.serialize_field("banner_hash", &self.banner_hex())?;
+        profile.serialize_field("accent_color", &self.accent_hex())?;
+        profile.serialize_field("pronouns", &self.pronouns)?;
+        profile.end()
     }
 }
 
@@ -79,4 +65,33 @@ pub struct ImageQuery {
 #[derive(Debug, Serialize)]
 pub struct ImageUrlDto {
     pub url: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn public_profile_keeps_string_ids_hex_values_and_nulls() {
+        let user = User {
+            id: 9_007_199_254_740_993,
+            username: Some("ana".into()),
+            display_name: None,
+            bio: None,
+            custom_status: None,
+            avatar_hash: Some(vec![0, 171]),
+            banner_hash: None,
+            accent_color: Some(0x000abc),
+            pronouns: None,
+        };
+        assert_eq!(
+            json!(user),
+            json!({
+                "id": "9007199254740993", "username": "ana", "display_name": null,
+                "bio": null, "custom_status": null, "avatar_hash": "00ab",
+                "banner_hash": null, "accent_color": "#000abc", "pronouns": null
+            })
+        );
+    }
 }

@@ -197,7 +197,6 @@ pub(crate) mod tests {
                         banner_hash: None,
                         accent_color: None,
                         pronouns: None,
-                        created_at: chrono::Utc::now(),
                     },
                 );
             }
