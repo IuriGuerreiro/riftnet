@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { combine } from "zustand/middleware";
 
 import type { RequestArgs, WsClient } from "../api/ws";
 import { type Conversation, ConversationKind } from "../gen/v1/conversations_pb";
@@ -34,31 +35,6 @@ interface ChatState {
   replyingTo: bigint | null;
   deleted: Record<Key, bigint[]>;
   error: string | null;
-
-  setReplyingTo: (messageId: bigint | null) => void;
-  loadUntil: (ws: WsClient, conversationId: bigint, messageId: bigint) => Promise<boolean>;
-
-  attach: (ws: WsClient, myId: bigint) => Promise<void>;
-  createGroup: (ws: WsClient, name: string, usernames: string[]) => Promise<void>;
-  addMember: (ws: WsClient, username: string) => Promise<void>;
-  renameGroup: (ws: WsClient, name: string) => Promise<void>;
-  leaveGroup: (ws: WsClient) => Promise<void>;
-  openDm: (ws: WsClient, username: string) => Promise<void>;
-  select: (ws: WsClient, conversationId: bigint) => Promise<void>;
-  send: (
-    ws: WsClient,
-    myId: bigint,
-    text: string,
-    attachmentIds?: bigint[],
-    to?: bigint,
-  ) => Promise<void>;
-  retry: (ws: WsClient, nonce: string) => Promise<void>;
-  retryAll: (ws: WsClient) => Promise<void>;
-  dismiss: (nonce: string) => void;
-  edit: (ws: WsClient, messageId: bigint, text: string) => Promise<boolean>;
-  remove: (ws: WsClient, messageId: bigint) => Promise<boolean>;
-  toggleReaction: (ws: WsClient, messageId: bigint, emoji: string) => Promise<void>;
-  reactors: (ws: WsClient, messageId: bigint, emoji: string) => Promise<bigint[]>;
 }
 
 const enc = new TextEncoder();
@@ -113,7 +89,17 @@ export function byTimeline(a: ChatMessage, b: ChatMessage): number {
 
 export const isGroup = (c: Conversation) => c.kind === ConversationKind.GROUP;
 
-export const useChat = create<ChatState>()((set, get) => {
+const initialChat: ChatState = {
+  conversations: [],
+  messages: {},
+  lastSeq: {},
+  selected: null,
+  replyingTo: null,
+  deleted: {},
+  error: null,
+};
+
+const chat = combine(initialChat, (set, get) => {
   const run = withRequestError(set);
 
   function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
@@ -339,18 +325,32 @@ export const useChat = create<ChatState>()((set, get) => {
     if (open && !mine) void markRead(ws, m.conversationId, m.seq);
   }
 
+  async function select(ws: WsClient, conversationId: bigint) {
+    if (!get().conversations.some((c) => c.id === conversationId)) await loadConversations(ws);
+    set({ selected: conversationId, replyingTo: null });
+    if (get().lastSeq[key(conversationId)] === undefined) await loadHistory(ws, conversationId);
+    else await sync(ws, conversationId);
+    await readUpToLatest(ws, conversationId);
+  }
+
+  async function retry(ws: WsClient, nonce: string) {
+    const conversationId = get().selected;
+    if (!conversationId) return;
+    const m = get().messages[key(conversationId)]?.find((x) => x.nonce === nonce);
+    if (!m?.failed) return;
+    await deliver(ws, conversationId, {
+      ...m,
+      after: get().lastSeq[key(conversationId)] ?? 0n,
+      order: ++sendCounter,
+    });
+  }
+
   return {
-    conversations: [],
-    messages: {},
-    lastSeq: {},
-    selected: null,
-    replyingTo: null,
-    deleted: {},
-    error: null,
+    select,
+    retry,
+    setReplyingTo: (messageId: bigint | null) => set({ replyingTo: messageId }),
 
-    setReplyingTo: (messageId) => set({ replyingTo: messageId }),
-
-    loadUntil: async (ws, conversationId, messageId) => {
+    loadUntil: async (ws: WsClient, conversationId: bigint, messageId: bigint) => {
       const k = key(conversationId);
       const has = () => get().messages[k]?.some((m) => m.id === messageId) ?? false;
       for (let page = 0; page < MAX_JUMP_PAGES && !has(); page++) {
@@ -362,7 +362,7 @@ export const useChat = create<ChatState>()((set, get) => {
       return has();
     },
 
-    attach: async (ws, me) => {
+    attach: async (ws: WsClient, me: bigint) => {
       myId = me;
       ws.onPush = (p) => onPush(p, ws);
       try {
@@ -373,39 +373,39 @@ export const useChat = create<ChatState>()((set, get) => {
       }
     },
 
-    openDm: async (ws, username) => {
+    openDm: async (ws: WsClient, username: string) => {
       try {
         const reply = await ws.request("openDm", { username });
         if (reply.case !== "conversation" || !reply.value.conversation) return;
         await loadConversations(ws);
-        await get().select(ws, reply.value.conversation.id);
+        await select(ws, reply.value.conversation.id);
         set({ error: null });
       } catch (e) {
         set({ error: (e as Error).message });
       }
     },
 
-    createGroup: async (ws, name, usernames) => {
+    createGroup: async (ws: WsClient, name: string, usernames: string[]) => {
       const reply = await groupRequest(ws, "createGroup", {
         name,
         usernames,
         nonce: crypto.randomUUID(),
       });
       if (reply?.case === "conversation" && reply.value.conversation)
-        await get().select(ws, reply.value.conversation.id);
+        await select(ws, reply.value.conversation.id);
     },
 
-    addMember: async (ws, username) => {
+    addMember: async (ws: WsClient, username: string) => {
       const conversationId = get().selected;
       if (conversationId) await groupRequest(ws, "addMember", { conversationId, username });
     },
 
-    renameGroup: async (ws, name) => {
+    renameGroup: async (ws: WsClient, name: string) => {
       const conversationId = get().selected;
       if (conversationId) await groupRequest(ws, "renameGroup", { conversationId, name });
     },
 
-    leaveGroup: async (ws) => {
+    leaveGroup: async (ws: WsClient) => {
       const conversationId = get().selected;
       if (!conversationId) return;
       const reply = await groupRequest(ws, "leaveGroup", { conversationId });
@@ -416,15 +416,13 @@ export const useChat = create<ChatState>()((set, get) => {
         }));
     },
 
-    select: async (ws, conversationId) => {
-      if (!get().conversations.some((c) => c.id === conversationId)) await loadConversations(ws);
-      set({ selected: conversationId, replyingTo: null });
-      if (get().lastSeq[key(conversationId)] === undefined) await loadHistory(ws, conversationId);
-      else await sync(ws, conversationId);
-      await readUpToLatest(ws, conversationId);
-    },
-
-    send: async (ws, myId, text, attachmentIds = [], to) => {
+    send: async (
+      ws: WsClient,
+      myId: bigint,
+      text: string,
+      attachmentIds: bigint[] = [],
+      to?: bigint,
+    ) => {
       const conversationId = to ?? get().selected;
       if (!conversationId || (!text.trim() && !attachmentIds.length)) return;
       const ownChat = to === undefined;
@@ -443,31 +441,19 @@ export const useChat = create<ChatState>()((set, get) => {
       });
     },
 
-    retry: async (ws, nonce) => {
-      const conversationId = get().selected;
-      if (!conversationId) return;
-      const m = get().messages[key(conversationId)]?.find((x) => x.nonce === nonce);
-      if (!m?.failed) return;
-      await deliver(ws, conversationId, {
-        ...m,
-        after: get().lastSeq[key(conversationId)] ?? 0n,
-        order: ++sendCounter,
-      });
-    },
-
-    retryAll: async (ws) => {
+    retryAll: async (ws: WsClient) => {
       const conversationId = get().selected;
       if (!conversationId) return;
       const failed = (get().messages[key(conversationId)] ?? []).filter((m) => m.failed);
       for (const m of failed) {
         if (!m.nonce) continue;
-        await get().retry(ws, m.nonce);
+        await retry(ws, m.nonce);
         const now = get().messages[key(conversationId)]?.find((x) => x.nonce === m.nonce);
         if (now?.failed) return;
       }
     },
 
-    dismiss: (nonce) => {
+    dismiss: (nonce: string) => {
       const conversationId = get().selected;
       if (!conversationId) return;
       const k = key(conversationId);
@@ -479,7 +465,7 @@ export const useChat = create<ChatState>()((set, get) => {
       }));
     },
 
-    edit: async (ws, messageId, text) => {
+    edit: async (ws: WsClient, messageId: bigint, text: string) => {
       if (!text.trim()) return false;
       return changeMessage(async (conversationId) => {
         const reply = await ws.request("editMessage", {
@@ -494,7 +480,7 @@ export const useChat = create<ChatState>()((set, get) => {
       });
     },
 
-    remove: (ws, messageId) =>
+    remove: (ws: WsClient, messageId: bigint) =>
       changeMessage(async (conversationId) => {
         const reply = await ws.request("deleteMessage", { conversationId, messageId });
         removeMessages(conversationId, [messageId]);
@@ -502,7 +488,7 @@ export const useChat = create<ChatState>()((set, get) => {
           noteSeq(ws, conversationId, reply.value.seq);
       }),
 
-    toggleReaction: async (ws, messageId, emoji) => {
+    toggleReaction: async (ws: WsClient, messageId: bigint, emoji: string) => {
       await changeMessage(async (conversationId) => {
         const message = get().messages[key(conversationId)]?.find((m) => m.id === messageId);
         const mine = message?.reactions?.some((r) => r.emoji === emoji && r.me);
@@ -518,7 +504,7 @@ export const useChat = create<ChatState>()((set, get) => {
       });
     },
 
-    reactors: async (ws, messageId, emoji) => {
+    reactors: async (ws: WsClient, messageId: bigint, emoji: string) => {
       const conversationId = get().selected;
       if (!conversationId) return [];
       const reply = await ws.request("getReactors", { conversationId, messageId, emoji });
@@ -526,3 +512,5 @@ export const useChat = create<ChatState>()((set, get) => {
     },
   };
 });
+
+export const useChat = create(chat);
