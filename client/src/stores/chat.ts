@@ -5,6 +5,7 @@ import { type Conversation, ConversationKind } from "../gen/v1/conversations_pb"
 import type { Envelope } from "../gen/v1/envelope_pb";
 import type { Attachment, Message, SyncResult } from "../gen/v1/messages_pb";
 import { applyReaction, fromProto as reactionsFromProto, type ReactionChip } from "./reactions";
+import { withRequestError } from "./request";
 
 type Key = string;
 
@@ -113,6 +114,8 @@ export function byTimeline(a: ChatMessage, b: ChatMessage): number {
 export const isGroup = (c: Conversation) => c.kind === ConversationKind.GROUP;
 
 export const useChat = create<ChatState>()((set, get) => {
+  const run = withRequestError(set);
+
   function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
     const k = key(conversationId);
     let list = update && !update.complete ? [] : (get().messages[k] ?? []);
@@ -254,16 +257,23 @@ export const useChat = create<ChatState>()((set, get) => {
     await ws.request("markRead", { conversationId, seq }).catch(() => null);
   }
 
-  async function groupRequest(ws: WsClient, ...args: RequestArgs) {
-    try {
+  function groupRequest(ws: WsClient, ...args: RequestArgs) {
+    return run(async () => {
       const reply = await ws.request(...args);
       if (reply.case === "conversation" && reply.value.conversation)
         upsertConversation(reply.value.conversation, myId);
-      set({ error: null });
       return reply;
-    } catch (e) {
-      set({ error: (e as Error).message });
-    }
+    });
+  }
+
+  async function changeMessage(change: (conversationId: bigint) => Promise<void>) {
+    const id = get().selected;
+    if (!id) return false;
+    const saved = await run(async () => {
+      await change(id);
+      return true;
+    });
+    return saved ?? false;
   }
 
   function readUpToLatest(ws: WsClient, conversationId: bigint) {
@@ -470,9 +480,8 @@ export const useChat = create<ChatState>()((set, get) => {
     },
 
     edit: async (ws, messageId, text) => {
-      const conversationId = get().selected;
-      if (!conversationId || !text.trim()) return false;
-      try {
+      if (!text.trim()) return false;
+      return changeMessage(async (conversationId) => {
         const reply = await ws.request("editMessage", {
           conversationId,
           messageId,
@@ -482,36 +491,21 @@ export const useChat = create<ChatState>()((set, get) => {
           addMessages(conversationId, [toChat(reply.value.message)]);
           noteSeq(ws, conversationId, reply.value.seq);
         }
-        set({ error: null });
-        return true;
-      } catch (e) {
-        set({ error: (e as Error).message });
-        return false;
-      }
+      });
     },
 
-    remove: async (ws, messageId) => {
-      const conversationId = get().selected;
-      if (!conversationId) return false;
-      try {
+    remove: (ws, messageId) =>
+      changeMessage(async (conversationId) => {
         const reply = await ws.request("deleteMessage", { conversationId, messageId });
         removeMessages(conversationId, [messageId]);
         if (reply.case === "deleteMessageAck" && reply.value.seq)
           noteSeq(ws, conversationId, reply.value.seq);
-        set({ error: null });
-        return true;
-      } catch (e) {
-        set({ error: (e as Error).message });
-        return false;
-      }
-    },
+      }),
 
     toggleReaction: async (ws, messageId, emoji) => {
-      const conversationId = get().selected;
-      if (!conversationId) return;
-      const message = get().messages[key(conversationId)]?.find((m) => m.id === messageId);
-      const mine = message?.reactions?.some((r) => r.emoji === emoji && r.me);
-      try {
+      await changeMessage(async (conversationId) => {
+        const message = get().messages[key(conversationId)]?.find((m) => m.id === messageId);
+        const mine = message?.reactions?.some((r) => r.emoji === emoji && r.me);
         const value = { conversationId, messageId, emoji };
         const reply = await (mine
           ? ws.request("removeReaction", value)
@@ -521,10 +515,7 @@ export const useChat = create<ChatState>()((set, get) => {
           setReactions(conversationId, messageId, () => chips);
           if (reply.value.seq) noteSeq(ws, conversationId, reply.value.seq);
         }
-        set({ error: null });
-      } catch (e) {
-        set({ error: (e as Error).message });
-      }
+      });
     },
 
     reactors: async (ws, messageId, emoji) => {

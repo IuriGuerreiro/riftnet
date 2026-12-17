@@ -265,3 +265,17 @@ describe("conversation history", () => {
     expect(useChat.getState().lastSeq["7"]).toBe(9n);
   });
 });
+
+it("keeps a message and shows the request error until deletion succeeds", async () => {
+  const { ws } = fakeWs(() => {
+    throw new Error("offline");
+  });
+  const { ws: online } = fakeWs(() => createEnvelope(1n, "deleteMessageAck", { seq: 2n }).payload);
+  useChat.setState({ selected: 7n, messages: { "7": [msg(1n)] }, lastSeq: { "7": 1n } });
+  expect(await useChat.getState().remove(ws, 1n)).toBe(false);
+  expect(useChat.getState().error).toBe("offline");
+  expect(useChat.getState().messages["7"]).toHaveLength(1);
+  expect(await useChat.getState().remove(online, 1n)).toBe(true);
+  expect(useChat.getState().error).toBeNull();
+  expect(useChat.getState().messages["7"]).toEqual([]);
+});
