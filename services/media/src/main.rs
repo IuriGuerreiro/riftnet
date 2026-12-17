@@ -24,6 +24,11 @@ async fn main() -> anyhow::Result<()> {
     let socket = UdpSocket::bind((ip, port))?;
     tracing::info!(addr = %socket.local_addr()?, "media UDP listening");
 
+    let public_addr = match std::env::var("MEDIA_PUBLIC_IP") {
+        Ok(ip) => Some(std::net::SocketAddr::new(ip.parse()?, port)),
+        Err(_) => None,
+    };
+
     let metrics_addr: std::net::SocketAddr =
         env_or("MEDIA_METRICS_ADDR", "127.0.0.1:7111").parse()?;
     let nats_ready = Arc::new(OnceLock::new());
@@ -34,7 +39,7 @@ async fn main() -> anyhow::Result<()> {
         }
     });
 
-    let (sfu, notices) = sfu::start(socket)?;
+    let (sfu, notices) = sfu::start(socket, public_addr)?;
     let nats = common::nats::connect(&nats_url).await?;
     control::serve(nats, sfu, notices, nats_ready).await
 }

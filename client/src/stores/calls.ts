@@ -373,7 +373,7 @@ export const useCalls = create<CallsState>((set, get) => {
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
-    stun = stunServer(reply.value.sdpAnswer);
+    stun = import.meta.env.VITE_STUN_URL ?? stunServer(reply.value.sdpAnswer);
     if (pc !== connection) return;
     set({ current: reply.value.call ?? (target.kind === "friend" ? null : target.call) });
     showScreen(get().current);

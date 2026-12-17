@@ -5,6 +5,7 @@ interface ImportMetaEnv {
   readonly VITE_WEB_URL?: string;
   readonly VITE_API_HTTP?: string;
   readonly VITE_API_WS?: string;
+  readonly VITE_STUN_URL?: string;
 }
 
 interface ImportMeta {

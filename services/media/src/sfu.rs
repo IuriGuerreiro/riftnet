@@ -20,6 +20,7 @@ const BUSY_WINDOW: Duration = Duration::from_secs(1);
 #[derive(Clone)]
 pub struct Sfu {
     addr: SocketAddr,
+    public_addr: Option<SocketAddr>,
     cmds: Sender<Cmd>,
 }
 
@@ -382,6 +383,7 @@ static NEXT_PEER: AtomicU64 = AtomicU64::new(1);
 
 pub fn start(
     socket: UdpSocket,
+    public_addr: Option<SocketAddr>,
 ) -> anyhow::Result<(Sfu, tokio::sync::mpsc::UnboundedReceiver<Notice>)> {
     let addr = socket.local_addr()?;
     let (cmds, rx) = mpsc::channel();
@@ -389,7 +391,12 @@ pub fn start(
     std::thread::Builder::new()
         .name("sfu".into())
         .spawn(move || run(socket, rx, notices))?;
-    Ok((Sfu { addr, cmds }, notices_rx))
+    let sfu = Sfu {
+        addr,
+        public_addr,
+        cmds,
+    };
+    Ok((sfu, notices_rx))
 }
 
 impl Sfu {
@@ -398,6 +405,9 @@ impl Sfu {
         let offer = SdpOffer::from_sdp_string(sdp_offer)?;
         let mut rtc = rtc_config().build(Instant::now());
         rtc.add_local_candidate(Candidate::host(self.addr, "udp")?);
+        if let Some(public) = self.public_addr {
+            rtc.add_local_candidate(Candidate::server_reflexive(public, self.addr, "udp")?);
+        }
         let answer = rtc.sdp_api().accept_offer(offer)?;
 
         let peer_id = NEXT_PEER.fetch_add(1, Ordering::Relaxed);
