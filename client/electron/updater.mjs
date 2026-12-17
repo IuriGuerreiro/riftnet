@@ -10,7 +10,7 @@ const { autoUpdater } = updater;
 export const PROGRESS_EVENT = "updates://progress";
 const CHECK_TIMEOUT_MS = 15_000;
 const UPDATE_KEY = createPublicKey({
-  key: Buffer.from("MCowBQYDK2VwAyEAZB5wOwny3Uw+81ceLgrGZqZap+famqBKhYVZfKTb/D8=", "base64"),
+  key: Buffer.from("MCowBQYDK2VwAyEAWYyedRcTpJ5N0stjfD1spu/jvl/8FOIkeK5nxiw2wqI=", "base64"),
   format: "der",
   type: "spki",
 });
@@ -71,6 +71,7 @@ export function updaterCommands(emit) {
 
   let available = null;
   let verified = false;
+  let installerRan = false;
   let downloading = null;
   let checking = Promise.resolve();
 
@@ -149,17 +150,34 @@ export function updaterCommands(emit) {
           reject(new Error("No verified update to install."));
           return;
         }
-        const quitting = () => {
+        const done = () => {
           clearTimeout(timer);
+          app.off("before-quit", quitting);
+          autoUpdater.off("error", installFailed);
+        };
+        const quitting = () => {
+          done();
           resolve(null);
         };
-        const timer = setTimeout(() => {
-          app.off("before-quit", quitting);
+        const failed = () => {
+          done();
           app.requestSingleInstanceLock();
           reject(new Error("Couldn't restart to install the update."));
-        }, 3000);
+        };
+        const installFailed = () => {
+          installerRan = false;
+          failed();
+        };
+        const timer = setTimeout(failed, 3000);
         app.once("before-quit", quitting);
+        autoUpdater.once("error", installFailed);
         app.releaseSingleInstanceLock();
+        // WARN: never run the installer twice; on Linux the second run deletes the updated AppImage.
+        if (installerRan) {
+          app.quit();
+          return;
+        }
+        installerRan = true;
         autoUpdater.quitAndInstall(true, true);
       }),
   };

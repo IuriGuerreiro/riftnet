@@ -57,6 +57,13 @@ export function createOsDelivery(onClick: (target: Target) => void): OsDelivery 
     if (target) onClick(target);
   };
 
+  const close = (tag: string) => {
+    targets.delete(tag);
+    if (isDesktop) void invoke("notification_close", { tag }).catch(() => {});
+    web.get(tag)?.close();
+    web.delete(tag);
+  };
+
   if (isDesktop) {
     void listen(CLICK_EVENT, (tag) => {
       if (typeof tag === "string") clicked(tag);
@@ -100,18 +107,11 @@ export function createOsDelivery(onClick: (target: Target) => void): OsDelivery 
         web.set(spec.tag, n);
       });
     },
-    close: (tag) => {
-      targets.delete(tag);
-      if (isDesktop) void invoke("notification_close", { tag }).catch(() => {});
-      web.get(tag)?.close();
-      web.delete(tag);
-    },
+    close,
     stop: () => {
       stopped = true;
       unlisten?.();
-      for (const n of web.values()) n.close();
-      web.clear();
-      targets.clear();
+      for (const tag of targets.keys()) close(tag);
     },
   };
 }
