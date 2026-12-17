@@ -1,8 +1,8 @@
 use std::time::Duration;
 
-use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
+use axum::{Extension, Json};
 
 use super::dto::{ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest};
 use super::image::{MAX_IMAGE_BYTES, ProfileImage};
@@ -62,26 +62,10 @@ pub async fn update_me(
 const IMAGE_LIMIT_PER_USER: u32 = 10;
 const IMAGE_WINDOW: Duration = Duration::from_secs(60 * 60);
 
-pub async fn put_avatar(
-    auth: AuthUser,
-    state: State<AppState>,
-    body: Body,
-) -> Result<Json<User>, ApiError> {
-    put_image(auth, state, ProfileImage::Avatar, body).await
-}
-
-pub async fn put_banner(
-    auth: AuthUser,
-    state: State<AppState>,
-    body: Body,
-) -> Result<Json<User>, ApiError> {
-    put_image(auth, state, ProfileImage::Banner, body).await
-}
-
-async fn put_image(
+pub async fn put_image(
     auth: AuthUser,
     State(state): State<AppState>,
-    kind: ProfileImage,
+    Extension(kind): Extension<ProfileImage>,
     body: Body,
 ) -> Result<Json<User>, ApiError> {
     state.limiter.check(
@@ -106,28 +90,12 @@ async fn put_image(
     ))
 }
 
-pub async fn delete_avatar(
+pub async fn delete_image(
     auth: AuthUser,
     State(state): State<AppState>,
+    Extension(kind): Extension<ProfileImage>,
 ) -> Result<Json<User>, ApiError> {
-    Ok(Json(
-        state
-            .users
-            .remove_image(auth.user_id, ProfileImage::Avatar)
-            .await?,
-    ))
-}
-
-pub async fn delete_banner(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> Result<Json<User>, ApiError> {
-    Ok(Json(
-        state
-            .users
-            .remove_image(auth.user_id, ProfileImage::Banner)
-            .await?,
-    ))
+    Ok(Json(state.users.remove_image(auth.user_id, kind).await?))
 }
 
 pub async fn get_user(
