@@ -15,7 +15,7 @@ interface DialogProps {
 export function ConfirmDialog({
   children,
   confirmLabel,
-  pending,
+  pending = false,
   error,
   onConfirm,
   ...dialog
@@ -50,7 +50,7 @@ export function PromptDialog({
   initial = "",
   placeholder,
   submitLabel,
-  pending,
+  pending = false,
   error,
   onSubmit,
   ...dialog
