@@ -40,16 +40,8 @@ export function BrandPanel({ className }: { className?: string }) {
       </div>
 
       <div className="mt-7 flex min-h-24 flex-col items-center gap-3 text-center">
-        <p
-          key={caption.tag}
-          className="access-label motion-safe:animate-in motion-safe:fade-in duration-500"
-        >
-          {caption.tag}
-        </p>
-        <p
-          key={caption.line}
-          className="max-w-sm text-2xl font-semibold tracking-tight text-balance text-foreground duration-500 motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2"
-        >
+        <p className="access-label">{caption.tag}</p>
+        <p className="max-w-sm text-2xl font-semibold tracking-tight text-balance text-foreground">
           {caption.line}
         </p>
       </div>

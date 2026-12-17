@@ -60,6 +60,12 @@
   z-index: 1;
   max-width: 90%;
 }
+/* Blend the animated asset's dark canvas into the orbital illustration. */
+div.access-orbit-mark {
+  mix-blend-mode: screen;
+  filter: hue-rotate(-100deg);
+  mask-image: radial-gradient(ellipse at center, black 44%, transparent 76%);
+}
 img.access-orbit-mark {
   width: 7rem;
   height: 7rem;
