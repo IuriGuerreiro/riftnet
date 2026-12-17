@@ -61,6 +61,7 @@ export function UsernamePage() {
           id="username"
           label="Username"
           error={errors.username?.message}
+          liveHint
           hint="3 to 32 characters: letters, numbers, underscores or dots."
         >
           <div className="relative">
