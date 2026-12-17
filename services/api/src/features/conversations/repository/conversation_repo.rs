@@ -6,7 +6,7 @@ use scylla::statement::batch::{Batch, BatchType};
 
 use super::scylla_conversation_repo::ScyllaConversationRepo;
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::conversations::models::{ConversationRecord, Kind, dm_key};
 
 #[async_trait]
@@ -52,30 +52,16 @@ impl ConversationRepo for ScyllaConversationRepo {
     ) -> Result<ConversationRecord, RepoError> {
         let key = dm_key(a, b);
 
-        let insert_reply = self
-            .session
-            .execute_unpaged(&self.claim_dm_key, (&key, new_id))
+        let dm_is_new = db::apply(&self.session, &self.claim_dm_key, (&key, new_id))
             .await
-            .context("claim dm_key")?
-            .into_rows_result()
             .context("claim dm_key")?;
-        let dm_is_new = lwt_applied(&insert_reply).context("claim dm_key")?;
 
         let id = if dm_is_new {
             new_id
         } else {
-            let mut read_dm_key = self.get_dm_key.clone();
-            read_dm_key.set_consistency(scylla::statement::Consistency::Serial);
-            let (id,) = self
-                .session
-                .execute_unpaged(&read_dm_key, (&key,))
+            db::serial_id(&self.session, &self.get_dm_key, (&key,))
                 .await
                 .context("read dm_key")?
-                .into_rows_result()
-                .context("read dm_key")?
-                .first_row::<(i64,)>()
-                .context("read dm_key")?;
-            id
         };
 
         if let Some(existing) = self.get_by_id(id).await? {
@@ -95,12 +81,8 @@ impl ConversationRepo for ScyllaConversationRepo {
 
     #[tracing::instrument(name = "db SELECT conversations_by_user", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "SELECT", db.collection.name = "conversations_by_user"))]
     async fn list_for_user(&self, user_id: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-        let ids: Vec<i64> = self
-            .session
-            .execute_unpaged(&self.list_by_user, (user_id,))
+        let ids: Vec<i64> = db::rows(&self.session, &self.list_by_user, (user_id,))
             .await
-            .context("list conversations")?
-            .into_rows_result()
             .context("list conversations")?
             .rows::<(i64,)>()
             .context("list conversations")?
@@ -135,26 +117,18 @@ impl ConversationRepo for ScyllaConversationRepo {
         nonce: &str,
         new_id: i64,
     ) -> Result<(i64, bool), RepoError> {
-        let reply = self
-            .session
-            .execute_unpaged(&self.claim_group_nonce, (user_id, nonce, new_id))
-            .await
-            .context("claim group nonce")?
-            .into_rows_result()
-            .context("claim group nonce")?;
-        if lwt_applied(&reply).context("claim group nonce")? {
+        if db::apply(
+            &self.session,
+            &self.claim_group_nonce,
+            (user_id, nonce, new_id),
+        )
+        .await
+        .context("claim group nonce")?
+        {
             return Ok((new_id, true));
         }
-        let mut read = self.get_group_nonce.clone();
-        read.set_consistency(scylla::statement::Consistency::Serial);
-        let (id,) = self
-            .session
-            .execute_unpaged(&read, (user_id, nonce))
+        let id = db::serial_id(&self.session, &self.get_group_nonce, (user_id, nonce))
             .await
-            .context("read group nonce")?
-            .into_rows_result()
-            .context("read group nonce")?
-            .first_row::<(i64,)>()
             .context("read group nonce")?;
         Ok((id, false))
     }
@@ -172,14 +146,13 @@ impl ConversationRepo for ScyllaConversationRepo {
         expected: &[i64],
         new_members: &[i64],
     ) -> Result<bool, RepoError> {
-        let update_reply = self
-            .session
-            .execute_unpaged(&self.set_members, (new_members, id, expected))
-            .await
-            .context("set members")?
-            .into_rows_result()
-            .context("set members")?;
-        let members_changed = lwt_applied(&update_reply).context("set members")?;
+        let members_changed = db::apply(
+            &self.session,
+            &self.set_members,
+            (new_members, id, expected),
+        )
+        .await
+        .context("set members")?;
         if !members_changed {
             return Ok(false);
         }
@@ -234,7 +207,7 @@ impl ScyllaConversationRepo {
             .context("bump seq")?
             .into_rows_result()
             .context("bump seq")?;
-            if lwt_applied(&reply).context("bump seq")? {
+            if db::lwt_applied(&reply).context("bump seq")? {
                 return Ok(next);
             }
             current = reply
