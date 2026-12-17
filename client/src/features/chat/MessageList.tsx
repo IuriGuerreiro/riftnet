@@ -9,8 +9,7 @@ import { groupMessages } from "./groupMessages";
 import { messageDomId } from "./jumpTo";
 import { DayDivider } from "./MessageFrame";
 import { MessageRow } from "./MessageRow";
-
-const NEAR_BOTTOM_PX = 120;
+import { isNearBottom } from "./nearBottom";
 
 export function MessageList({
   conversationId,
@@ -45,8 +44,7 @@ export function MessageList({
     <div
       ref={scroller}
       onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+        pinned.current = isNearBottom(e.currentTarget);
       }}
       className="flex-1 overflow-y-auto pb-4"
     >

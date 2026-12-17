@@ -70,6 +70,41 @@ describe("chat store replies", () => {
     expect(useChat.getState().replyingTo).toBe(3n);
   });
 
+  it("sends a reply to its own chat after switching to another one", async () => {
+    const { ws, sent } = fakeWs(() => ({
+      case: "messageAck",
+      value: create(MessageAckSchema, {
+        message: create(MessageSchema, { id: 9n, seq: 2n, conversationId: 8n, replyTo: 3n }),
+      }),
+    }));
+    useChat.setState({ selected: 7n, replyingTo: 4n, messages: {}, lastSeq: {}, deleted: {} });
+
+    await useChat.getState().send(ws, 1n, "re", [5n], 8n, 3n);
+
+    const req = sent[0];
+    expect(req?.case === "sendMessage" && req.value.conversationId).toBe(8n);
+    expect(req?.case === "sendMessage" && req.value.replyTo).toBe(3n);
+    expect(useChat.getState().replyingTo).toBe(4n);
+    expect(useChat.getState().messages["7"]).toBeUndefined();
+  });
+
+  it("clears the reply bar it sent, and drops a reply to a deleted message", async () => {
+    const { ws, sent } = fakeWs(() => ({ case: "messageAck", value: create(MessageAckSchema) }));
+    useChat.setState({
+      selected: 7n,
+      replyingTo: 3n,
+      messages: {},
+      lastSeq: {},
+      deleted: { "7": [4n] },
+    });
+
+    await useChat.getState().send(ws, 1n, "re", [], 7n, 3n);
+    await useChat.getState().send(ws, 1n, "re", [], 7n, 4n);
+
+    expect(useChat.getState().replyingTo).toBeNull();
+    expect(sent.map((p) => p.case === "sendMessage" && p.value.replyTo)).toEqual([3n, 0n]);
+  });
+
   it("loadUntil pages back until the original shows up", async () => {
     const { ws, sent } = fakeWs(() => ({
       case: "history",
