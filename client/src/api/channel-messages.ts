@@ -2,10 +2,7 @@ import type { ChannelMessage } from "../gen/v1/messages_pb";
 import { type WsClient, WsError } from "./ws";
 
 export async function channelHistory(ws: WsClient, channelId: bigint, beforeId: bigint) {
-  const reply = await ws.request({
-    case: "getChannelHistory",
-    value: { channelId, beforeId },
-  });
+  const reply = await ws.request("getChannelHistory", { channelId, beforeId });
   if (reply.case !== "channelHistory") throw new WsError("bad_reply", "Expected channel history");
   return reply.value;
 }
@@ -16,10 +13,7 @@ export async function sendChannelMessage(
   text: string,
   nonce: string,
 ) {
-  const reply = await ws.request({
-    case: "sendChannelMessage",
-    value: { channelId, text, nonce },
-  });
+  const reply = await ws.request("sendChannelMessage", { channelId, text, nonce });
   if (reply.case !== "channelMessage") throw new WsError("bad_reply", "Expected a channel message");
   return reply.value;
 }

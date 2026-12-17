@@ -33,8 +33,8 @@ it("encodes nested request fields, defaults and fire-and-forget messages", async
   try {
     const { ws } = await WsClient.connect("token");
     const conversationId = 9007199254740993n;
-    await ws.request({ case: "sendMessage", value: { conversationId, attachmentIds: [9n] } });
-    ws.notify({ case: "startTyping", value: { conversationId } });
+    await ws.request("sendMessage", { conversationId, attachmentIds: [9n] });
+    ws.notify("startTyping", { conversationId });
 
     expect(sent).toMatchObject([
       { id: 1n, payload: { case: "authenticate", value: { accessToken: "token" } } },

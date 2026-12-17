@@ -37,8 +37,8 @@ function callWith(granted: boolean, grantId: bigint) {
 
 function connect() {
   const sent: CallControlAction[] = [];
-  const request = (m: { value: { action: CallControlAction } }) => {
-    sent.push(m.value.action);
+  const request = (_kind: string, value: { action: CallControlAction }) => {
+    sent.push(value.action);
     return Promise.resolve({ case: "callResult", value: {} });
   };
   const ws = { request, onPush: () => {}, onClose: () => {} } as unknown as WsClient;

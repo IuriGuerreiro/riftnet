@@ -1,10 +1,12 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { WsClient } from "../api/ws";
+import { createEnvelope, type RequestArgs, type WsClient } from "../api/ws";
 import type { Envelope } from "../gen/v1/envelope_pb";
 import { HistorySchema, MessageAckSchema, MessageSchema } from "../gen/v1/messages_pb";
 import { type ChatMessage, replyTarget, useChat } from "./chat";
+
+vi.mock("../platform", () => ({ platform: { wsUrl: "ws://localhost" } }));
 
 type Payload = Envelope["payload"];
 
@@ -14,7 +16,8 @@ function fakeWs(answer: (p: Payload) => Payload) {
   const sent: Payload[] = [];
   const ws = {
     onPush: () => {},
-    request: (p: Payload) => {
+    request: (...args: RequestArgs) => {
+      const p = createEnvelope(0n, ...args).payload;
       sent.push(p);
       return Promise.resolve(answer(p));
     },
@@ -98,7 +101,8 @@ describe("failed sends keep their place in time", () => {
     const sent: Payload[] = [];
     const ws = {
       onPush: () => {},
-      request: (p: Payload) => {
+      request: (...args: RequestArgs) => {
+        const p = createEnvelope(0n, ...args).payload;
         sent.push(p);
         if (failNext) return Promise.reject(new Error("rate limited"));
         const seq = next++;
@@ -165,7 +169,8 @@ describe("retryAll", () => {
     const sent: string[] = [];
     const ws = {
       onPush: () => {},
-      request: (p: Payload) => {
+      request: (...args: RequestArgs) => {
+        const p = createEnvelope(0n, ...args).payload;
         const content = p.case === "sendMessage" ? p.value.content : new Uint8Array();
         const text = new TextDecoder().decode(content);
         sent.push(text);

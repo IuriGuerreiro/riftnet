@@ -20,10 +20,7 @@ export const useActivity = create<ActivityState>((set) => ({
   published: null,
   publish: async (ws, label) => {
     const version = ++publication;
-    const reply = await ws.request({
-      case: "setActivity",
-      value: { label },
-    });
+    const reply = await ws.request("setActivity", { label });
     if (reply.case !== "pong") throw new Error("Could not update activity");
     if (version === publication) set({ published: { ws, label } });
   },
@@ -37,9 +34,8 @@ export const useActivity = create<ActivityState>((set) => ({
       const byId: Record<string, FriendActivity> = {};
       try {
         for (let i = 0; i < ids.length; i += 200) {
-          const reply = await ws.request({
-            case: "getActivities",
-            value: { userIds: ids.slice(i, i + 200).map(BigInt) },
+          const reply = await ws.request("getActivities", {
+            userIds: ids.slice(i, i + 200).map(BigInt),
           });
           if (reply.case !== "activities") throw new Error("Could not load activity");
           for (const activity of reply.value.activities)

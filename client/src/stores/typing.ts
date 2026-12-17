@@ -67,7 +67,7 @@ export const useTyping = create<TypingState>()((set, get) => {
       for (const [c, at] of lastSent) if (now - at >= SEND_EVERY) lastSent.delete(c);
       if (now - (lastSent.get(k) ?? 0) < SEND_EVERY) return;
       lastSent.set(k, now);
-      ws.notify({ case: "startTyping", value: { conversationId } });
+      ws.notify("startTyping", { conversationId });
     },
 
     reset: () => {

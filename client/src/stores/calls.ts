@@ -309,23 +309,11 @@ export const useCalls = create<CallsState>((set, get) => {
     offer.sdp = offer.sdp?.replace(/(a=fmtp:111 [^\r\n]*)/, "$1;usedtx=1;maxaveragebitrate=64000");
     await pc.setLocalDescription(offer);
 
-    const reply = await ws.request(
+    const sdpOffer = offer.sdp ?? "";
+    const reply =
       target.kind === "friend"
-        ? {
-            case: "joinFriendCall",
-            value: {
-              friendId: target.id,
-              sdpOffer: offer.sdp ?? "",
-            },
-          }
-        : {
-            case: "callJoin",
-            value: {
-              callId: target.call.id,
-              sdpOffer: offer.sdp ?? "",
-            },
-          },
-    );
+        ? await ws.request("joinFriendCall", { friendId: target.id, sdpOffer })
+        : await ws.request("callJoin", { callId: target.call.id, sdpOffer });
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
@@ -344,14 +332,11 @@ export const useCalls = create<CallsState>((set, get) => {
   async function announceShare(ws: WsClient, sharing: boolean, controllable = false) {
     const call = get().current;
     if (!call) return;
-    await ws.request({
-      case: "callScreenShare",
-      value: {
-        callId: call.id,
-        sharing,
-        controllable,
-        laser: sharing && laserOn,
-      },
+    await ws.request("callScreenShare", {
+      callId: call.id,
+      sharing,
+      controllable,
+      laser: sharing && laserOn,
     });
   }
 
@@ -423,10 +408,7 @@ export const useCalls = create<CallsState>((set, get) => {
     const call = get().current;
     if (!call) return;
     try {
-      const reply = await ws.request({
-        case: "callControl",
-        value: { callId: call.id, action, userId, requestId },
-      });
+      const reply = await ws.request("callControl", { callId: call.id, action, userId, requestId });
       if (reply.case === "callResult" && reply.value.call && get().current?.id === call.id) {
         set({ current: reply.value.call });
         syncHost(reply.value.call, get().sharing);
@@ -496,10 +478,7 @@ export const useCalls = create<CallsState>((set, get) => {
 
     call: (ws, conversationId) =>
       run(async () => {
-        const reply = await ws.request({
-          case: "callStart",
-          value: { conversationId },
-        });
+        const reply = await ws.request("callStart", { conversationId });
         if (reply.case !== "callResult" || !reply.value.call)
           throw new Error("Could not start the call");
         set(({ incoming }) => ({
@@ -525,10 +504,7 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null, current: call });
-        await ws.request({
-          case: "callAccept",
-          value: { callId: call.id },
-        });
+        await ws.request("callAccept", { callId: call.id });
         await join(ws, { kind: "call", call });
       }),
 
@@ -537,10 +513,7 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null });
-        await ws.request({
-          case: "callDecline",
-          value: { callId: call.id },
-        });
+        await ws.request("callDecline", { callId: call.id });
       }),
 
     leave: (ws) =>
@@ -548,11 +521,7 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().current;
         hangUpMedia();
         set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        if (call)
-          await ws.request({
-            case: "callLeave",
-            value: { callId: call.id },
-          });
+        if (call) await ws.request("callLeave", { callId: call.id });
       }),
 
     toggleMute: () => {

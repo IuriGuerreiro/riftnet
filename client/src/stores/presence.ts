@@ -30,7 +30,7 @@ export const usePresence = create<PresenceState>()((set) => ({
     });
     stopIdle?.();
     stopIdle = watchIdle((idle) => {
-      ws.request({ case: "setIdle", value: { idle } }).catch(() => {});
+      ws.request("setIdle", { idle }).catch(() => {});
     });
   },
 
@@ -41,10 +41,7 @@ export const usePresence = create<PresenceState>()((set) => ({
     await Promise.all(
       pages.map(async (page) => {
         try {
-          const reply = await ws.request({
-            case: "getPresence",
-            value: { userIds: page.map(BigInt) },
-          });
+          const reply = await ws.request("getPresence", { userIds: page.map(BigInt) });
           if (reply.case !== "presences") return;
           set((s) => {
             const next = mergePresenceUpdates(s, reply.value.presences);
