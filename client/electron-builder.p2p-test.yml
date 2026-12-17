@@ -1,0 +1,28 @@
+# Friends test of peer-to-peer calls. Own name and folder, so it runs beside the normal Riftnet.
+# WARN: no installer.nsh here, because that script removes older Riftnet installs.
+appId: app.riftnet.desktop.p2ptest
+productName: Riftnet P2P Test
+executableName: riftnet-p2p-test
+extraMetadata:
+  productName: Riftnet P2P Test
+  version: 0.0.3-p2p.1
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - electron-dist/**
+  - native/riftnet-native.node
+  - package.json
+  - "!node_modules/**/*"
+asarUnpack:
+  - native/riftnet-native.node
+win:
+  target: nsis
+  icon: build/icons/icon.ico
+nsis:
+  oneClick: true
+  perMachine: false
+  shortcutName: Riftnet P2P Test
+  uninstallDisplayName: Riftnet P2P Test
+  artifactName: riftnet-p2p-test-setup.exe
