@@ -385,7 +385,8 @@ mod tests {
 
     use super::*;
     use crate::features::conversations::tests::FakeConversations;
-    use crate::features::friends::models::{Friendship, FriendshipStatus, ordered_pair};
+    use crate::features::friends::models::FriendshipStatus;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
 
     const ANA: i64 = 10;
     const BOB: i64 = 20;
@@ -515,35 +516,6 @@ mod tests {
         }
     }
 
-    struct FakeFriends(Vec<Friendship>);
-
-    #[async_trait]
-    impl FriendRepo for FakeFriends {
-        async fn find(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_request(&self, _: i64, _: i64) -> Result<Friendship, RepoError> {
-            unimplemented!()
-        }
-        async fn accept(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn delete(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(Default)]
     struct FakeEvents(Mutex<Vec<(Vec<i64>, protocol::v1::User)>>);
 
@@ -577,18 +549,6 @@ mod tests {
         }
     }
 
-    fn friendship(a: i64, b: i64, status: FriendshipStatus) -> Friendship {
-        let (user_low, user_high) = ordered_pair(a, b);
-        Friendship {
-            user_low,
-            user_high,
-            requester_id: a,
-            status,
-            created_at: Utc::now(),
-            accepted_at: None,
-        }
-    }
-
     struct Setup {
         svc: UserService,
         store: Arc<FakeStore>,
@@ -611,10 +571,11 @@ mod tests {
         let svc = UserService::new(
             Arc::new(users),
             store.clone(),
-            Arc::new(FakeFriends(vec![
-                friendship(ANA, BOB, FriendshipStatus::Accepted),
-                friendship(DAN, ANA, FriendshipStatus::Pending),
-            ])),
+            Arc::new(
+                FakeFriendRepo::default()
+                    .with(ANA, BOB, FriendshipStatus::Accepted)
+                    .with(DAN, ANA, FriendshipStatus::Pending),
+            ),
             Arc::new(FakeConversations::dm(1, vec![ANA, CAT])),
             Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),

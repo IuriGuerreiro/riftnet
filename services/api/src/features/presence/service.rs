@@ -356,13 +356,13 @@ mod tests {
 
     use async_trait::async_trait;
     use bytes::Bytes;
-    use chrono::Utc;
     use futures::stream::BoxStream;
 
     use super::*;
     use crate::common::error::RepoError;
     use crate::features::conversations::tests::FakeConversations;
-    use crate::features::friends::models::{Friendship, FriendshipStatus, ordered_pair};
+    use crate::features::friends::models::FriendshipStatus;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
     use crate::features::presence::models::Status;
     use crate::features::presence::store::MemoryPresenceStore;
 
@@ -396,40 +396,6 @@ mod tests {
     const CAT: i64 = 30;
     const DAN: i64 = 40;
 
-    struct FakeFriends(Vec<Friendship>);
-
-    #[async_trait]
-    impl FriendRepo for FakeFriends {
-        async fn find(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError> {
-            let (low, high) = ordered_pair(a, b);
-            Ok(self
-                .0
-                .iter()
-                .find(|f| f.user_low == low && f.user_high == high)
-                .cloned())
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_request(&self, _: i64, _: i64) -> Result<Friendship, RepoError> {
-            unimplemented!()
-        }
-        async fn accept(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn delete(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(Default)]
     struct FakeEvents {
         sent: Mutex<Vec<(Vec<i64>, i64, v1::PresenceStatus)>>,
@@ -459,18 +425,6 @@ mod tests {
         }
     }
 
-    fn friendship(a: i64, b: i64, status: FriendshipStatus) -> Friendship {
-        let (user_low, user_high) = ordered_pair(a, b);
-        Friendship {
-            user_low,
-            user_high,
-            requester_id: a,
-            status,
-            created_at: Utc::now(),
-            accepted_at: None,
-        }
-    }
-
     struct Setup {
         service: PresenceService,
         store: Arc<MemoryPresenceStore>,
@@ -487,10 +441,9 @@ mod tests {
         let store = Arc::new(MemoryPresenceStore::new(Duration::from_millis(90_000)));
         store.set_clock(1_000_000);
         let events = Arc::new(FakeEvents::default());
-        let friends = FakeFriends(vec![
-            friendship(ANA, BOB, FriendshipStatus::Accepted),
-            friendship(DAN, ANA, FriendshipStatus::Pending),
-        ]);
+        let friends = FakeFriendRepo::default()
+            .with(ANA, BOB, FriendshipStatus::Accepted)
+            .with(DAN, ANA, FriendshipStatus::Pending);
         let conversations = FakeConversations::dm(1, vec![ANA, CAT]);
         let service = PresenceService::new(
             store.clone(),
