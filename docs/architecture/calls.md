@@ -237,6 +237,7 @@ Both people must agree before either learns the other's IP address. Then voice, 
 - **STUN:** the media server answers plain binding requests on its own UDP port, so no third party sees users' addresses. There is no TURN. If no direct path works, the call stays on the SFU.
 - **One sender at a time:** `routeMedia` puts our tracks on the live link and clears the other. Both links play on the receiving side, so voice needs no handover. A `link` data channel tells the viewer which video to show.
 - **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer if there is no connection 10 s after the answer, and both stop after 40 s.
+- **Windows Firewall** (`client/electron/firewall.mjs`): some networks, such as phone hotspots, make the other person's packets arrive from an unexpected port. Windows drops those unless a rule allows Riftnet. It shows its own prompt at the first call, but adds block rules right away, so ignoring the prompt leaves Riftnet blocked. When a direct link fails and Windows blocks Riftnet, the desktop app offers **Fix it**. That opens the Windows admin prompt, turns off Riftnet's own UDP block rules and allows incoming UDP for Riftnet only. Then it asks for the direct link again. Uninstalling Riftnet leaves the rule behind.
 - Share Play input and the laser pointer stay on the SFU link, so their checks don't change.
 
 **Network test** (`client/src/call/networkTest.ts`), over the direct link only:
