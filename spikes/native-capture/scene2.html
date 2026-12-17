@@ -1,0 +1,21 @@
+<!doctype html><title>Riftnet 3D Scene</title><style>body{margin:0;background:#000;overflow:hidden}canvas{width:100vw;height:100vh;display:block}#f{position:fixed;left:12px;top:8px;font:bold 22px monospace;color:#fff;text-shadow:0 0 4px #000}#x{position:fixed;left:50%;top:50%;width:14px;height:14px;margin:-7px;border:2px solid #0f0;border-radius:50%}</style><canvas id=c width=1920 height=1080></canvas><div id=f></div><div id=x></div><script>
+const R=+(new URLSearchParams(location.search).get("r")||1);c.width*=R;c.height*=R;const g=c.getContext("webgl2",{antialias:false,powerPreference:"high-performance"});
+const F=`#version 300 es
+precision highp float;out vec4 o;uniform float T;
+float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float n(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}
+float fb(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*n(p);p=p*2.03+7.;a*=.5;}return s;}
+float box(vec3 p,vec3 b){vec3 q=abs(p)-b;return length(max(q,0.))+min(max(q.x,max(q.y,q.z)),0.);}
+vec2 m(vec3 p){float d=p.y+.15*fb(p.xz*.8),id=0.;vec2 k=floor((p.xz+4.)/8.);vec3 q=p;q.xz=mod(p.xz+4.,8.)-4.;float r=h(k);
+ if(k.x!=0.){float b=box(q-vec3(0,1.+r*3.,0),vec3(1.5+r,1.+r*3.,1.5+r));if(b<d){d=b;id=1.+r;}}
+ else{float b=box(q-vec3(2.6*(r>.5?1.:-1.),.5,0),vec3(.5));if(b<d){d=b;id=3.;}}return vec2(d,id);}
+void main(){vec2 u=(gl_FragCoord.xy-vec2(960,540))/540.;float a=.7*sin(T*.9)+.35*sin(T*2.3);vec3 ro=vec3(1.2*sin(T*.7),1.6+.06*sin(T*11.),T*5.),rd=normalize(vec3(u,1.3));rd.yz*=mat2(cos(.1),-sin(.1),sin(.1),cos(.1));rd.xz*=mat2(cos(a),-sin(a),sin(a),cos(a));
+ float t=0.;vec2 s;for(int i=0;i<140;i++){s=m(ro+rd*t);if(s.x<.002*t||t>70.)break;t+=s.x*.8;}
+ vec3 sky=mix(vec3(.75,.8,.85),vec3(.25,.45,.8),clamp(rd.y*2.,0.,1.))+.25*fb(rd.xz/(abs(rd.y)+.1)*2.),col=sky;
+ if(t<70.){vec3 p=ro+rd*t;vec2 e=vec2(.01,0);vec3 N=normalize(vec3(m(p+e.xyy).x-m(p-e.xyy).x,m(p+e.yxy).x-m(p-e.yxy).x,m(p+e.yyx).x-m(p-e.yyx).x));vec3 L=normalize(vec3(.6,.8,-.3));
+ vec2 w=abs(N.y)>.7?p.xz:abs(N.x)>.5?p.zy:p.xy;float tx=fb(w*9.);vec3 al=s.y<.5?mix(vec3(.45,.36,.22),vec3(.28,.4,.16),fb(p.xz*.7))*(.5+tx):s.y>2.5?vec3(.5,.3,.12)*(.4+tx)*(mod(w.y*5.,1.)<.1?.4:1.):mix(vec3(.7,.6,.45),vec3(.5,.35,.3),s.y-1.)*(.5+tx)*((mod(w.y*4.,1.)<.07||mod(w.x*2.+.5*floor(w.y*4.),1.)<.04)?.5:1.);
+ float sh=1.,q=.05;for(int i=0;i<40;i++){float d=m(p+N*.02+L*q).x;sh=min(sh,8.*d/q);q+=clamp(d,.03,.6);if(sh<.01||q>14.)break;}
+ col=al*(.35+1.1*max(dot(N,L),0.)*clamp(sh,0.,1.));col=mix(col,sky,1.-exp(-t*t*.0006));}o=vec4(pow(col,vec3(.85)),1);}`;
+const P=g.createProgram();for(const[t,s]of[[g.VERTEX_SHADER,"#version 300 es\nvoid main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);gl_Position=vec4(p*2.-1.,0,1);}"],[g.FRAGMENT_SHADER,F]]){const x=g.createShader(t);g.shaderSource(x,s);g.compileShader(x);if(!g.getShaderParameter(x,g.COMPILE_STATUS))document.title=f.textContent=g.getShaderInfoLog(x);g.attachShader(P,x);}g.linkProgram(P);g.useProgram(P);const T=g.getUniformLocation(P,"T");let n=0,l=performance.now();
+(function d(t){g.uniform1f(T,t/1e3);g.drawArrays(g.TRIANGLES,0,3);n++;if(t-l>1000){window.fps=Math.round(n*1e3/(t-l));f.textContent=fps+" FPS";n=0;l=t;}requestAnimationFrame(d)})(performance.now());
+</script>
