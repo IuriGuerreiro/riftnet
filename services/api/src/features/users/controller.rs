@@ -4,9 +4,7 @@ use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
 
-use super::dto::{
-    ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest, UpdateProfileRequest,
-};
+use super::dto::{ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest};
 use super::image::{MAX_IMAGE_BYTES, ProfileImage};
 use super::models::User;
 use super::service::ProfileChanges;
@@ -54,15 +52,8 @@ pub async fn search_users(
 pub async fn update_me(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<UpdateProfileRequest>,
+    Json(changes): Json<ProfileChanges>,
 ) -> Result<Json<User>, ApiError> {
-    let changes = ProfileChanges {
-        display_name: req.display_name,
-        bio: req.bio,
-        custom_status: req.custom_status,
-        pronouns: req.pronouns,
-        accent_color: req.accent_color,
-    };
     Ok(Json(
         state.users.update_profile(auth.user_id, changes).await?,
     ))

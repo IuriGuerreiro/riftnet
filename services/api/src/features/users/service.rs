@@ -23,7 +23,7 @@ pub const MAX_PRONOUNS_CHARS: usize = 40;
 const IMAGE_URL_TTL: Duration = Duration::from_secs(5 * 60);
 const IMAGES_IN_FLIGHT: usize = 2;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub struct ProfileChanges {
     pub display_name: Option<String>,
     pub bio: Option<String>,

@@ -49,15 +49,6 @@ pub struct SearchUsersQuery {
 }
 
 #[derive(Debug, Deserialize)]
-pub struct UpdateProfileRequest {
-    pub display_name: Option<String>,
-    pub bio: Option<String>,
-    pub custom_status: Option<String>,
-    pub pronouns: Option<String>,
-    pub accent_color: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
 pub struct ImageQuery {
     pub size: Option<u32>,
 }
