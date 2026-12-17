@@ -12,38 +12,45 @@ pub async fn dispatch(
     session: &Session,
     payload: Payload,
 ) -> Result<Payload, ApiError> {
+    let me = session.user_id;
+    let conversations = &state.conversations;
+    let calls = &state.calls;
     match payload {
         Payload::Ping(_) => Ok(Payload::Pong(v1::Pong {})),
-        Payload::OpenDm(req) => open_dm(state, session, req).await,
-        Payload::ListConversations(_) => list_conversations(state, session).await,
-        Payload::SendMessage(req) => {
-            state.user_limits.hit(SEND_MESSAGE, session.user_id).await?;
-            send_message(state, session, req).await
+        Payload::OpenDm(req) => {
+            let dm = conversations.open_dm(me, &req.username).await?;
+            Ok(conversation_result(&dm))
         }
-        Payload::GetHistory(req) => get_history(state, session, req).await,
+        Payload::ListConversations(_) => {
+            let list = conversations.list(me).await?;
+            Ok(Payload::Conversations(v1::Conversations {
+                conversations: list.iter().map(Into::into).collect(),
+            }))
+        }
+        Payload::SendMessage(req) => {
+            state.user_limits.hit(SEND_MESSAGE, me).await?;
+            send_message(state, me, req).await
+        }
+        Payload::GetHistory(req) => get_history(state, me, req).await,
         Payload::SendChannelMessage(req) => {
-            state
-                .limiter
-                .per_minute("channel_message:user", session.user_id, 60)?;
+            state.limiter.per_minute("channel_message:user", me, 60)?;
             Ok(Payload::ChannelMessage(
-                state.channel_messages.send(session.user_id, req).await?,
+                state.channel_messages.send(me, req).await?,
             ))
         }
         Payload::GetChannelHistory(req) => {
-            state
-                .limiter
-                .per_minute("channel_history:user", session.user_id, 120)?;
+            state.limiter.per_minute("channel_history:user", me, 120)?;
             Ok(Payload::ChannelHistory(
-                state.channel_messages.history(session.user_id, req).await?,
+                state.channel_messages.history(me, req).await?,
             ))
         }
-        Payload::Sync(req) => sync(state, session, req).await,
-        Payload::EditMessage(req) => edit_message(state, session, req).await,
-        Payload::DeleteMessage(req) => delete_message(state, session, req).await,
+        Payload::Sync(req) => sync(state, me, req).await,
+        Payload::EditMessage(req) => edit_message(state, me, req).await,
+        Payload::DeleteMessage(req) => delete_message(state, me, req).await,
         Payload::AddReaction(req) => {
             react(
                 state,
-                session,
+                me,
                 req.conversation_id,
                 req.message_id,
                 &req.emoji,
@@ -54,7 +61,7 @@ pub async fn dispatch(
         Payload::RemoveReaction(req) => {
             react(
                 state,
-                session,
+                me,
                 req.conversation_id,
                 req.message_id,
                 &req.emoji,
@@ -62,54 +69,57 @@ pub async fn dispatch(
             )
             .await
         }
-        Payload::GetReactors(req) => get_reactors(state, session, req).await,
+        Payload::GetReactors(req) => get_reactors(state, me, req).await,
         Payload::CreateGroup(req) => {
-            state.user_limits.hit(GROUP_CHANGE, session.user_id).await?;
-            create_group(state, session, req).await
+            state.user_limits.hit(GROUP_CHANGE, me).await?;
+            let group = conversations
+                .create_group(me, &req.name, &req.usernames, &req.nonce)
+                .await?;
+            Ok(conversation_result(&group))
         }
         Payload::AddMember(req) => {
-            state.user_limits.hit(GROUP_CHANGE, session.user_id).await?;
-            add_member(state, session, req).await
+            state.user_limits.hit(GROUP_CHANGE, me).await?;
+            let group = conversations
+                .add_member(me, req.conversation_id as i64, &req.username)
+                .await?;
+            Ok(conversation_result(&group))
         }
         Payload::LeaveGroup(req) => {
-            state.user_limits.hit(GROUP_CHANGE, session.user_id).await?;
-            leave_group(state, session, req).await
+            state.user_limits.hit(GROUP_CHANGE, me).await?;
+            conversations
+                .leave_group(me, req.conversation_id as i64)
+                .await?;
+            Ok(Payload::Conversation(v1::ConversationResult {
+                conversation: None,
+            }))
         }
         Payload::RenameGroup(req) => {
-            state.user_limits.hit(GROUP_CHANGE, session.user_id).await?;
-            rename_group(state, session, req).await
+            state.user_limits.hit(GROUP_CHANGE, me).await?;
+            let group = conversations
+                .rename_group(me, req.conversation_id as i64, &req.name)
+                .await?;
+            Ok(conversation_result(&group))
         }
-        Payload::MarkRead(req) => mark_read(state, session, req).await,
+        Payload::MarkRead(req) => mark_read(state, me, req).await,
         Payload::SetIdle(req) => {
             state
                 .presence
-                .set_idle(session.user_id, session.connection_id, req.idle)
+                .set_idle(me, session.connection_id, req.idle)
                 .await;
             Ok(Payload::Pong(v1::Pong {}))
         }
-        Payload::GetPresence(req) => get_presence(state, session, req).await,
+        Payload::GetPresence(req) => get_presence(state, me, req).await,
         Payload::SetActivity(req) => super::activity::set(state, session, req).await,
         Payload::GetActivities(req) => super::activity::get(state, session, req).await,
         Payload::JoinFriendCall(req) => super::activity::join(state, session, req).await,
-        Payload::CallStart(req) => call_start(state, session, req).await,
-        Payload::CallAccept(req) => call_result(
-            state
-                .calls
-                .accept(session.user_id, req.call_id as i64)
-                .await,
-        ),
-        Payload::CallDecline(req) => call_result(
-            state
-                .calls
-                .decline(session.user_id, req.call_id as i64)
-                .await,
-        ),
+        Payload::CallStart(req) => call_result(calls.start(me, req.conversation_id as i64).await),
+        Payload::CallAccept(req) => call_result(calls.accept(me, req.call_id as i64).await),
+        Payload::CallDecline(req) => call_result(calls.decline(me, req.call_id as i64).await),
         Payload::CallJoin(req) => call_join(state, session, req).await,
         Payload::CallScreenShare(req) => call_result(
-            state
-                .calls
+            calls
                 .screen_share(
-                    session.user_id,
+                    me,
                     session.connection_id,
                     req.call_id as i64,
                     req.sharing,
@@ -120,9 +130,8 @@ pub async fn dispatch(
         ),
         Payload::CallControl(req) => call_control(state, session, req).await,
         Payload::CallLeave(req) => call_result(
-            state
-                .calls
-                .leave(session.user_id, session.connection_id, req.call_id as i64)
+            calls
+                .leave(me, session.connection_id, req.call_id as i64)
                 .await,
         ),
         Payload::Authenticate(_) => Err(ApiError::bad_request(
@@ -138,11 +147,11 @@ pub async fn dispatch(
 
 async fn get_presence(
     state: &AppState,
-    session: &Session,
+    me: i64,
     req: v1::GetPresence,
 ) -> Result<Payload, ApiError> {
     let ids: Vec<i64> = req.user_ids.iter().map(|id| *id as i64).collect();
-    let found = state.presence.get(session.user_id, &ids).await?;
+    let found = state.presence.get(me, &ids).await?;
     Ok(Payload::Presences(v1::Presences {
         presences: found
             .into_iter()
@@ -151,36 +160,15 @@ async fn get_presence(
     }))
 }
 
-async fn open_dm(
-    state: &AppState,
-    session: &Session,
-    req: v1::OpenDm,
-) -> Result<Payload, ApiError> {
-    let conv = state
-        .conversations
-        .open_dm(session.user_id, &req.username)
-        .await?;
-    Ok(Payload::Conversation(v1::ConversationResult {
-        conversation: Some((&conv).into()),
-    }))
-}
-
-async fn list_conversations(state: &AppState, session: &Session) -> Result<Payload, ApiError> {
-    let convs = state.conversations.list(session.user_id).await?;
-    Ok(Payload::Conversations(v1::Conversations {
-        conversations: convs.iter().map(Into::into).collect(),
-    }))
-}
-
 async fn send_message(
     state: &AppState,
-    session: &Session,
+    me: i64,
     req: v1::SendMessage,
 ) -> Result<Payload, ApiError> {
     let message = state
         .messages
         .send(
-            session.user_id,
+            me,
             req.conversation_id as i64,
             req.content,
             &req.attachment_ids
@@ -197,34 +185,21 @@ async fn send_message(
     }))
 }
 
-async fn get_history(
-    state: &AppState,
-    session: &Session,
-    req: v1::GetHistory,
-) -> Result<Payload, ApiError> {
+async fn get_history(state: &AppState, me: i64, req: v1::GetHistory) -> Result<Payload, ApiError> {
     let before = (req.before_id != 0).then_some(req.before_id as i64);
     let messages = state
         .messages
-        .history(
-            session.user_id,
-            req.conversation_id as i64,
-            before,
-            req.limit,
-        )
+        .history(me, req.conversation_id as i64, before, req.limit)
         .await?;
     Ok(Payload::History(v1::History {
         messages: messages.iter().map(Into::into).collect(),
     }))
 }
 
-async fn sync(state: &AppState, session: &Session, req: v1::Sync) -> Result<Payload, ApiError> {
+async fn sync(state: &AppState, me: i64, req: v1::Sync) -> Result<Payload, ApiError> {
     let r = state
         .messages
-        .sync(
-            session.user_id,
-            req.conversation_id as i64,
-            req.after_seq as i64,
-        )
+        .sync(me, req.conversation_id as i64, req.after_seq as i64)
         .await?;
 
     Ok(Payload::SyncResult(v1::SyncResult {
@@ -238,13 +213,13 @@ async fn sync(state: &AppState, session: &Session, req: v1::Sync) -> Result<Payl
 
 async fn edit_message(
     state: &AppState,
-    session: &Session,
+    me: i64,
     req: v1::EditMessage,
 ) -> Result<Payload, ApiError> {
     let (message, seq) = state
         .messages
         .edit(
-            session.user_id,
+            me,
             req.conversation_id as i64,
             req.message_id as i64,
             req.content,
@@ -258,16 +233,12 @@ async fn edit_message(
 
 async fn delete_message(
     state: &AppState,
-    session: &Session,
+    me: i64,
     req: v1::DeleteMessage,
 ) -> Result<Payload, ApiError> {
     let seq = state
         .messages
-        .delete(
-            session.user_id,
-            req.conversation_id as i64,
-            req.message_id as i64,
-        )
+        .delete(me, req.conversation_id as i64, req.message_id as i64)
         .await?;
     Ok(Payload::DeleteMessageAck(v1::DeleteMessageAck {
         conversation_id: req.conversation_id,
@@ -278,7 +249,7 @@ async fn delete_message(
 
 async fn react(
     state: &AppState,
-    session: &Session,
+    me: i64,
     conversation_id: u64,
     message_id: u64,
     emoji: &str,
@@ -286,13 +257,7 @@ async fn react(
 ) -> Result<Payload, ApiError> {
     let (reactions, seq) = state
         .messages
-        .react(
-            session.user_id,
-            conversation_id as i64,
-            message_id as i64,
-            emoji,
-            add,
-        )
+        .react(me, conversation_id as i64, message_id as i64, emoji, add)
         .await?;
     Ok(Payload::ReactionAck(v1::ReactionAck {
         conversation_id,
@@ -304,13 +269,13 @@ async fn react(
 
 async fn get_reactors(
     state: &AppState,
-    session: &Session,
+    me: i64,
     req: v1::GetReactors,
 ) -> Result<Payload, ApiError> {
     let ids = state
         .messages
         .reactors(
-            session.user_id,
+            me,
             req.conversation_id as i64,
             req.message_id as i64,
             &req.emoji,
@@ -321,64 +286,10 @@ async fn get_reactors(
     }))
 }
 
-async fn create_group(
-    state: &AppState,
-    session: &Session,
-    req: v1::CreateGroup,
-) -> Result<Payload, ApiError> {
-    let group = state
-        .conversations
-        .create_group(session.user_id, &req.name, &req.usernames, &req.nonce)
-        .await?;
-    Ok(conversation_result(&group))
-}
-
-async fn add_member(
-    state: &AppState,
-    session: &Session,
-    req: v1::AddMember,
-) -> Result<Payload, ApiError> {
-    let group = state
-        .conversations
-        .add_member(session.user_id, req.conversation_id as i64, &req.username)
-        .await?;
-    Ok(conversation_result(&group))
-}
-
-async fn leave_group(
-    state: &AppState,
-    session: &Session,
-    req: v1::LeaveGroup,
-) -> Result<Payload, ApiError> {
-    state
-        .conversations
-        .leave_group(session.user_id, req.conversation_id as i64)
-        .await?;
-    Ok(Payload::Conversation(v1::ConversationResult {
-        conversation: None,
-    }))
-}
-
-async fn rename_group(
-    state: &AppState,
-    session: &Session,
-    req: v1::RenameGroup,
-) -> Result<Payload, ApiError> {
-    let group = state
-        .conversations
-        .rename_group(session.user_id, req.conversation_id as i64, &req.name)
-        .await?;
-    Ok(conversation_result(&group))
-}
-
-async fn mark_read(
-    state: &AppState,
-    session: &Session,
-    req: v1::MarkRead,
-) -> Result<Payload, ApiError> {
+async fn mark_read(state: &AppState, me: i64, req: v1::MarkRead) -> Result<Payload, ApiError> {
     let read = state
         .conversations
-        .mark_read(session.user_id, req.conversation_id as i64, req.seq as i64)
+        .mark_read(me, req.conversation_id as i64, req.seq as i64)
         .await?;
     Ok(Payload::ReadStateUpdated(v1::ReadStateUpdated {
         conversation_id: req.conversation_id,
@@ -391,19 +302,6 @@ fn conversation_result(conversation: &Conversation) -> Payload {
     Payload::Conversation(v1::ConversationResult {
         conversation: Some(conversation.into()),
     })
-}
-
-async fn call_start(
-    state: &AppState,
-    session: &Session,
-    req: v1::CallStart,
-) -> Result<Payload, ApiError> {
-    call_result(
-        state
-            .calls
-            .start(session.user_id, req.conversation_id as i64)
-            .await,
-    )
 }
 
 async fn call_join(
