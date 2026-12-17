@@ -331,7 +331,6 @@ fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
     i32::from_str_radix(digits, 16).map(Some).map_err(|_| bad())
 }
 
-// INVARIANT: an omitted field stays unchanged, while an empty field clears it.
 fn clean_text<'a>(
     raw: Option<&'a str>,
     max: usize,
