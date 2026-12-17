@@ -1,9 +1,9 @@
 import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { useState } from "react";
 
-import { Button, ErrorText, Input, Modal } from "@/components/form";
+import { Button, ConfirmDialog, ErrorText, Input, Modal, PromptDialog } from "@/components/form";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import {
@@ -21,64 +21,6 @@ import { Avatar } from "../../components/Avatar";
 import { platform } from "../../platform";
 import { useAuth } from "../../stores/auth";
 import type { ServerChannel, ServerSummary } from "./useMyServers";
-
-function NameDialog({
-  title,
-  label,
-  initial = "",
-  submitLabel,
-  pending,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  initial?: string;
-  submitLabel: string;
-  pending: boolean;
-  error: unknown;
-  onSubmit: (name: string) => void;
-  onClose: () => void;
-}) {
-  const [value, setValue] = useState(initial);
-  const formId = useId();
-  return (
-    <Modal
-      open
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button type="submit" form={formId} disabled={pending || !value.trim()}>
-            {pending ? "Saving…" : submitLabel}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (value.trim() && !pending) onSubmit(value.trim());
-        }}
-      >
-        <Input
-          autoFocus
-          label={label}
-          value={value}
-          disabled={pending}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <ErrorText error={error} />
-      </form>
-    </Modal>
-  );
-}
 
 export function CreateServerDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate({ from: "/" });
@@ -99,7 +41,7 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
     },
   });
   return (
-    <NameDialog
+    <PromptDialog
       title="Create a server"
       label="Server name"
       submitLabel="Create"
@@ -138,7 +80,7 @@ export function ChannelDialog({
     },
   });
   return (
-    <NameDialog
+    <PromptDialog
       title={channel ? "Edit channel" : "Create channel"}
       label="Channel name"
       initial={channel?.name}
@@ -225,45 +167,6 @@ export function InviteDialog({ serverId, onClose }: { serverId: string; onClose:
   );
 }
 
-function ActionDialog({
-  title,
-  confirmLabel,
-  pending,
-  error,
-  onConfirm,
-  onClose,
-  children,
-}: {
-  title: string;
-  confirmLabel: string;
-  pending: boolean;
-  error: unknown;
-  onConfirm: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Modal
-      open
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button variant="danger" autoFocus disabled={pending} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      <p className="text-sm text-fg-muted">{children}</p>
-      <ErrorText error={error} />
-    </Modal>
-  );
-}
-
 export function LeaveServerDialog({
   server,
   onUnavailable,
@@ -287,7 +190,7 @@ export function LeaveServerDialog({
     },
   });
   return (
-    <ActionDialog
+    <ConfirmDialog
       title={`Leave ${server.name}`}
       confirmLabel="Leave server"
       pending={leave.isPending}
@@ -296,7 +199,7 @@ export function LeaveServerDialog({
       onClose={onClose}
     >
       You won't be able to rejoin unless someone invites you again.
-    </ActionDialog>
+    </ConfirmDialog>
   );
 }
 
@@ -325,7 +228,7 @@ export function BanMemberDialog({
     },
   });
   return (
-    <ActionDialog
+    <ConfirmDialog
       title={`Ban ${member.name}`}
       confirmLabel="Ban"
       pending={ban.isPending}
@@ -334,7 +237,7 @@ export function BanMemberDialog({
       onClose={onClose}
     >
       They'll be removed and can't rejoin until you unban them.
-    </ActionDialog>
+    </ConfirmDialog>
   );
 }
 

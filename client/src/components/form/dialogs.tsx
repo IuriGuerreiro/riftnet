@@ -4,104 +4,97 @@ import { Button } from "./Button";
 import { Modal } from "./Modal";
 import { Input } from "./TextField";
 
+interface DialogProps {
+  open?: boolean;
+  title: string;
+  onClose: () => void;
+  pending?: boolean;
+  error?: unknown;
+}
+
 export function ConfirmDialog({
-  open,
-  title,
   children,
   confirmLabel,
-  danger = false,
+  pending,
+  error,
   onConfirm,
-  onClose,
-}: {
-  open: boolean;
-  title: string;
+  ...dialog
+}: DialogProps & {
   children: ReactNode;
   confirmLabel: string;
-  danger?: boolean;
   onConfirm: () => void;
-  onClose: () => void;
 }) {
   return (
     <Modal
-      open={open}
-      title={title}
-      onClose={onClose}
+      open
+      {...dialog}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={dialog.onClose} disabled={pending}>
             Cancel
           </Button>
-          <Button
-            variant={danger ? "danger" : "primary"}
-            autoFocus
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-          >
+          <Button variant="danger" autoFocus disabled={pending} onClick={onConfirm}>
             {confirmLabel}
           </Button>
         </>
       }
     >
       <div className="text-sm text-muted-foreground">{children}</div>
+      <ErrorText error={error} />
     </Modal>
   );
 }
 
 export function PromptDialog({
-  open,
-  title,
   label,
   initial = "",
   placeholder,
   submitLabel,
+  pending,
+  error,
   onSubmit,
-  onClose,
-}: {
-  open: boolean;
-  title: string;
+  ...dialog
+}: DialogProps & {
   label: string;
   initial?: string;
   placeholder?: string;
   submitLabel: string;
   onSubmit: (value: string) => void;
-  onClose: () => void;
 }) {
   const [value, setValue] = useState(initial);
   const formId = useId();
   return (
     <Modal
-      open={open}
-      title={title}
-      onClose={onClose}
+      open
+      {...dialog}
       footer={
         <>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={dialog.onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} disabled={!value.trim()}>
-            {submitLabel}
+          <Button type="submit" form={formId} disabled={pending || !value.trim()}>
+            {pending ? "Saving…" : submitLabel}
           </Button>
         </>
       }
     >
       <form
         id={formId}
+        className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!value.trim()) return;
-          onSubmit(value.trim());
-          onClose();
+          if (!pending && value.trim()) onSubmit(value.trim());
         }}
       >
         <Input
+          disabled={pending}
           autoFocus
           label={label}
           value={value}
           placeholder={placeholder}
           onChange={(e) => setValue(e.target.value)}
         />
+        <ErrorText error={error} />
       </form>
     </Modal>
   );

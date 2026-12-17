@@ -236,7 +236,6 @@ function Devices() {
         open={confirming}
         title="Log out other devices?"
         confirmLabel="Log out"
-        danger
         onClose={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
