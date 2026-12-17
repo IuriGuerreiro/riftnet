@@ -6,10 +6,10 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::StatusCode;
 
 use super::dto::{
-    AccountDto, ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, RefreshRequest,
-    ResetPasswordRequest, RevokedSessions, SessionDto, SessionResponse, VerifyEmailRequest,
+    ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, RefreshRequest,
+    ResetPasswordRequest, RevokedSessions, SessionDto, VerifyEmailRequest,
 };
-use super::models::NewDevice;
+use super::models::Account;
 use super::service::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
@@ -27,22 +27,22 @@ pub async fn register(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     state
         .limiter
         .check(&format!("register:ip:{}", addr.ip()), 5, MINUTE)?;
     let session = state
         .auth
-        .register(&req.email, &req.password, device(req.device))
+        .register(&req.email, &req.password, req.device)
         .await?;
-    Ok(Json(session.into()))
+    Ok(Json(session))
 }
 
 pub async fn login(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     let ip = addr.ip();
     let email = rate_key_email(&req.email);
 
@@ -58,10 +58,10 @@ pub async fn login(
 
     match state
         .auth
-        .login(&req.email, &req.password, device(req.device))
+        .login(&req.email, &req.password, req.device)
         .await
     {
-        Ok(session) => Ok(Json(session.into())),
+        Ok(session) => Ok(Json(session)),
         Err(err) => {
             if matches!(err, ApiError::Unauthorized("invalid_credentials")) {
                 state.limiter.record(&failures_key, FIFTEEN_MINUTES);
@@ -75,11 +75,11 @@ pub async fn refresh(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<RefreshRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     state
         .limiter
         .check(&format!("refresh:ip:{}", addr.ip()), 30, MINUTE)?;
-    Ok(Json(state.auth.refresh(&req.refresh_token).await?.into()))
+    Ok(Json(state.auth.refresh(&req.refresh_token).await?))
 }
 
 pub async fn logout(auth: AuthUser, State(state): State<AppState>) -> Result<StatusCode, ApiError> {
@@ -121,13 +121,8 @@ pub async fn change_password(
 pub async fn account(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<AccountDto>, ApiError> {
-    let a = state.auth.account(auth.user_id).await?;
-    Ok(Json(AccountDto {
-        email: a.email,
-        email_verified: a.email_verified,
-        has_password: a.has_password,
-    }))
+) -> Result<Json<Account>, ApiError> {
+    Ok(Json(state.auth.account(auth.user_id).await?))
 }
 
 pub async fn send_verification(
@@ -231,22 +226,4 @@ pub async fn revoke_other_sessions(
         .revoke_other_sessions(auth.user_id, auth.device_id)
         .await?;
     Ok(Json(RevokedSessions { revoked }))
-}
-
-fn device(d: super::dto::DeviceInfo) -> NewDevice {
-    NewDevice {
-        name: d.name,
-        platform: d.platform,
-    }
-}
-
-impl From<Session> for SessionResponse {
-    fn from(s: Session) -> Self {
-        Self {
-            access_token: s.access_token,
-            access_expires_at: s.access_expires_at,
-            refresh_token: s.refresh_token,
-            user: s.user,
-        }
-    }
 }
