@@ -429,6 +429,10 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn channel_management_and_member_visibility() {
+        with_database(verify_channel_management).await;
+    }
+
+    async fn with_database(check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>) {
         let admin_url = std::env::var("IT_DATABASE_URL")
             .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
         let admin = PgPool::connect(&admin_url).await.unwrap();
@@ -441,7 +445,11 @@ mod tests {
         let pool = PgPool::connect(&format!("{base}/{database}"))
             .await
             .unwrap();
-        let result = verify_channel_management(pool.clone()).await;
+        let result: anyhow::Result<()> = async {
+            sqlx::migrate!("./migrations").run(&pool).await?;
+            check(pool.clone(), &database).await
+        }
+        .await;
         pool.close().await;
         sqlx::query(&format!("DROP DATABASE {database}"))
             .execute(&admin)
@@ -451,8 +459,7 @@ mod tests {
         result.unwrap();
     }
 
-    async fn verify_channel_management(pool: PgPool) -> anyhow::Result<()> {
-        sqlx::migrate!("./migrations").run(&pool).await?;
+    async fn verify_channel_management(pool: PgPool, _: &str) -> anyhow::Result<()> {
         sqlx::query("INSERT INTO users (id, legacy_identity_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
             .execute(&pool).await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
@@ -597,37 +604,10 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn invite_join_waits_for_pending_ban() {
-        let admin_url = std::env::var("IT_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
-        let admin = PgPool::connect(&admin_url).await.unwrap();
-        let database = format!("ban_lock_{}", rand::random::<u32>());
-        sqlx::query(&format!("CREATE DATABASE {database}"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let base = admin_url.rsplit_once('/').unwrap().0;
-        let pool = PgPool::connect(&format!("{base}/{database}"))
-            .await
-            .unwrap();
-        let result = verify_pending_ban(pool.clone(), &database).await;
-        pool.close().await;
-        sqlx::query(&format!("DROP DATABASE {database}"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin.close().await;
-        result.unwrap();
+        with_database(verify_pending_ban).await;
     }
 
     async fn verify_pending_ban(pool: PgPool, database: &str) -> anyhow::Result<()> {
-        for schema in [
-            include_str!("../../../migrations/0001_auth.sql"),
-            include_str!("../../../migrations/0006_servers.sql"),
-            include_str!("../../../migrations/0007_server_invites.sql"),
-            include_str!("../../../migrations/0011_server_bans.sql"),
-        ] {
-            sqlx::raw_sql(schema).execute(&pool).await?;
-        }
         sqlx::query(
             "INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member')",
         )
