@@ -29,9 +29,33 @@ pub async fn dispatch(
         }
         Payload::SendMessage(req) => {
             state.user_limits.hit(SEND_MESSAGE, me).await?;
-            send_message(state, me, req).await
+            let attachments: Vec<i64> = req.attachment_ids.iter().map(|&id| id as i64).collect();
+            let message = state
+                .messages
+                .send(
+                    me,
+                    req.conversation_id as i64,
+                    req.content,
+                    &attachments,
+                    req.reply_to as i64,
+                    &req.nonce,
+                )
+                .await?;
+            Ok(Payload::MessageAck(v1::MessageAck {
+                nonce: req.nonce,
+                message: Some((&message).into()),
+            }))
         }
-        Payload::GetHistory(req) => get_history(state, me, req).await,
+        Payload::GetHistory(req) => {
+            let before = (req.before_id != 0).then_some(req.before_id as i64);
+            let messages = state
+                .messages
+                .history(me, req.conversation_id as i64, before, req.limit)
+                .await?;
+            Ok(Payload::History(v1::History {
+                messages: messages.iter().map(Into::into).collect(),
+            }))
+        }
         Payload::SendChannelMessage(req) => {
             state.limiter.per_minute("channel_message:user", me, 60)?;
             Ok(Payload::ChannelMessage(
@@ -44,32 +68,55 @@ pub async fn dispatch(
                 state.channel_messages.history(me, req).await?,
             ))
         }
-        Payload::Sync(req) => sync(state, me, req).await,
-        Payload::EditMessage(req) => edit_message(state, me, req).await,
-        Payload::DeleteMessage(req) => delete_message(state, me, req).await,
-        Payload::AddReaction(req) => {
-            react(
-                state,
-                me,
-                req.conversation_id,
-                req.message_id,
-                &req.emoji,
-                true,
-            )
-            .await
+        Payload::Sync(req) => {
+            let r = state
+                .messages
+                .sync(me, req.conversation_id as i64, req.after_seq as i64)
+                .await?;
+            Ok(Payload::SyncResult(v1::SyncResult {
+                messages: r.messages.iter().map(Into::into).collect(),
+                complete: r.complete,
+                edited: r.edited.iter().map(Into::into).collect(),
+                deleted_ids: r.deleted_ids.iter().map(|id| *id as u64).collect(),
+                last_seq: r.last_seq as u64,
+            }))
         }
-        Payload::RemoveReaction(req) => {
-            react(
-                state,
-                me,
-                req.conversation_id,
-                req.message_id,
-                &req.emoji,
-                false,
-            )
-            .await
+        Payload::EditMessage(req) => {
+            let (conversation, message) = (req.conversation_id as i64, req.message_id as i64);
+            let (message, seq) = state
+                .messages
+                .edit(me, conversation, message, req.content)
+                .await?;
+            Ok(Payload::EditMessageAck(v1::EditMessageAck {
+                message: Some((&message).into()),
+                seq: seq as u64,
+            }))
         }
-        Payload::GetReactors(req) => get_reactors(state, me, req).await,
+        Payload::DeleteMessage(req) => {
+            let (conversation, message) = (req.conversation_id as i64, req.message_id as i64);
+            let seq = state.messages.delete(me, conversation, message).await?;
+            Ok(Payload::DeleteMessageAck(v1::DeleteMessageAck {
+                conversation_id: req.conversation_id,
+                message_id: req.message_id,
+                seq: seq.unwrap_or(0) as u64,
+            }))
+        }
+        Payload::AddReaction(r) => {
+            react(state, me, r.conversation_id, r.message_id, &r.emoji, true).await
+        }
+        Payload::RemoveReaction(r) => {
+            react(state, me, r.conversation_id, r.message_id, &r.emoji, false).await
+        }
+        Payload::GetReactors(req) => {
+            let (conversation, message) = (req.conversation_id as i64, req.message_id as i64);
+            let ids = state
+                .messages
+                .reactors(me, conversation, message, &req.emoji)
+                .await?;
+            Ok(Payload::Reactors(v1::Reactors {
+                user_ids: ids.into_iter().map(|id| id as u64).collect(),
+            }))
+        }
         Payload::CreateGroup(req) => {
             state.user_limits.hit(GROUP_CHANGE, me).await?;
             let group = conversations
@@ -100,7 +147,16 @@ pub async fn dispatch(
                 .await?;
             Ok(conversation_result(&group))
         }
-        Payload::MarkRead(req) => mark_read(state, me, req).await,
+        Payload::MarkRead(req) => {
+            let read = conversations
+                .mark_read(me, req.conversation_id as i64, req.seq as i64)
+                .await?;
+            Ok(Payload::ReadStateUpdated(v1::ReadStateUpdated {
+                conversation_id: req.conversation_id,
+                last_read_seq: read.last_read_seq as u64,
+                unread_count: read.unread_count,
+            }))
+        }
         Payload::SetIdle(req) => {
             state
                 .presence
@@ -108,14 +164,37 @@ pub async fn dispatch(
                 .await;
             Ok(Payload::Pong(v1::Pong {}))
         }
-        Payload::GetPresence(req) => get_presence(state, me, req).await,
+        Payload::GetPresence(req) => {
+            let ids: Vec<i64> = req.user_ids.iter().map(|&id| id as i64).collect();
+            let found = state.presence.get(me, &ids).await?;
+            Ok(Payload::Presences(v1::Presences {
+                presences: found
+                    .into_iter()
+                    .map(|(id, status)| presence_update(id, status))
+                    .collect(),
+            }))
+        }
         Payload::SetActivity(req) => super::activity::set(state, session, req).await,
         Payload::GetActivities(req) => super::activity::get(state, session, req).await,
         Payload::JoinFriendCall(req) => super::activity::join(state, session, req).await,
         Payload::CallStart(req) => call_result(calls.start(me, req.conversation_id as i64).await),
         Payload::CallAccept(req) => call_result(calls.accept(me, req.call_id as i64).await),
         Payload::CallDecline(req) => call_result(calls.decline(me, req.call_id as i64).await),
-        Payload::CallJoin(req) => call_join(state, session, req).await,
+        Payload::CallJoin(req) => {
+            let (call, sdp_answer) = calls
+                .join(
+                    me,
+                    session.device_id,
+                    session.connection_id,
+                    req.call_id as i64,
+                    req.sdp_offer,
+                )
+                .await?;
+            Ok(Payload::CallJoined(v1::CallJoined {
+                call: Some((&call).into()),
+                sdp_answer,
+            }))
+        }
         Payload::CallScreenShare(req) => call_result(
             calls
                 .screen_share(
@@ -145,108 +224,6 @@ pub async fn dispatch(
     }
 }
 
-async fn get_presence(
-    state: &AppState,
-    me: i64,
-    req: v1::GetPresence,
-) -> Result<Payload, ApiError> {
-    let ids: Vec<i64> = req.user_ids.iter().map(|id| *id as i64).collect();
-    let found = state.presence.get(me, &ids).await?;
-    Ok(Payload::Presences(v1::Presences {
-        presences: found
-            .into_iter()
-            .map(|(id, status)| presence_update(id, status))
-            .collect(),
-    }))
-}
-
-async fn send_message(
-    state: &AppState,
-    me: i64,
-    req: v1::SendMessage,
-) -> Result<Payload, ApiError> {
-    let message = state
-        .messages
-        .send(
-            me,
-            req.conversation_id as i64,
-            req.content,
-            &req.attachment_ids
-                .iter()
-                .map(|id| *id as i64)
-                .collect::<Vec<_>>(),
-            req.reply_to as i64,
-            &req.nonce,
-        )
-        .await?;
-    Ok(Payload::MessageAck(v1::MessageAck {
-        nonce: req.nonce,
-        message: Some((&message).into()),
-    }))
-}
-
-async fn get_history(state: &AppState, me: i64, req: v1::GetHistory) -> Result<Payload, ApiError> {
-    let before = (req.before_id != 0).then_some(req.before_id as i64);
-    let messages = state
-        .messages
-        .history(me, req.conversation_id as i64, before, req.limit)
-        .await?;
-    Ok(Payload::History(v1::History {
-        messages: messages.iter().map(Into::into).collect(),
-    }))
-}
-
-async fn sync(state: &AppState, me: i64, req: v1::Sync) -> Result<Payload, ApiError> {
-    let r = state
-        .messages
-        .sync(me, req.conversation_id as i64, req.after_seq as i64)
-        .await?;
-
-    Ok(Payload::SyncResult(v1::SyncResult {
-        messages: r.messages.iter().map(Into::into).collect(),
-        complete: r.complete,
-        edited: r.edited.iter().map(Into::into).collect(),
-        deleted_ids: r.deleted_ids.iter().map(|id| *id as u64).collect(),
-        last_seq: r.last_seq as u64,
-    }))
-}
-
-async fn edit_message(
-    state: &AppState,
-    me: i64,
-    req: v1::EditMessage,
-) -> Result<Payload, ApiError> {
-    let (message, seq) = state
-        .messages
-        .edit(
-            me,
-            req.conversation_id as i64,
-            req.message_id as i64,
-            req.content,
-        )
-        .await?;
-    Ok(Payload::EditMessageAck(v1::EditMessageAck {
-        message: Some((&message).into()),
-        seq: seq as u64,
-    }))
-}
-
-async fn delete_message(
-    state: &AppState,
-    me: i64,
-    req: v1::DeleteMessage,
-) -> Result<Payload, ApiError> {
-    let seq = state
-        .messages
-        .delete(me, req.conversation_id as i64, req.message_id as i64)
-        .await?;
-    Ok(Payload::DeleteMessageAck(v1::DeleteMessageAck {
-        conversation_id: req.conversation_id,
-        message_id: req.message_id,
-        seq: seq.unwrap_or(0) as u64,
-    }))
-}
-
 async fn react(
     state: &AppState,
     me: i64,
@@ -267,62 +244,10 @@ async fn react(
     }))
 }
 
-async fn get_reactors(
-    state: &AppState,
-    me: i64,
-    req: v1::GetReactors,
-) -> Result<Payload, ApiError> {
-    let ids = state
-        .messages
-        .reactors(
-            me,
-            req.conversation_id as i64,
-            req.message_id as i64,
-            &req.emoji,
-        )
-        .await?;
-    Ok(Payload::Reactors(v1::Reactors {
-        user_ids: ids.into_iter().map(|id| id as u64).collect(),
-    }))
-}
-
-async fn mark_read(state: &AppState, me: i64, req: v1::MarkRead) -> Result<Payload, ApiError> {
-    let read = state
-        .conversations
-        .mark_read(me, req.conversation_id as i64, req.seq as i64)
-        .await?;
-    Ok(Payload::ReadStateUpdated(v1::ReadStateUpdated {
-        conversation_id: req.conversation_id,
-        last_read_seq: read.last_read_seq as u64,
-        unread_count: read.unread_count,
-    }))
-}
-
 fn conversation_result(conversation: &Conversation) -> Payload {
     Payload::Conversation(v1::ConversationResult {
         conversation: Some(conversation.into()),
     })
-}
-
-async fn call_join(
-    state: &AppState,
-    session: &Session,
-    req: v1::CallJoin,
-) -> Result<Payload, ApiError> {
-    let (call, sdp_answer) = state
-        .calls
-        .join(
-            session.user_id,
-            session.device_id,
-            session.connection_id,
-            req.call_id as i64,
-            req.sdp_offer,
-        )
-        .await?;
-    Ok(Payload::CallJoined(v1::CallJoined {
-        call: Some((&call).into()),
-        sdp_answer,
-    }))
 }
 
 async fn call_control(

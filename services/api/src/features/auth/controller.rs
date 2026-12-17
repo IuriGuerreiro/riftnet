@@ -30,7 +30,7 @@ pub async fn register(
 ) -> Result<Json<Session>, ApiError> {
     state
         .limiter
-        .check(&format!("register:ip:{}", addr.ip()), 5, MINUTE)?;
+        .check_for("register:ip", addr.ip(), 5, MINUTE)?;
     let session = state
         .auth
         .register(&req.email, &req.password, req.device)
@@ -46,7 +46,7 @@ pub async fn login(
     let ip = addr.ip();
     let email = rate_key_email(&req.email);
 
-    state.limiter.check(&format!("login:ip:{ip}"), 10, MINUTE)?;
+    state.limiter.check_for("login:ip", ip, 10, MINUTE)?;
     state
         .limiter
         .check(&format!("login:ip-email:{ip}:{email}"), 5, MINUTE)?;
@@ -78,7 +78,7 @@ pub async fn refresh(
 ) -> Result<Json<Session>, ApiError> {
     state
         .limiter
-        .check(&format!("refresh:ip:{}", addr.ip()), 30, MINUTE)?;
+        .check_for("refresh:ip", addr.ip(), 30, MINUTE)?;
     Ok(Json(state.auth.refresh(&req.refresh_token).await?))
 }
 
@@ -94,7 +94,7 @@ pub async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     state
         .limiter
-        .check(&format!("password:user:{}", auth.user_id), 5, MINUTE)?;
+        .check_for("password:user", auth.user_id, 5, MINUTE)?;
     let failures_key = format!("password:failures:{}", auth.user_id);
     state
         .limiter
@@ -132,10 +132,10 @@ pub async fn send_verification(
     let user = auth.user_id;
     state
         .limiter
-        .check(&format!("verify-send:user:{user}"), 1, MINUTE)?;
+        .check_for("verify-send:user", user, 1, MINUTE)?;
     state
         .limiter
-        .check(&format!("verify-send:user-hour:{user}"), 5, HOUR)?;
+        .check_for("verify-send:user-hour", user, 5, HOUR)?;
     state.auth.send_verification(user).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -147,7 +147,7 @@ pub async fn verify_email(
 ) -> Result<StatusCode, ApiError> {
     state
         .limiter
-        .check(&format!("verify:user:{}", auth.user_id), 10, MINUTE)?;
+        .check_for("verify:user", auth.user_id, 10, MINUTE)?;
     state.auth.verify_email(auth.user_id, &req.code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -158,12 +158,10 @@ pub async fn forgot_password(
     Json(req): Json<ForgotPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
+    state.limiter.check_for("forgot:ip", addr.ip(), 5, MINUTE)?;
     state
         .limiter
-        .check(&format!("forgot:ip:{}", addr.ip()), 5, MINUTE)?;
-    state
-        .limiter
-        .check(&format!("forgot:email:{email}"), 3, FIFTEEN_MINUTES)?;
+        .check_for("forgot:email", email, 3, FIFTEEN_MINUTES)?;
     state.auth.forgot_password(&req.email).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -174,12 +172,10 @@ pub async fn reset_password(
     Json(req): Json<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
+    state.limiter.check_for("reset:ip", addr.ip(), 10, MINUTE)?;
     state
         .limiter
-        .check(&format!("reset:ip:{}", addr.ip()), 10, MINUTE)?;
-    state
-        .limiter
-        .check(&format!("reset:email:{email}"), 10, FIFTEEN_MINUTES)?;
+        .check_for("reset:email", email, 10, FIFTEEN_MINUTES)?;
     state
         .auth
         .reset_password(&req.email, &req.code, &req.new_password)

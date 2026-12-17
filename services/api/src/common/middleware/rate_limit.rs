@@ -19,7 +19,17 @@ impl RateLimiter {
     }
 
     pub fn per_minute(&self, rule: &str, user_id: i64, limit: u32) -> Result<(), ApiError> {
-        self.check(&format!("{rule}:{user_id}"), limit, Duration::from_secs(60))
+        self.check_for(rule, user_id, limit, Duration::from_secs(60))
+    }
+
+    pub fn check_for(
+        &self,
+        rule: &str,
+        subject: impl std::fmt::Display,
+        limit: u32,
+        window: Duration,
+    ) -> Result<(), ApiError> {
+        self.check(&format!("{rule}:{subject}"), limit, window)
     }
 
     pub fn check(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {

@@ -37,8 +37,9 @@ pub async fn search_users(
     State(state): State<AppState>,
     Query(query): Query<SearchUsersQuery>,
 ) -> Result<Json<Vec<User>>, ApiError> {
-    state.limiter.check(
-        &format!("search_users:user:{}", auth.user_id),
+    state.limiter.check_for(
+        "search_users:user",
+        auth.user_id,
         SEARCH_LIMIT_PER_USER,
         SEARCH_WINDOW,
     )?;
@@ -68,8 +69,9 @@ pub async fn put_image(
     Extension(kind): Extension<ProfileImage>,
     body: Body,
 ) -> Result<Json<User>, ApiError> {
-    state.limiter.check(
-        &format!("profile_image:user:{}", auth.user_id),
+    state.limiter.check_for(
+        "profile_image:user",
+        auth.user_id,
         IMAGE_LIMIT_PER_USER,
         IMAGE_WINDOW,
     )?;

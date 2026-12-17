@@ -25,11 +25,9 @@ pub async fn send_request(
     State(state): State<AppState>,
     Json(body): Json<SendRequestBody>,
 ) -> Result<Json<FriendEntry>, ApiError> {
-    state.limiter.check(
-        &format!("friend_request:user:{}", auth.user_id),
-        REQUESTS_PER_HOUR,
-        HOUR,
-    )?;
+    state
+        .limiter
+        .check_for("friend_request:user", auth.user_id, REQUESTS_PER_HOUR, HOUR)?;
     state
         .user_limits
         .hit(crate::common::user_limits::FRIEND_REQUEST, auth.user_id)
