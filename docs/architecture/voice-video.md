@@ -7,7 +7,7 @@
 - Both behind a `MediaTransport` trait.
 - **Gate:** a prototype must carry our own hardware-encoded 60fps video through libwebrtc.
 
-**MVP is server-only:** every call goes through our SFU. P2P comes later.
+**Current media path:** one-to-one audio calls and screen sharing go through the Rust SFU. The wider transport and media pipeline proposals here are not a list of supported capabilities. See [Calls](calls.md) for what runs today.
 
 |                                                                    | WebRTC                      | QUIC (raw / Media over QUIC)      |
 | ------------------------------------------------------------------ | --------------------------- | --------------------------------- |

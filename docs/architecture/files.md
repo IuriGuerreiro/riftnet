@@ -1,4 +1,6 @@
-# Files (draft)
+# File sharing (future design)
+
+Current attachments use configured object storage, with a default 100 MiB per-file API limit. See [Attachments](../features/attachments.md). Chunked transfers, direct peer-to-peer paths, and relay rules below describe a proposal.
 
 ## Decided
 

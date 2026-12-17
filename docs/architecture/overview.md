@@ -14,7 +14,7 @@ flowchart TD
 - **Hub** says WHO you are.
 - **Node** decides WHAT you can do on that server.
 
-The MVP only builds the hub (DMs). Nodes come after.
+The initial MVP focused on the hub and DMs. The app also supports hub-hosted [community text servers](../features/servers.md); these are not independently hosted or federated nodes.
 
 ## The hub
 

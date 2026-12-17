@@ -1,11 +1,13 @@
 # Feature map
 
-This map describes features in the current web client and API. Each page shows where to start, what to try, and what you should observe. The journeys describe expected behavior. Live status for the web journeys below is **pending**. The separate [auth API smoke](auth.md#api-smoke) passed against a fresh local stack.
+This map describes features in the current web client, Electron client, and API. Journeys describe expected behavior, not a live verification result. See each page for platform and setup requirements.
 
 | Feature | What to check |
 | --- | --- |
 | [Accounts and sessions](auth.md) | Register, choose a username, sign in, and log out. |
 | [Messaging and group DMs](messaging.md) | Exchange messages, edit or delete a message, and create a group. |
+| [Community servers and text channels](servers.md) | Create a server, join by invite, chat in a channel, and manage members. |
+| [Desktop app](desktop.md) | Check screen selection, updates, push-to-talk, and Share Play on a supported host. |
 | [Friends and presence](friends.md) | Accept a friend request and see a friend's status change. |
 | [Profiles](profiles.md) | Save profile changes and see them from another account. |
 | [Attachments](attachments.md) | Send an image and open it from the recipient's message history. |

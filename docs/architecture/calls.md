@@ -1,7 +1,7 @@
 # Calls (design)
 
-Status: **1:1 audio works** (Nov 2026): api signaling + `services/media` SFU + test UI.
-Not yet: 3+ people, call history, TURN, desktop (libwebrtc), video.
+Current: **one-to-one audio calls and screen sharing**, via API signaling, the Rust media SFU, and the shared web/Electron client.
+Group calls, call history, and TURN are not implemented. Screen video is distinct from camera calls.
 Builds on [voice-video.md](voice-video.md) (media pipelines) and [protocol.md](protocol.md) (Envelope).
 This doc covers: which SFU, how signaling works, the call flow, new messages, and the first spike.
 
@@ -37,7 +37,7 @@ Why str0m: we need little (forward Opus, later forward video layers). Sans-IO me
 | Desktop client | Electron renderer | Chromium WebRTC, same code as web: mic, AEC, Opus, playback, `getDisplayMedia`. |
 | Web client | browser | `RTCPeerConnection` + `getUserMedia`. Browser does Opus, AEC, playback. |
 
-- Call state (ringing, who is in) lives **in memory in the SFU** for the MVP. Lost on restart; clients just rejoin.
+- Signaling call state lives in memory in the API. Media room and peer state live in memory in the SFU; neither is durable.
 - One SFU process is enough for the MVP. Many SFUs later: `api` picks one per call and stores `call_id → sfu_id`.
 
 ## 3. Network: STUN / TURN
@@ -100,7 +100,7 @@ Client ↔ api: `proto/v1/calls.proto`. **Envelope fields 100–139 are reserved
 | 133 | `CallEnded {call_id, conversation_id, reason}` | push: `hangup`, `declined`, `missed` |
 
 `Call` = `{id, conversation_id, caller_id, state (ringing/active), participant_ids}`.
-Free for later: 104 (renegotiate, for 3+ people), 106 (mute status), 132.
+104 is used by CallScreenShare; 106 is used by CallControl. See the protocol files for the current field map.
 
 api ↔ media (internal, NATS): `proto/v1/media.proto`.
 
@@ -135,9 +135,11 @@ scripts/smoke-calls.sh              # end-to-end check (needs the client dev ser
 - Noise suppression: DeepFilterNet 3 (WebAssembly in an AudioWorklet, 48 kHz, 480-sample frames), falling back to RNNoise, then a noise gate. Same code on web and desktop.
 - Speaking indicator: client-side audio level, or the RTP `audio-level` header extension read by the SFU (cheap, no decode).
 
-## 7. Web vs desktop client
+## 7. Historical native desktop proposal (not shipped)
 
-| | Web build | Tauri desktop |
+The current Electron app uses Chromium WebRTC and the same call renderer as the web app. The table below describes the earlier native approach, not the current desktop implementation.
+
+| | Web build | Historical Tauri proposal |
 | --- | --- | --- |
 | WebRTC | browser | libwebrtc in Rust core (LiveKit crates, libwebrtc m144) |
 | Mic / speakers | `getUserMedia` / `<audio>` | libwebrtc audio device module |
@@ -155,7 +157,7 @@ The SFU doesn't care which client it talks to. A `Platform`/`MediaTransport` tra
 - `call_screen_share` (envelope 104) tells the api who shares. `Call.sharing_user_ids` tells viewers when to show or hide the video. We can't infer this from the video itself: a static screen sends no frames.
 - Tested with headless Chrome (fake animated 1080p canvas): 1920x1080 at 50–60 fps, 0 lost, panel closes ~150 ms after stop.
 
-**Desktop gate spike: GO, with caveats** (Linux, AMD Vega iGPU, X11; also ran on Windows). The spike code is deleted; it is in git history at commit `e632626` (`spikes/desktop-gate`).
+**Historical desktop gate spike (not shipped)** (Linux, AMD Vega iGPU, X11; also ran on Windows). The spike code is deleted; it is in git history at commit `e632626` (`spikes/desktop-gate`).
 
 A small Rust program: LiveKit `libwebrtc` 0.4.0 → our api (login, call) → `services/media` → a browser viewer.
 
@@ -202,7 +204,7 @@ A viewer drives the sharer's keyboard and mouse. Windows and X11 hosts only (Way
 
 ## 9. Risks / open questions
 
-1. **libwebrtc in Tauri** is heavy (prebuilt C++ binaries, big app). Must work on Windows, macOS, Linux.
+1. **Electron desktop quality** depends on Chromium, OS capture permissions, and the machine. Native libwebrtc is not the shipped runtime.
 2. **str0m SFU logic is ours**: rooms, layer switching, bandwidth. More work than LiveKit. Keep LiveKit as plan C.
 3. **UDP-blocked users** can't call until ICE-TCP or TURN exists.
 4. **Hardware encode into libwebrtc** at 60fps is unproven (the gate).

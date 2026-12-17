@@ -35,7 +35,7 @@ To rebuild the model after changing `client/denoise`, run `node client/denoise/b
 While you share your screen, choose **Clips** on the call card to keep recent footage on this device. Clips are off at the start of every share.
 
 - Only your own shared screen is recorded, as WebM. Video only: no microphone, call voices or screen audio.
-- **Settings → Voice and audio → Screen sharing → Clip length** picks 15, 30 (default) or 60 seconds. A clip holds at least that much and up to twice as much. The change applies the next time you turn on Clips.
+- **Settings → Voice and audio → Screen sharing → Clip length** picks 15, 30 (default) or 60 seconds. After the buffer warms up, its target window is that length to roughly twice it. Clips can be shorter when capture has just started or the buffer reaches its memory limit. The change applies the next time you turn on Clips.
 - Memory use is about 80 MB at 15 or 30 seconds and about 110 MB at 60. Nothing leaves the device until you share.
 - Choose the scissors to grab the recent moment. Preview it, then choose **Share to call chat** or **Discard**.
 - Stopping the share or leaving the call deletes the buffer and any unsent clip.
@@ -53,3 +53,7 @@ When the host leaves **Pointers on**, a viewer holds the left button or one fing
 - a second finger ends the dot and starts a pinch zoom.
 
 When the host turns pointers off, left-drag and one finger pan again. Zoom and pointers both turn off while you control the host through Share Play.
+
+## Mixing voices
+
+The call mixer provides local per-person controls. The client can apply automatic speaker leveling and a local voice EQ without changing what other participants hear. Compare the same speaker before and after toggling the controls. For source selection and host-approved control on supported systems, see [Electron desktop](desktop.md).

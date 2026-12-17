@@ -6,13 +6,13 @@
 - **Postgres:** users, friends, settings, permissions.
 - **Redis:** presence, caches (e.g. permissions).
 - **ScyllaDB + NATS:** the hub's DM messages from day 1, and the Big node profile. See [messaging.md](messaging.md).
-- **Zitadel:** auth provider, self-hosted. See [identity-auth.md](identity-auth.md).
+- **Authentication:** the API manages credentials and sessions; it hashes new passwords with Argon2id. See [identity-auth.md](identity-auth.md) for the historical Zitadel migration.
 - **coturn:** TURN relay for P2P calls that can't connect directly (after the MVP).
 - **Object storage:** MinIO or Cloudflare R2 for the file relay/cache.
 
 ## Client
 
-- **React + TypeScript + Vite**, one UI codebase for desktop (Electron) and web. Mobile is a separate React Native app (`mobile/`).
+- **React + TypeScript + Vite**, one UI codebase for desktop (Electron) and web. There is no mobile app workspace in this repository.
 - A `Platform` interface hides the difference: the desktop app talks to the Electron main process through a small preload bridge (`window.riftnet`); web uses browser APIs only.
 - **Rust** stays where the OS needs native code: a Node addon (`client/native`) for Share Play input and the push-to-talk hotkey.
 
@@ -25,10 +25,10 @@
 
 ## Media
 
-- **WebRTC:** client = Google libwebrtc via LiveKit's Rust crates; SFU = `str0m`.
-- Native capture: DXGI (Windows), ScreenCaptureKit (macOS), PipeWire (Linux).
-- Hardware encode: NVENC / AMF / QSV / VideoToolbox (macOS). AV1 when available, H.264 fallback.
-- Audio: `cpal` (capture/playback), Opus, libwebrtc's audio processing (AEC, noise suppression).
+- **WebRTC:** browser APIs in web and Electron; Rust SFU uses `str0m`.
+- Screen capture uses `getDisplayMedia`; Electron provides an app-owned source picker.
+- Native capture/encoder experiments are historical. The shipped clients rely on browser/Chromium capabilities.
+- Audio uses browser capture/playback, Opus, and the shared client audio pipeline. See [calls](../features/calls.md) for suppression choices.
 
 ## Protocol
 

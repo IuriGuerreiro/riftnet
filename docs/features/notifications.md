@@ -18,7 +18,7 @@ Clicking a popup or toast brings Riftnet to the front and opens the source:
 - Friend requests open **Requests**.
 - Game alerts open **Friends**.
 
-Alerts clear themselves when they stop mattering. Examples: the chat is read on any device, the call is answered or ends, or the friend request is accepted or removed.
+Alerts clear themselves when they stop mattering. Signing out of the desktop app closes its outstanding popups. Examples: the chat is read on any device, the call is answered or ends, or the friend request is accepted or removed.
 
 ## What can silence an alert
 

@@ -2,7 +2,7 @@
 
 Open source voice, chat, and screen-sharing app for gamers and coaches, written in Rust.
 
-**The hook:** screen share at 60fps in source quality, a light app (<1 GB RAM), no file size limits.
+**Product goals:** source-quality 60 fps screen sharing, a light client, and unrestricted file sharing. See the [feature map](features/README.md) for what ships today.
 
 ## Start here
 
@@ -17,7 +17,7 @@ Open source voice, chat, and screen-sharing app for gamers and coaches, written 
 | ------------------------------------------------- | ----------------------------------------------- | ---------- |
 | [overview.md](architecture/overview.md)           | Hub + nodes, scale targets, failure modes       | ✅ Decided |
 | [tech-stack.md](architecture/tech-stack.md)       | Languages, libraries, infra, observability      | ✅ Decided |
-| [identity-auth.md](architecture/identity-auth.md) | Accounts, Zitadel, native login, our tokens     | ✅ Decided |
+| [identity-auth.md](architecture/identity-auth.md) | API-owned accounts, passwords, sessions and tokens     | ✅ Decided |
 | [backend.md](architecture/backend.md)             | Feature folders, controller → service → repo    | ✅ Decided |
 | [observability.md](architecture/observability.md) | Logs, traces, metrics → SigNoz, no-secrets rule | ✅ Decided |
 | [frontend.md](architecture/frontend.md)           | React stack, folder rules, auth states          | ✅ Decided |

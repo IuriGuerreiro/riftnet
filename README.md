@@ -1,7 +1,7 @@
 # Adept
 
 Open source voice, chat, and screen-sharing app for gamers and coaches. Rust backend, Electron + React client.
-Screen share at 60fps in source quality, a light app, no file size limits.
+Adept supports DMs, community text channels, and one-to-one calls with screen sharing. Source-quality 60 fps, low memory use, and unrestricted file sharing are product goals, not guarantees.
 
 > See the [project idea](docs/product/README.md), [feature map](docs/features/README.md), and [documentation index](docs/README.md).
 
@@ -10,7 +10,7 @@ Screen share at 60fps in source quality, a light app, no file size limits.
 ```
 proto/            contracts (.proto), the source of truth for the API
 services/         things you run
-  api/            accounts, friends, DMs. WebSocket + a little HTTP
+  api/            accounts, friends, conversations and communities; HTTP + WebSocket
   media/          voice/video forwarding (SFU)
 libs/             code that gets imported
   client-core/    reserved for SDK work; currently a ping encoder
@@ -35,7 +35,7 @@ docs/             architecture and product docs
 
 ## Requirements
 
-- Rust (stable), Node 24, pnpm 11, Docker
+- Rust stable (1.94.1 or later for the locked dependencies), Node 24, pnpm 11, Docker
 - No `protoc` needed: Rust uses `protox`, TS uses `buf` from npm.
 
 ## Quick start

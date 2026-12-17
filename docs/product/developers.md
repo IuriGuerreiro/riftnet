@@ -2,7 +2,7 @@
 
 ## Official SDKs
 
-Discord has official Social and Embedded App SDKs, but **no official bot SDKs**: those are all community-made. We ship official ones.
+The current API has endpoints for bot records and key management, plus bot identity lookup. See the [bot router](../../services/api/src/features/bots/mod.rs). The SDKs, plugin runtime and marketplace on this page are proposals, not shipped capabilities.
 
 - Rust core with bindings: `napi-rs` (Node), `pyo3` (Python), `uniffi` (mobile), WASM, C FFI.
 - Spec-first: public `.proto` / OpenAPI files → codegen for types and REST in any language.
