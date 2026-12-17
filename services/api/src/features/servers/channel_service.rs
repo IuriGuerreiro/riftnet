@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::repository::ServerRepo;
+use super::repository::PgServerRepo;
 use crate::features::messages::repository::ChannelMessageRepo;
 use common::snowflake::{Snowflake, timestamp_ms};
 use protocol::Message as _;
@@ -14,7 +14,7 @@ use crate::features::messages::models::{MAX_CONTENT_BYTES, MAX_NONCE_LEN, Messag
 const PAGE_SIZE: usize = 50;
 
 pub struct ChannelMessageService {
-    servers: Arc<dyn ServerRepo>,
+    servers: Arc<PgServerRepo>,
     repo: Arc<dyn ChannelMessageRepo>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
@@ -22,7 +22,7 @@ pub struct ChannelMessageService {
 
 impl ChannelMessageService {
     pub fn new(
-        servers: Arc<dyn ServerRepo>,
+        servers: Arc<PgServerRepo>,
         repo: Arc<dyn ChannelMessageRepo>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,

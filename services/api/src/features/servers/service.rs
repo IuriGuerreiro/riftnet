@@ -6,7 +6,7 @@ use std::sync::Arc;
 use super::models::{
     ChannelWrite, CreatedServer, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
 };
-use super::repository::ServerRepo;
+use super::repository::PgServerRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
 use protocol::Message as _;
@@ -15,12 +15,12 @@ use protocol::v1::{Envelope, ServerRemoved, envelope::Payload};
 const DEFAULT_CHANNEL_NAME: &str = "general";
 
 pub struct ServerService {
-    repo: Arc<dyn ServerRepo>,
+    repo: Arc<PgServerRepo>,
     ids: Arc<Snowflake>,
     events: Arc<dyn EventBus>,
 }
 impl ServerService {
-    pub fn new(repo: Arc<dyn ServerRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
+    pub fn new(repo: Arc<PgServerRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
         Self { repo, ids, events }
     }
     pub async fn create(&self, user_id: i64, name: &str) -> Result<CreatedServer, ApiError> {

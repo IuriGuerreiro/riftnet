@@ -1,82 +1,11 @@
 use std::collections::HashMap;
 
-use async_trait::async_trait;
 use sqlx::PgPool;
 
 use super::models::{
     ChannelWrite, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
 };
 use crate::common::error::RepoError;
-
-#[async_trait]
-pub trait ServerRepo: Send + Sync {
-    async fn unban_member(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepoError>;
-    async fn list_bans(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        after_id: i64,
-    ) -> Result<Option<Vec<ServerMember>>, RepoError>;
-
-    async fn ban_member(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepoError>;
-    async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError>;
-
-    async fn create_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<ChannelWrite, RepoError>;
-    async fn rename_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<Option<Server>, RepoError>;
-    async fn list_members(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        after_id: i64,
-    ) -> Result<Option<Vec<ServerMember>>, RepoError>;
-
-    async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError>;
-    async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError>;
-    async fn member_server(&self, user_id: i64, channel_id: i64) -> Result<Option<i64>, RepoError>;
-    async fn create(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<(), RepoError>;
-    async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError>;
-    async fn list_channels(
-        &self,
-        user_id: i64,
-        server_id: i64,
-    ) -> Result<Option<Vec<Server>>, RepoError>;
-    async fn invite(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        candidate: &str,
-    ) -> Result<Option<String>, RepoError>;
-    async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError>;
-    async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError>;
-}
 
 pub struct PgServerRepo {
     pool: PgPool,
@@ -86,11 +15,8 @@ impl PgServerRepo {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-}
 
-#[async_trait]
-impl ServerRepo for PgServerRepo {
-    async fn ban_member(
+    pub async fn ban_member(
         &self,
         owner_id: i64,
         server_id: i64,
@@ -130,7 +56,7 @@ impl ServerRepo for PgServerRepo {
         Ok(true)
     }
 
-    async fn unban_member(
+    pub async fn unban_member(
         &self,
         owner_id: i64,
         server_id: i64,
@@ -147,7 +73,7 @@ impl ServerRepo for PgServerRepo {
         Ok(owner.is_some())
     }
 
-    async fn list_bans(
+    pub async fn list_bans(
         &self,
         owner_id: i64,
         server_id: i64,
@@ -173,7 +99,7 @@ impl ServerRepo for PgServerRepo {
         Ok(Some(rows))
     }
 
-    async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError> {
+    pub async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError> {
         let role: Option<String> = sqlx::query_scalar(
             "WITH membership AS (
                 SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2 FOR UPDATE
@@ -194,7 +120,7 @@ impl ServerRepo for PgServerRepo {
         })
     }
 
-    async fn create_channel(
+    pub async fn create_channel(
         &self,
         user_id: i64,
         server_id: i64,
@@ -235,7 +161,7 @@ impl ServerRepo for PgServerRepo {
         }))
     }
 
-    async fn rename_channel(
+    pub async fn rename_channel(
         &self,
         user_id: i64,
         server_id: i64,
@@ -251,7 +177,7 @@ impl ServerRepo for PgServerRepo {
         Ok(row.map(|(id, name)| Server { id, name }))
     }
 
-    async fn list_members(
+    pub async fn list_members(
         &self,
         user_id: i64,
         server_id: i64,
@@ -282,7 +208,7 @@ impl ServerRepo for PgServerRepo {
         Ok(Some(rows))
     }
 
-    async fn create(
+    pub async fn create(
         &self,
         user_id: i64,
         server_id: i64,
@@ -316,7 +242,7 @@ impl ServerRepo for PgServerRepo {
         Ok(())
     }
 
-    async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
+    pub async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
         let servers = sqlx::query_as::<_, (i64, String, bool)>(
             "SELECT s.id, s.name, m.role = 'owner'
              FROM server_members m JOIN servers s ON s.id = m.server_id
@@ -334,7 +260,7 @@ impl ServerRepo for PgServerRepo {
             .collect())
     }
 
-    async fn list_channels(
+    pub async fn list_channels(
         &self,
         user_id: i64,
         server_id: i64,
@@ -364,7 +290,7 @@ impl ServerRepo for PgServerRepo {
         ))
     }
 
-    async fn invite(
+    pub async fn invite(
         &self,
         user_id: i64,
         server_id: i64,
@@ -387,7 +313,7 @@ impl ServerRepo for PgServerRepo {
         Ok(token)
     }
 
-    async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError> {
+    pub async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError> {
         let owner: Option<i64> = sqlx::query_scalar(
             "WITH owner AS (
                  SELECT server_id FROM server_members
@@ -406,7 +332,7 @@ impl ServerRepo for PgServerRepo {
         Ok(owner.is_some())
     }
 
-    async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError> {
+    pub async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError> {
         let mut tx = self.pool.begin().await?;
         let invited: Option<(i64, String)> = sqlx::query_as(
             "SELECT s.id, s.name FROM server_invites i JOIN servers s ON s.id = i.server_id
@@ -442,7 +368,11 @@ impl ServerRepo for PgServerRepo {
             name,
         }))
     }
-    async fn member_server(&self, user_id: i64, channel_id: i64) -> Result<Option<i64>, RepoError> {
+    pub async fn member_server(
+        &self,
+        user_id: i64,
+        channel_id: i64,
+    ) -> Result<Option<i64>, RepoError> {
         Ok(sqlx::query_scalar(
             "SELECT c.server_id FROM server_channels c
              JOIN server_members m ON m.server_id = c.server_id
@@ -453,7 +383,7 @@ impl ServerRepo for PgServerRepo {
         .fetch_optional(&self.pool)
         .await?)
     }
-    async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError> {
+    pub async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
@@ -465,7 +395,7 @@ impl ServerRepo for PgServerRepo {
         .await?;
         Ok(names.into_iter().collect())
     }
-    async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
+    pub async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
         Ok(
             sqlx::query_scalar("SELECT user_id FROM server_members WHERE server_id = $1")
                 .bind(server_id)
@@ -483,7 +413,7 @@ mod tests {
     use std::sync::Arc;
 
     struct NoEvents;
-    #[async_trait]
+    #[async_trait::async_trait]
     impl crate::common::events::EventBus for NoEvents {
         async fn publish_to_users(&self, _: &[i64], _: bytes::Bytes) -> anyhow::Result<()> {
             Ok(())
