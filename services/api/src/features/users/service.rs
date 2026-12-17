@@ -284,13 +284,16 @@ fn search_limit(requested: Option<u32>) -> i64 {
         .into()
 }
 
+fn valid_username(name: &str, min_len: usize) -> bool {
+    (min_len..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'.'))
+}
+
 fn normalize_search_query(raw: &str) -> Result<String, ApiError> {
     let query = raw.trim().to_lowercase();
-    let len_ok = (1..=32).contains(&query.chars().count());
-    let chars_ok = query
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&query, 1) {
         return Err(ApiError::bad_request(
             "invalid_query",
             "1–32 characters: letters, numbers, _ and .",
@@ -354,11 +357,7 @@ fn clean_text<'a>(
 
 pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
     let username = raw.trim().to_lowercase();
-    let len_ok = (3..=32).contains(&username.chars().count());
-    let chars_ok = username
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&username, 3) {
         return Err(ApiError::bad_request(
             "invalid_username",
             "3–32 characters: letters, numbers, _ and .",
