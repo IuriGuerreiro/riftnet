@@ -25,7 +25,7 @@ function RailTile({
   children: ReactNode;
 }) {
   return (
-    <div className="group/tile relative flex w-full justify-center">
+    <div className="workspace-rail-tile group/tile relative flex w-full justify-center">
       <button
         type="button"
         aria-label={count ? `${label}, ${count} unread` : label}

@@ -30,9 +30,9 @@ export function MessageFrame({
     <div
       {...props}
       className={cn(
-        "group/msg relative px-4 transition-colors duration-700 outline-none hover:bg-white/[0.025] focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset",
+        "group/msg relative mx-1 rounded-lg px-3 transition-colors duration-150 outline-none hover:bg-surface-1 sm:mx-2 sm:px-4 focus-visible:ring-2 focus-visible:ring-brand focus-visible:ring-inset",
         head ? "mt-3 pt-1 pb-0.5" : "py-0.5",
-        active && "bg-white/[0.025]",
+        active && "bg-surface-1",
         className,
       )}
     >
@@ -62,11 +62,14 @@ export function MessageFrame({
             <div className="flex items-baseline gap-2">
               <ProfileTrigger
                 userId={authorId}
-                className="text-[15px] font-semibold text-foreground hover:underline"
+                className="text-sm font-bold text-foreground hover:underline"
               >
                 {authorName}
               </ProfileTrigger>
-              <time dateTime={time.toISOString()} className="text-[11px] text-muted-foreground">
+              <time
+                dateTime={time.toISOString()}
+                className="text-[11px] text-muted-foreground tabular-nums"
+              >
                 {formatStamp(time)}
               </time>
               {badge}
@@ -96,7 +99,7 @@ export function DayDivider({ children }: { children: ReactNode }) {
   return (
     <div
       role="separator"
-      className="mt-4 flex items-center gap-3 px-4 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
+      className="mt-5 mb-1 flex items-center gap-3 px-4 sm:px-6 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase"
     >
       <span className="h-px flex-1 bg-border" />
       {children}

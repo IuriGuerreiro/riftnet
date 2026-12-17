@@ -4,7 +4,7 @@ import { cn } from "@/lib/utils";
 
 export function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-center justify-between px-2 pt-4 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
+    <div className="workspace-label flex items-center justify-between px-2 pt-4 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase">
       <span className="flex items-center gap-1.5">{children}</span>
       {action}
     </div>

@@ -77,7 +77,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
   const close = () => setDialog(null);
 
   return (
-    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
+    <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface-1 px-4 sm:px-6">
       {group ? (
         <span
           className="grid size-7 shrink-0 place-items-center rounded-[30%] ring-1 ring-white/[0.09] ring-inset"
@@ -93,7 +93,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
         )
       )}
       <div className="min-w-0 flex-1">
-        <h1 className="truncate text-[15px] leading-tight font-semibold">
+        <h1 className="truncate text-[15px] leading-tight font-bold tracking-tight">
           {group ? c.name : nameFor(other?.id)}
         </h1>
         <p className="truncate text-xs text-muted-foreground">

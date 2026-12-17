@@ -23,7 +23,7 @@ import { useOpenPlace } from "./useOpen";
 const smallButton =
   "h-7 shrink-0 rounded-md bg-surface-3 px-2.5 text-xs font-medium hover:bg-surface-4";
 const primaryButton =
-  "h-7 shrink-0 rounded-md bg-brand-fill px-2.5 text-xs font-semibold text-white hover:bg-brand-fill/85";
+  "h-7 shrink-0 rounded-md bg-brand-fill px-2.5 text-xs font-semibold text-on-brand hover:bg-brand-fill/85";
 
 function useFriendName() {
   const profiles = useProfiles((s) => s.byId);
@@ -53,7 +53,7 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
   return (
     <div
       className={cn(
-        "group/row flex min-h-[42px] items-center gap-2.5 rounded-lg px-2 py-1.5 hover:bg-white/[0.04]",
+        "group/row mb-1 flex min-h-[44px] items-center gap-2.5 rounded-lg border border-border bg-surface-2 px-2 py-1.5 hover:bg-surface-3 focus-within:border-brand/50",
         !online && "text-muted-foreground",
       )}
     >
@@ -61,7 +61,7 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
         type="button"
         disabled={!username}
         onClick={() => username && go.dm(username)}
-        className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+        className="flex min-w-0 flex-1 items-center gap-2.5 rounded-md text-left focus-visible:outline-2 focus-visible:outline-brand"
       >
         <span className={cn(!online && "opacity-60 group-hover/row:opacity-90")}>
           <AvatarWithStatus userId={f.user.id} ringClass="border-ink" />
@@ -121,7 +121,7 @@ function AddFriendSearch() {
           }}
           aria-label="Find people by username"
           placeholder="Find people by username"
-          className="h-9 w-full rounded-lg border border-border bg-surface-1 pr-2 pl-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="h-9 w-full rounded-lg border border-border bg-ink pr-2 pl-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand"
         />
       </form>
       {query && !valid && (
@@ -145,7 +145,9 @@ function AddFriendSearch() {
         </p>
       )}
       {ready && search.isSuccess && search.data.length === 0 && (
-        <p className="px-2 py-3 text-xs text-muted-foreground">No matching people.</p>
+        <p className="mt-2 rounded-lg border border-dashed border-border px-2 py-3 text-center text-xs text-muted-foreground">
+          No matching people.
+        </p>
       )}
       {ready &&
         search.data?.map((user) => {
@@ -155,7 +157,10 @@ function AddFriendSearch() {
           const sent = list.outgoing.some((f) => f.user.id === user.id);
           const incoming = list.incoming.some((f) => f.user.id === user.id);
           return (
-            <div key={user.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+            <div
+              key={user.id}
+              className="mt-1 flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-surface-2 px-2 text-sm"
+            >
               <Avatar userId={user.id} size="xs" />
               <span className="min-w-0 flex-1 truncate">
                 {user.display_name ?? target}
@@ -222,7 +227,7 @@ export function FriendsTab() {
         <FriendRow key={f.user.id} f={f} online={isOnline(f)} />
       ))}
       {shown.length === 0 && (
-        <p className="px-2 py-6 text-center text-xs text-muted-foreground">
+        <p className="rounded-xl border border-dashed border-border bg-ink/35 px-3 py-5 text-center text-xs text-muted-foreground">
           {onlineOnly ? "No one's around right now." : "Add someone by username to get started."}
         </p>
       )}
@@ -257,7 +262,10 @@ function BlockedList() {
       </SectionLabel>
       {open &&
         blocked.map((b) => (
-          <div key={b.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+          <div
+            key={b.id}
+            className="mt-1 flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-surface-2 px-2 text-sm"
+          >
             <Avatar userId={b.id} size="xs" />
             <span className="min-w-0 flex-1 truncate text-muted-foreground">
               {nameOf(profiles[b.id] ?? fromJson(b))}
@@ -295,7 +303,7 @@ export function RequestsTab() {
             <button
               type="button"
               onClick={() => void accept(f.user.id)}
-              className="h-8 rounded-lg bg-brand-fill text-xs font-semibold text-white hover:bg-brand-fill/85"
+              className="h-8 rounded-lg bg-brand-fill text-xs font-semibold text-on-brand hover:bg-brand-fill/85"
             >
               Accept
             </button>
@@ -311,7 +319,10 @@ export function RequestsTab() {
       ))}
       {list.outgoing.length > 0 && <SectionLabel>Sent</SectionLabel>}
       {list.outgoing.map((f) => (
-        <div key={f.user.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+        <div
+          key={f.user.id}
+          className="mt-1 flex min-h-11 items-center gap-2.5 rounded-lg border border-border bg-surface-2 px-2 text-sm"
+        >
           <Avatar userId={f.user.id} size="xs" />
           <span className="min-w-0 flex-1 truncate">{name(f)}</span>
           <button
@@ -324,8 +335,8 @@ export function RequestsTab() {
         </div>
       ))}
       {list.incoming.length + list.outgoing.length === 0 && (
-        <div className="flex flex-col items-center gap-2 px-4 py-14 text-center">
-          <Inbox className="size-8 text-surface-4" />
+        <div className="mt-3 flex flex-col items-center gap-2 rounded-xl border border-dashed border-border bg-ink/35 px-4 py-8 text-center">
+          <Inbox className="size-7 text-brand-text" />
           <p className="text-sm font-medium">No pending requests</p>
         </div>
       )}

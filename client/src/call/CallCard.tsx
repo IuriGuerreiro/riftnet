@@ -81,8 +81,8 @@ export function CallCard() {
   };
 
   return (
-    <div className="animate-in fade-in relative border-b border-border p-2.5 duration-200">
-      <span className={cn("absolute inset-x-0 top-0 h-0.5", tone.bar)} />
+    <div className="animate-in fade-in relative m-2 rounded-xl border border-border bg-surface-2 p-2.5 duration-200">
+      <span className={cn("absolute inset-x-3 top-0 h-0.5 rounded-b-full", tone.bar)} />
       <button
         type="button"
         onClick={open}

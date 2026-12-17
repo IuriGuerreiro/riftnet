@@ -23,7 +23,7 @@ function StartupUpdateCheck() {
 
 // WARN: closing the app doesn't install the update; only the restart button does.
 const RESTART_FAILED = "Couldn’t install the update. Try again, or reinstall Riftnet.";
-const barButton = "rounded-md bg-white/20 px-2 py-1 font-semibold";
+const barButton = "rounded-md bg-ink/10 px-2 py-1 font-semibold";
 
 function UpdateBar() {
   const { status, checkForUpdate, dismiss, install, restart } = useDesktopUpdates();
@@ -33,7 +33,7 @@ function UpdateBar() {
   return (
     <section
       aria-label="Desktop updates"
-      className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-3 bg-brand-fill px-4 py-1.5 text-xs font-medium text-white"
+      className="flex min-h-9 shrink-0 flex-wrap items-center justify-center gap-3 bg-brand-fill px-4 py-1.5 text-xs font-medium text-on-brand"
     >
       <Download className="size-4" />
       <p role="status">

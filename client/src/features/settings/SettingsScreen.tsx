@@ -49,10 +49,19 @@ const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   ],
 ];
 
+const DESCRIPTIONS: Record<SettingsTab, string> = {
+  Profile: "Choose how you appear in conversations.",
+  Account: "Manage your sign-in details and active sessions.",
+  Status: "Choose what others can see about your activity.",
+  Notifications: "Decide what gets your attention.",
+  "Voice and audio": "Set up your microphone, playback and call controls.",
+  About: "Details about this installation of Riftnet.",
+};
+
 function About() {
   return (
     <div className="space-y-6">
-      <section className="rounded-xl bg-white/[0.03] p-5">
+      <section className="rounded-xl border border-border bg-surface-1 p-5">
         <Wordmark className="text-lg" />
         <p className="mt-2 text-sm text-muted-foreground">
           {platform.kind === "desktop" ? "Desktop app" : "Web app"}
@@ -82,7 +91,7 @@ export function SettingsScreen({
   const logout = useLogout();
   const navigate = useNavigate();
   const item =
-    "flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand";
+    "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-brand";
 
   return (
     <Dialog.Root open onOpenChange={(open) => !open && onClose()}>
@@ -90,16 +99,21 @@ export function SettingsScreen({
         <Dialog.Overlay className="animate-in fade-in fixed inset-0 z-50 bg-black/55 backdrop-blur-md duration-150" />
         <Dialog.Content
           aria-describedby={undefined}
-          className="animate-in fade-in zoom-in-[0.98] fixed top-1/2 left-1/2 z-50 flex h-[min(860px,calc(100vh-3rem))] w-[min(1160px,calc(100vw-2rem))] max-md:flex-col -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-white/[0.06] bg-background shadow-2xl shadow-black/60 outline-none duration-150"
+          className="animate-in fade-in zoom-in-[0.98] fixed top-1/2 left-1/2 z-50 flex h-[calc(100dvh_-_2rem)] max-h-[860px] w-[calc(100%_-_1rem)] max-w-[1160px] max-md:flex-col -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-background shadow-2xl shadow-black/60 outline-none duration-150"
         >
           <nav
             aria-label="Settings"
-            className="flex shrink-0 flex-col bg-ink p-2 max-md:border-b max-md:border-white/[0.04] md:w-56"
+            className="flex min-w-0 shrink-0 flex-col border-border bg-ink p-2 max-md:border-b md:w-56 md:border-r md:p-3"
           >
+            <p className="px-2.5 pt-4 pb-6 font-display text-xl font-semibold tracking-tight max-md:hidden">
+              Settings
+            </p>
             <div className="min-h-0 flex-1 overflow-y-auto max-md:flex max-md:gap-1 max-md:overflow-x-auto">
               {NAV.map(([title, tabs]) => (
                 <div key={title} className="md:pt-3 max-md:contents">
-                  <p className="px-2.5 pb-1 text-xs text-muted-foreground max-md:hidden">{title}</p>
+                  <p className="px-2.5 pb-1.5 text-[10px] font-bold tracking-[0.15em] text-fg-subtle uppercase max-md:hidden">
+                    {title}
+                  </p>
                   {tabs.map(([t, Icon]) => (
                     <button
                       key={t}
@@ -110,7 +124,7 @@ export function SettingsScreen({
                         item,
                         "max-md:w-auto max-md:shrink-0",
                         tab === t
-                          ? "bg-brand/15 font-medium text-foreground"
+                          ? "bg-brand/10 font-semibold text-brand-text ring-1 ring-brand/20 ring-inset"
                           : "text-muted-foreground hover:bg-surface-1 hover:text-foreground",
                       )}
                     >
@@ -121,7 +135,7 @@ export function SettingsScreen({
                 </div>
               ))}
             </div>
-            <div className="flex items-center gap-2 pt-2 max-md:hidden">
+            <div className="flex items-center gap-2 border-t border-border pt-2 max-md:hidden">
               <button
                 type="button"
                 onClick={() => onTab("Profile")}
@@ -144,20 +158,27 @@ export function SettingsScreen({
               </button>
             </div>
           </nav>
-          <div className="flex min-w-0 flex-1 flex-col">
-            <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.04] px-4 text-sm">
-              <Dialog.Title className="flex min-w-0 flex-1 gap-2 truncate text-sm font-medium">
-                <span className="text-muted-foreground max-md:hidden">Settings</span>
-                <span className="text-surface-4 max-md:hidden">/</span>
-                {tab}
-              </Dialog.Title>
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+            <header className="flex shrink-0 items-center gap-3 border-b border-border bg-surface-1 px-5 py-4 sm:px-8 sm:py-5">
+              <div className="min-w-0 flex-1">
+                <p className="mb-1 text-[10px] font-bold tracking-[0.16em] text-brand-text uppercase">
+                  Preferences
+                </p>
+                <Dialog.Title className="font-display text-2xl leading-tight font-semibold tracking-tight">
+                  {tab}
+                </Dialog.Title>
+                <p className="mt-1 text-sm text-muted-foreground">{DESCRIPTIONS[tab]}</p>
+              </div>
               <Dialog.Close
                 aria-label="Close settings"
-                className="grid size-8 place-items-center rounded-lg hover:bg-surface-2"
+                className="grid size-9 shrink-0 place-items-center rounded-lg border border-border text-muted-foreground hover:bg-surface-2 hover:text-foreground"
               >
                 <X className="size-4" />
               </Dialog.Close>
             </header>
+            <p className="px-2.5 pt-4 pb-6 font-display text-xl font-semibold tracking-tight max-md:hidden">
+              Settings
+            </p>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
               <div className="mx-auto max-w-3xl">
                 {tab === "Profile" && me && <ProfileSettings myId={me.id.toString()} />}

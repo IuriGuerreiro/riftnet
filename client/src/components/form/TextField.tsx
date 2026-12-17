@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { cn } from "@/lib/utils";
 
 export const fieldClass =
-  "w-full min-w-0 rounded-lg border border-input bg-surface-1 px-3 py-2 text-sm text-foreground placeholder:text-muted-foreground/70 outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-invalid:border-destructive";
+  "w-full min-w-0 rounded-lg border border-input bg-ink/60 px-3 py-2 text-sm text-foreground placeholder:text-fg-subtle outline-none transition-[color,box-shadow] focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 disabled:opacity-50 aria-invalid:border-destructive";
 
 interface FieldExtras {
   label?: string;
@@ -28,7 +28,7 @@ function Field({
   return (
     <div className="grid w-full gap-2">
       {label && (
-        <Label htmlFor={id} className="text-[13px] font-medium text-muted-foreground">
+        <Label htmlFor={id} className="text-[13px] font-semibold text-foreground">
           {label}
         </Label>
       )}

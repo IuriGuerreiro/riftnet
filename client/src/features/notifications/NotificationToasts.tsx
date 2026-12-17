@@ -25,7 +25,7 @@ function Toast({ spec }: { spec: NotificationSpec }) {
   }, [spec, dismiss]);
 
   return (
-    <div className="animate-in fade-in slide-in-from-bottom-2 pointer-events-auto flex w-80 max-w-[calc(100vw-2rem)] items-start gap-1 rounded-xl border border-white/[0.06] bg-popover p-1 shadow-xl shadow-black/40">
+    <div className="animate-in fade-in slide-in-from-bottom-2 pointer-events-auto flex w-80 max-w-[calc(100vw-2rem)] items-start gap-1 rounded-xl border border-border bg-popover p-1 shadow-xl shadow-black/40">
       <button
         type="button"
         onClick={() => {

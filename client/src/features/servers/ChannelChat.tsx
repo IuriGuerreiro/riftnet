@@ -133,11 +133,13 @@ export function ChannelChat({
                 </div>
               ) : (
                 history.isSuccess && (
-                  <div className="space-y-2 px-4 pt-8 pb-2">
-                    <span className="grid size-16 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
-                      <Hash className="size-8" />
+                  <div className="mx-4 mt-8 mb-2 space-y-2 rounded-2xl border border-border bg-surface-1 p-5 sm:p-6">
+                    <span className="grid size-16 place-items-center rounded-[30%] bg-brand/10 ring-1 ring-brand/20 ring-inset">
+                      <Hash className="size-8 text-brand-text" />
                     </span>
-                    <h2 className="font-display text-3xl font-bold">Welcome to #{name}</h2>
+                    <h2 className="font-display break-words text-2xl font-bold tracking-tight sm:text-3xl">
+                      Welcome to #{name}
+                    </h2>
                     <p className="text-muted-foreground">
                       This is the start of the #{name} channel.
                     </p>

@@ -81,10 +81,10 @@ export function HomePage() {
   }, []);
 
   return (
-    <div className="flex h-full flex-col bg-ink text-foreground">
+    <div className="workspace-shell flex h-full flex-col bg-ink text-foreground">
       <a
         href="#chat"
-        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-brand-fill focus:p-2 focus:text-white"
+        className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:bg-brand-fill focus:p-2 focus:text-on-brand"
       >
         Skip to chat
       </a>
@@ -121,9 +121,10 @@ export function HomePage() {
       <div className="relative flex min-h-0 flex-1">
         <ServerRail onCreateGroup={() => setCreating("group")} />
         <aside
+          id="workspace-navigation"
           aria-label={server ? "Server" : "Chats"}
           className={cn(
-            "flex w-[248px] shrink-0 flex-col bg-ink max-md:absolute max-md:inset-y-0 max-md:left-[60px] max-md:z-40 max-md:shadow-2xl",
+            "workspace-sidebar flex w-[248px] shrink-0 flex-col bg-ink max-md:absolute max-md:inset-y-0 max-md:left-[60px] max-md:z-40 max-md:shadow-2xl",
             !nav && "max-md:hidden",
           )}
         >
@@ -140,7 +141,7 @@ export function HomePage() {
         <main
           id="chat"
           tabIndex={-1}
-          className="relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none max-md:ml-0"
+          className="workspace-main relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none max-md:ml-0"
         >
           {showStage ? (
             <CallStage />

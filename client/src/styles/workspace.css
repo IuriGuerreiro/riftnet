@@ -1,0 +1,94 @@
+.workspace-shell {
+  background-image: linear-gradient(155deg, #121a2b 0, transparent 48%);
+}
+
+.workspace-topbar {
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--rift-ink) 70%, transparent);
+}
+
+.workspace-rail-tile:has([aria-current="page"])::before {
+  position: absolute;
+  inset-block: 9px;
+  inset-inline-start: 0;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--signal);
+  content: "";
+}
+
+.workspace-sidebar {
+  max-width: calc(100vw - 60px);
+  margin: 0 8px 8px 0;
+  padding-top: 6px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
+}
+
+.workspace-main {
+  border-color: var(--border);
+  border-radius: 14px;
+}
+
+.workspace-label,
+.workspace-kicker {
+  letter-spacing: 0.13em;
+}
+
+.workspace-tabs {
+  background: var(--rift-ink);
+  padding: 3px;
+}
+
+.workspace-tabs [aria-selected="true"] {
+  background: var(--surface-3);
+  color: var(--brand-text);
+}
+
+.workspace-server-heading {
+  margin-bottom: 4px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.workspace-welcome {
+  width: min(530px, calc(100% - 24px));
+  max-height: calc(100% - 24px);
+  padding: clamp(20px, 5vw, 48px);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background:
+    radial-gradient(ellipse at 98% 0%, #7276bc26, transparent 60%),
+    radial-gradient(ellipse at 0% 100%, #79e4bd12, transparent 60%), var(--surface-1);
+  box-shadow: 0 20px 50px #070d18a0;
+}
+
+.workspace-welcome-mark {
+  display: grid;
+  width: 60px;
+  height: 60px;
+  margin-bottom: 22px;
+  place-items: center;
+  border: 1px solid #79e4bd55;
+  border-radius: 17px;
+  background: #79e4bd15;
+}
+
+.workspace-kicker {
+  margin-bottom: 7px;
+  color: var(--signal);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.workspace-primary {
+  background: var(--signal);
+  color: var(--primary-foreground);
+}
+
+.workspace-primary:hover {
+  background: var(--brand-text);
+}

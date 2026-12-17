@@ -234,7 +234,7 @@ export function Composer({
         </p>
       )}
       {above}
-      <div className="overflow-hidden rounded-xl border border-border bg-surface-2 transition-colors focus-within:border-brand/50">
+      <div className="overflow-hidden rounded-2xl border border-border bg-surface-2 shadow-lg shadow-black/15 transition-colors focus-within:border-brand/60">
         {replyTo && (
           <div className="animate-in fade-in slide-in-from-bottom-1 flex items-center gap-2 border-b border-border bg-surface-1 px-3 py-2 text-xs duration-150">
             <CornerUpLeft className="size-3.5 shrink-0 -scale-x-100 text-brand-text" />
@@ -282,7 +282,7 @@ export function Composer({
                 title="Attach files"
                 disabled={disabled || busy}
                 onClick={() => fileInput.current?.click()}
-                className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
+                className="grid size-9 shrink-0 place-items-center rounded-xl bg-surface-3 text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
               >
                 <Plus className="size-5" />
               </button>
@@ -386,7 +386,7 @@ export function Composer({
             className={cn(
               "grid size-9 shrink-0 place-items-center rounded-lg transition-all",
               canSend
-                ? "bg-brand-fill text-white hover:bg-brand-fill/85"
+                ? "bg-brand-fill text-on-brand hover:bg-brand-fill/85"
                 : "bg-surface-3 text-muted-foreground/50",
             )}
           >

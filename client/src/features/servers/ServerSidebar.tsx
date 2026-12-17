@@ -47,7 +47,7 @@ export function ServerSidebar({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent/60"
+            className="workspace-server-heading mx-2 flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent/60"
           >
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
               {server?.name ?? "Server"}

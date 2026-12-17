@@ -23,7 +23,7 @@ import {
 } from "@/schemas/profile";
 import { useProfile } from "@/stores/profiles";
 
-const DEFAULT_ACCENT = "#8b45ff";
+const DEFAULT_ACCENT = "#79e4bd";
 
 function useImagePick() {
   const input = useRef<HTMLInputElement>(null);

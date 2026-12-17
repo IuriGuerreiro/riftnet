@@ -15,7 +15,7 @@ export function bannerStyle(
     return {
       background: `linear-gradient(180deg, transparent 55%, ${fadeTo} 100%), center / cover url("${banner}")`,
     };
-  const tint = accent ?? "var(--rift-violet)";
+  const tint = accent ?? "var(--signal)";
   return {
     background: `linear-gradient(180deg, color-mix(in srgb, ${tint} 45%, ${fadeTo}) 0%, ${fadeTo} 100%)`,
   };

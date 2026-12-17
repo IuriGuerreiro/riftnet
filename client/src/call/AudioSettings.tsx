@@ -39,7 +39,7 @@ export function VolumeControl({
         value={value}
         aria-valuetext={`${value}%`}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-        className="mt-1 w-full accent-[var(--rift-violet)]"
+        className="mt-1 w-full accent-[var(--signal)]"
       />
     </label>
   );
@@ -235,7 +235,7 @@ export function VoiceSettings() {
 
   return (
     <div className="space-y-6 [&_h3]:text-[15px] [&_h3]:font-semibold">
-      <section className="space-y-3">
+      <section className="space-y-3 rounded-xl border border-border bg-surface-1 p-4">
         <h3 className="font-semibold">Microphone</h3>
         <label className="block space-y-1 text-sm">
           <span>Input device</span>
@@ -314,7 +314,7 @@ export function VoiceSettings() {
         )}
         <audio ref={monitorRef} />
       </section>
-      <section className="space-y-3 border-t border-border pt-4">
+      <section className="space-y-3 rounded-xl border border-border bg-surface-1 p-4">
         <h3 className="font-semibold">Speakers</h3>
         <label className="block space-y-1 text-sm">
           <span>Output device</span>
@@ -339,7 +339,7 @@ export function VoiceSettings() {
           Play test sound
         </Button>
       </section>
-      <section className="space-y-3 border-t border-border pt-4">
+      <section className="space-y-3 rounded-xl border border-border bg-surface-1 p-4">
         <h3 className="font-semibold">Input mode</h3>
         <label className="block space-y-1 text-sm">
           <span>When to transmit</span>
@@ -401,7 +401,7 @@ export function VoiceSettings() {
                 step={25}
                 value={releaseDelay}
                 onChange={(event) => update({ releaseDelay: event.currentTarget.valueAsNumber })}
-                className="mt-1 w-full accent-[var(--rift-violet)]"
+                className="mt-1 w-full accent-[var(--signal)]"
               />
             </label>
             {shortcutStatus && (
@@ -412,7 +412,7 @@ export function VoiceSettings() {
           </>
         )}
       </section>
-      <section className="space-y-3 border-t border-border pt-4">
+      <section className="space-y-3 rounded-xl border border-border bg-surface-1 p-4">
         <h3 className="font-semibold">Screen sharing</h3>
         <Toggle
           label="Include screen audio when available"

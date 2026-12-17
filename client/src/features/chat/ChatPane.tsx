@@ -34,7 +34,7 @@ export function ChatPane() {
 
   return (
     <div className="flex min-w-0 flex-1">
-      <section className="flex min-w-0 flex-1 flex-col">
+      <section className="flex min-w-0 flex-1 flex-col bg-surface-0">
         <ChatHeader conversation={selected} />
         {error && (
           <div

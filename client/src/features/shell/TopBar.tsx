@@ -50,18 +50,19 @@ export function TopBar({
 }) {
   const { server, channel } = useSearch({ from: "__root__", select: readWorkspaceSearch });
   return (
-    <header className="flex h-11 shrink-0 items-center gap-2 px-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(120px,300px)_auto] md:gap-4 xl:grid-cols-[1fr_minmax(0,440px)_1fr]">
+    <header className="workspace-topbar flex h-12 shrink-0 items-center gap-1.5 px-2 sm:gap-2 sm:px-3 md:grid md:grid-cols-[minmax(0,1fr)_minmax(120px,300px)_auto] md:gap-4 xl:grid-cols-[1fr_minmax(0,440px)_1fr]">
       <div className="flex min-w-0 flex-1 items-center gap-2.5 text-sm">
         <button
           type="button"
           aria-label="Toggle sidebar"
           aria-expanded={navOpen}
+          aria-controls="workspace-navigation"
           onClick={onToggleNav}
           className="grid size-7 shrink-0 place-items-center rounded-lg hover:bg-surface-2 md:hidden"
         >
           <Menu className="size-4" />
         </button>
-        <RiftnetMark className="size-5 shrink-0" />
+        <RiftnetMark className="hidden size-5 shrink-0 min-[360px]:block" />
         {server ? <ServerCrumb serverId={server} channelId={channel} /> : <HomeCrumb />}
       </div>
       <button

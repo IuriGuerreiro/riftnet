@@ -2,58 +2,58 @@
 @import "tw-animate-css";
 @import "@fontsource-variable/figtree";
 @import "@fontsource-variable/rubik";
+@import "./styles/access.css";
+@import "./styles/workspace.css";
 
 @custom-variant dark (&:is(.dark *));
 
 :root {
-  --rift-violet: #8b45ff;
-  --brand-fill: #7b2fff;
-  --brand-text: #c9b5ff;
-  --danger-fill: #cf3440;
-  --rift-violet-hover: #9b5fff;
-  --rift-ink: #0a0717;
-  --pink: #ff6bd6;
-  --lavender: #c9b5ff;
+  color-scheme: dark;
+  --signal: #79e4bd;
+  --rift-ink: #0a101b;
+  --brand-fill: var(--signal);
+  --brand-text: #9deccd;
+  --danger-fill: #a93348;
+  --pink: #f1a4c9;
+  --lavender: #b7c1ff;
+  --radius: 0.75rem;
 
-  --radius: 0.625rem;
+  --surface-0: #101725;
+  --surface-1: #151f2f;
+  --surface-2: #1c283b;
+  --surface-3: #26354a;
+  --surface-4: #374963;
 
-  --background: #0f0a1f;
-  --foreground: #f3efff;
-  --card: #160f2c;
-  --card-foreground: #f3efff;
-  --popover: #1c1436;
-  --popover-foreground: #f3efff;
-  --primary: var(--brand-fill);
-  --primary-foreground: #ffffff;
-  --secondary: #251b45;
-  --secondary-foreground: #f3efff;
-  --muted: #1c1436;
-  --muted-foreground: #a99cc9;
-  --subtle-foreground: #9a8dbf;
-  --accent: #251b45;
-  --accent-foreground: #f3efff;
-  --destructive: #f2555a;
-  --border: #2a1f4a;
-  --input: #3a2d63;
-  --ring: var(--rift-violet);
+  --background: var(--surface-0);
+  --foreground: #edf2fb;
+  --card: var(--surface-1);
+  --card-foreground: var(--foreground);
+  --popover: #1a2537;
+  --popover-foreground: var(--foreground);
+  --primary: var(--signal);
+  --primary-foreground: #0b241e;
+  --secondary: var(--surface-3);
+  --secondary-foreground: var(--foreground);
+  --muted: var(--surface-2);
+  --muted-foreground: #adbbcf;
+  --subtle-foreground: #99a9c1;
+  --accent: var(--surface-3);
+  --accent-foreground: var(--foreground);
+  --destructive: #ff91a2;
+  --border: #304158;
+  --input: #455970;
+  --ring: var(--signal);
 
-  --success: #3ecf8e;
-  --warning: #f0b232;
-
-  --surface-0: #0f0a1f;
-  --surface-1: #160f2c;
-  --surface-2: #1c1436;
-  --surface-3: #251b45;
-  --surface-4: #30245a;
-
-  --sidebar: #160f2c;
-  --sidebar-foreground: #f3efff;
-  --sidebar-primary: var(--rift-violet);
-  --sidebar-primary-foreground: #ffffff;
-  --sidebar-accent: #251b45;
-  --sidebar-accent-foreground: #f3efff;
-  --sidebar-border: #2a1f4a;
-  --sidebar-ring: var(--rift-violet);
+  --success: #73d59c;
+  --warning: #f4c578;
+  --sidebar: var(--surface-1);
+  --sidebar-foreground: var(--foreground);
+  --sidebar-primary: var(--primary);
+  --sidebar-primary-foreground: var(--primary-foreground);
+  --sidebar-accent: var(--accent);
+  --sidebar-accent-foreground: var(--accent-foreground);
+  --sidebar-border: var(--border);
+  --sidebar-ring: var(--ring);
 }
 
 @theme inline {
@@ -89,8 +89,8 @@
   --color-brand-fill: var(--brand-fill);
   --color-brand-text: var(--brand-text);
   --color-danger-fill: var(--danger-fill);
-  --color-brand: var(--rift-violet);
-  --color-brand-hover: var(--rift-violet-hover);
+  --color-brand: var(--signal);
+  --color-brand-hover: #9deccd;
   --color-ink: var(--rift-ink);
   --color-pink: var(--pink);
   --color-lavender: var(--lavender);
@@ -158,12 +158,12 @@
   }
 
   :focus-visible {
-    outline: 2px solid var(--rift-violet);
+    outline: 2px solid var(--signal);
     outline-offset: 2px;
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--rift-violet) 40%, transparent);
+    background: color-mix(in srgb, var(--signal) 40%, transparent);
   }
 }
 

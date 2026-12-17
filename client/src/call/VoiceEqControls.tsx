@@ -36,7 +36,7 @@ export function VoiceEqControls({ userId, name }: { userId: bigint; name: string
                 value={gain}
                 aria-valuetext={formatDb(gain)}
                 onChange={(event) => setBand(userId, index, event.currentTarget.valueAsNumber)}
-                className="mt-1 w-full accent-[var(--rift-violet)]"
+                className="mt-1 w-full accent-[var(--signal)]"
               />
             </label>
           );

@@ -107,7 +107,7 @@ export function TopBarStatus() {
                     <button
                       type="button"
                       onClick={() => void accept(user.id)}
-                      className="rounded-md bg-brand-fill px-2.5 py-1 text-xs font-semibold text-white"
+                      className="rounded-md bg-brand-fill px-2.5 py-1 text-xs font-semibold text-on-brand"
                     >
                       Accept
                     </button>

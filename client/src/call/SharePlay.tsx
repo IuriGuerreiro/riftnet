@@ -102,7 +102,7 @@ function ApproveRequest({
       <label className="flex items-start gap-2">
         <input
           type="checkbox"
-          className="mt-1 accent-[var(--rift-violet)]"
+          className="mt-1 accent-[var(--signal)]"
           checked={acknowledged}
           onChange={(e) => setAcknowledged(e.target.checked)}
         />

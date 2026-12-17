@@ -344,8 +344,11 @@ export function CallStage() {
   );
 
   return (
-    <section aria-label="Call" className="relative flex min-w-0 flex-1 flex-col bg-ink">
-      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-white/[0.06] px-4">
+    <section
+      aria-label="Call"
+      className="relative flex min-w-0 flex-1 flex-col bg-[radial-gradient(ellipse_at_50%_0%,var(--surface-2),var(--rift-ink)_70%)]"
+    >
+      <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border bg-surface-1 px-4 sm:px-6">
         <span className="grid size-8 place-items-center rounded-lg bg-success/15 text-success">
           <Volume2 className="size-4" />
         </span>
@@ -391,14 +394,14 @@ export function CallStage() {
             </div>
           </div>
         ) : (
-          <div className="mx-auto grid min-h-full max-w-5xl [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))] gap-3 [align-content:safe_center]">
+          <div className="mx-auto grid min-h-full max-w-5xl [grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr))] gap-3 [align-content:safe_center]">
             {call.participantIds.map((id) => person(id))}
           </div>
         )}
       </div>
 
       <div className="flex shrink-0 justify-center pt-2 pb-4">
-        <div className="flex items-center gap-2 rounded-3xl border border-white/10 bg-surface-1/85 p-2 shadow-2xl shadow-black/50 backdrop-blur-md">
+        <div className="flex items-center gap-2 rounded-2xl border border-border bg-surface-1/95 p-2 shadow-2xl shadow-black/50 backdrop-blur-md">
           <StageButton label={muted ? "Unmute" : "Mute"} active={muted} onClick={toggleMute}>
             {muted ? <MicOff className="size-5" /> : <Mic className="size-5" />}
           </StageButton>

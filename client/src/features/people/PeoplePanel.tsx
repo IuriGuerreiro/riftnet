@@ -71,15 +71,15 @@ export function PeoplePanel({
   return (
     <aside
       aria-label="Members"
-      className="w-[260px] shrink-0 overflow-y-auto border-l border-border bg-surface-1 px-2 pb-4 max-lg:hidden"
+      className="w-[260px] shrink-0 overflow-y-auto border-l border-border bg-surface-1 px-3 pb-4 max-lg:hidden"
     >
-      <div className="sticky top-0 z-10 -mx-2 bg-surface-1 px-2 pt-2.5 pb-1">
+      <div className="sticky top-0 z-10 -mx-3 border-b border-border bg-surface-1 px-3 py-3">
         <input
           value={q}
           onChange={(e) => setQ(e.target.value)}
           aria-label="Search members"
           placeholder="Search members"
-          className="h-8 w-full rounded-lg border border-white/[0.06] bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand"
+          className="h-8 w-full rounded-lg border border-border bg-background px-2.5 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-brand"
         />
       </div>
       {query && shown.length === 0 ? (

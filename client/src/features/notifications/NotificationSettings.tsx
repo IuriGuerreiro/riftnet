@@ -43,7 +43,7 @@ function Toggle({
       <input
         type="checkbox"
         role="switch"
-        className="size-4 accent-[var(--rift-violet)]"
+        className="size-4 accent-[var(--signal)]"
         checked={checked}
         disabled={disabled}
         onChange={(event) => onChange(event.currentTarget.checked)}

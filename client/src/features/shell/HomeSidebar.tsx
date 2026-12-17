@@ -104,7 +104,7 @@ export function HomeSidebar({ onNew }: { onNew: (kind: NewConversation) => void 
         <div
           role="tablist"
           aria-label="Home"
-          className="flex items-center gap-0.5 rounded-lg bg-surface-1/80 p-0.5 ring-1 ring-white/[0.05] ring-inset"
+          className="workspace-tabs flex items-center gap-0.5 rounded-lg bg-surface-1/80 p-0.5 ring-1 ring-white/[0.05] ring-inset"
         >
           {TABS.map((t) => (
             <button
@@ -114,7 +114,7 @@ export function HomeSidebar({ onNew }: { onNew: (kind: NewConversation) => void 
               aria-selected={homeTab === t}
               onClick={() => setHomeTab(t)}
               className={cn(
-                "flex h-7 flex-auto items-center justify-center gap-1.5 rounded-md px-2 text-xs font-medium capitalize transition-colors",
+                "flex h-7 flex-auto items-center justify-center gap-1.5 rounded-md px-1 text-xs font-medium capitalize transition-colors",
                 homeTab === t
                   ? "bg-surface-2 text-foreground ring-1 ring-white/[0.07] ring-inset"
                   : "text-muted-foreground hover:text-foreground",
@@ -192,7 +192,7 @@ export function HomeSidebar({ onNew }: { onNew: (kind: NewConversation) => void 
                 <button
                   type="button"
                   onClick={() => setHomeTab("friends")}
-                  className="mt-3 h-8 rounded-lg bg-brand-fill px-3 text-xs font-semibold text-white"
+                  className="mt-3 h-8 rounded-lg bg-brand-fill px-3 text-xs font-semibold text-on-brand"
                 >
                   Add a friend
                 </button>

@@ -24,7 +24,7 @@ export function IncomingCall({
     <div
       role="alertdialog"
       aria-label={`${name} is calling`}
-      className="animate-in fade-in slide-in-from-top-4 w-80 max-w-full rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+      className="animate-in fade-in slide-in-from-top-4 w-80 max-w-full rounded-2xl border border-success/30 bg-popover p-4 shadow-2xl shadow-black/40"
     >
       <div className="flex items-center gap-3">
         <span className="animate-pulse rounded-full motion-reduce:animate-none [&>*]:size-12!">
@@ -32,7 +32,7 @@ export function IncomingCall({
         </span>
         <div className="min-w-0">
           <p className="truncate font-semibold">{name}</p>
-          <p className="text-xs text-muted-foreground">Incoming voice call…</p>
+          <p className="text-xs font-semibold tracking-wide text-success">Incoming voice call…</p>
         </div>
       </div>
       <div className="mt-4 grid grid-cols-2 gap-2">

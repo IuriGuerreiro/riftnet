@@ -1,0 +1,79 @@
+.access-shell {
+  min-height: 100dvh;
+  background: #0c111d;
+}
+.access-main {
+  background: radial-gradient(ellipse at 30% 0%, #171e30, transparent 56%);
+}
+.access-card {
+  padding: clamp(1.25rem, 3.2vw, 2.25rem);
+  border: 1px solid #293447;
+  border-radius: 1.25rem;
+  background: #111927;
+  box-shadow: 0 24px 70px #080c1580;
+}
+.access-card::before {
+  display: block;
+  width: 2rem;
+  height: 2px;
+  margin-bottom: 1.25rem;
+  background: var(--signal);
+  content: "";
+}
+.access-art {
+  position: relative;
+  min-height: 38rem;
+  border: 1px solid #304154;
+  border-radius: 1.5rem;
+  background: radial-gradient(ellipse at 58% 35%, #263b52 0%, #172437 38%, #101726 75%);
+}
+.access-grid {
+  background-image:
+    linear-gradient(#99afd91c 1px, transparent 1px),
+    linear-gradient(90deg, #99afd91c 1px, transparent 1px);
+  background-size: 32px 32px;
+  mask-image: linear-gradient(black, transparent 85%);
+}
+.access-orbit {
+  position: relative;
+  display: grid;
+  width: min(76%, 29rem);
+  aspect-ratio: 1.65;
+  place-items: center;
+}
+.access-orbit::before,
+.access-orbit::after {
+  position: absolute;
+  inset: 5%;
+  border: 1px solid #79e4bd55;
+  border-radius: 50%;
+  content: "";
+  transform: rotate(-17deg);
+  pointer-events: none;
+}
+.access-orbit::after {
+  inset: 12% 0;
+  border-color: #9aa8fa55;
+  transform: rotate(17deg);
+}
+.access-orbit-mark {
+  z-index: 1;
+  max-width: 90%;
+}
+img.access-orbit-mark {
+  width: 7rem;
+  height: 7rem;
+  object-fit: contain;
+}
+.access-label {
+  color: var(--signal);
+  font-size: 0.6875rem;
+  font-weight: 650;
+  letter-spacing: 0.2em;
+  text-transform: uppercase;
+}
+@media (prefers-reduced-motion: reduce) {
+  .access-card {
+    animation: none;
+  }
+}
