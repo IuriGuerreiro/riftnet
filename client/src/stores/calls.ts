@@ -399,7 +399,7 @@ export const useCalls = create<CallsState>((set, get) => {
     for (const t of screen?.getTracks() ?? []) t.stop();
     screen = onAir = null;
     set({ sharing: false });
-    syncHost(get().current, false);
+    disarm();
     await Promise.allSettled([routeMedia(), announceShare(ws, false)]);
   }
 
@@ -513,8 +513,8 @@ export const useCalls = create<CallsState>((set, get) => {
         unlistenHotkey = null;
         const gen = ++attachGen;
         void listen("share-play://revoked", () => {
-          hostLost("Remote control ended");
-          void get().revokeControl(ws);
+          if (host.armed === null) void get().revokeControl(ws);
+          else hostLost("Remote control ended");
         }).then((off) => {
           if (gen === attachGen) unlistenHotkey = off;
           else off();

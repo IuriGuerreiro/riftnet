@@ -4,22 +4,22 @@ mod mapping;
 #[cfg(any(windows, target_os = "linux"))]
 mod os;
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{
     self, Receiver, RecvTimeoutError, Sender, SyncSender, TryRecvError, TrySendError,
 };
+use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 pub use input::{ArmError, InputEvent, Tag};
 use input::{Backend, Controller};
 pub use mapping::{Rect, unique_match};
 
-pub const REVOKE_HOTKEY: &str = "CommandOrControl+Shift+F12";
-pub const REVOKE_EVENT: &str = "share-play://revoked";
 const INPUT_QUEUE: usize = 256;
 const ACTIVE_TICK: Duration = Duration::from_millis(8);
 const IDLE_TICK: Duration = Duration::from_millis(50);
+const STOP_WAIT: Duration = Duration::from_millis(250);
 type QueuedInput = (Tag, InputEvent, Instant);
 
 enum Ctrl {
@@ -35,13 +35,14 @@ enum Ctrl {
         reply: Sender<Result<(), ArmError>>,
     },
     Revoke,
+    Stop,
 }
 
 pub struct SharePlay {
     ctrl: Sender<Ctrl>,
     input: SyncSender<QueuedInput>,
     revoking: Arc<AtomicBool>,
-    thread: Option<std::thread::JoinHandle<()>>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 pub fn linux_supported(session_type: Option<&str>, wayland: bool, x11: bool) -> bool {
@@ -93,8 +94,9 @@ struct Worker<B: Backend, F: Fn(&'static str)> {
 }
 
 impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
-    fn handle(&mut self, msg: Ctrl) {
+    fn handle(&mut self, msg: Ctrl) -> bool {
         match msg {
+            Ctrl::Stop => return false,
             Ctrl::Approve {
                 controller_id,
                 request_id,
@@ -127,12 +129,17 @@ impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
                 self.ctl.revoke(&mut self.os);
             }
         }
+        true
     }
 
     fn drain(&mut self, ctrl: &Receiver<Ctrl>) -> bool {
         loop {
             match ctrl.try_recv() {
-                Ok(m) => self.handle(m),
+                Ok(m) => {
+                    if !self.handle(m) {
+                        return false;
+                    }
+                }
                 Err(TryRecvError::Empty) => break,
                 Err(TryRecvError::Disconnected) => return false,
             }
@@ -202,6 +209,11 @@ impl<B: Backend, F: Fn(&'static str)> Worker<B, F> {
             }
         }
         self.ctl.revoke(&mut self.os);
+        // INVARIANT: the OS can refuse a release (UAC, lock screen); retry, or the key stays down.
+        while self.ctl.cleanup_pending() {
+            std::thread::sleep(IDLE_TICK);
+            self.ctl.release_all(&mut self.os);
+        }
     }
 }
 
@@ -248,18 +260,24 @@ impl SharePlay {
             ctrl,
             input,
             revoking,
-            thread,
+            thread: Mutex::new(thread),
         }
     }
 
-    // INVARIANT: closing the channels makes the worker release held input and exit; join waits for it.
-    pub fn stop(mut self) {
+    // WARN: callers stop from the UI thread, so the wait is short; a returned thread still holds input.
+    pub fn stop(&self) -> Option<JoinHandle<()>> {
         self.revoke();
-        let thread = self.thread.take();
-        drop(self);
-        if let Some(t) = thread {
-            let _ = t.join();
+        let _ = self.ctrl.send(Ctrl::Stop);
+        let thread = self.thread.lock().ok()?.take()?;
+        let deadline = Instant::now() + STOP_WAIT;
+        while !thread.is_finished() {
+            if Instant::now() >= deadline {
+                return Some(thread);
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
+        let _ = thread.join();
+        None
     }
 
     pub fn revoke(&self) {
@@ -444,14 +462,78 @@ mod tests {
         assert_eq!(w.ctl.armed().map(|g| g.grant_id), Some(2));
     }
 
+    struct Flaky {
+        refusals: u32,
+        released: Rc<RefCell<bool>>,
+    }
+    impl Backend for Flaky {
+        fn key(&mut self, _: keymap::Key, down: bool) -> bool {
+            if down {
+                return true;
+            }
+            if self.refusals > 0 {
+                self.refusals -= 1;
+                return false;
+            }
+            *self.released.borrow_mut() = true;
+            true
+        }
+        fn button(&mut self, _: u8, _: bool) -> bool {
+            true
+        }
+        fn move_to(&mut self, _: i32, _: i32) {}
+        fn scroll(&mut self, _: i32, _: i32) {}
+        fn location(&self) -> Option<(i32, i32)> {
+            None
+        }
+    }
+
+    #[test]
+    fn stopping_retries_a_refused_release_before_exit() {
+        let released = Rc::new(RefCell::new(false));
+        let mut w = Worker {
+            ctl: Controller::default(),
+            os: Flaky {
+                refusals: 3,
+                released: released.clone(),
+            },
+            revoking: Arc::new(AtomicBool::new(false)),
+            on_revoked: |_| {},
+        };
+        let now = Instant::now();
+        w.ctl.approve(7, 3, SCREEN, now);
+        w.ctl.arm(1, 7, 3, now, &mut w.os).unwrap();
+        let press = InputEvent::Key {
+            code: "KeyW".into(),
+            down: true,
+        };
+        w.ctl.apply(FROM, press, now, &mut w.os).unwrap();
+        let (ctrl, ctrl_rx) = mpsc::channel();
+        let (input, input_rx) = mpsc::sync_channel(1);
+        drop((ctrl, input));
+        w.run(ctrl_rx, input_rx);
+        assert!(*released.borrow());
+    }
+
     #[test]
     fn stop_joins_input_thread() {
         let (tx, rx) = mpsc::channel();
         let sp = SharePlay::start(move |why| {
             let _ = tx.send(why);
         });
-        sp.stop();
+        let _ = sp.stop();
         assert!(rx.try_recv().is_err(), "idle stop isn't a revocation");
+    }
+
+    #[test]
+    fn stop_ends_the_worker_while_an_arm_still_holds_the_host() {
+        let sp = Arc::new(SharePlay::start(|_| {}));
+        let arming = sp.clone();
+        if let Some(thread) = sp.stop() {
+            thread.join().unwrap();
+        }
+        assert!(sp.thread.lock().unwrap().is_none());
+        assert!(arming.arm(1, 7, 3).is_err());
     }
 
     #[test]
@@ -462,7 +544,7 @@ mod tests {
             ctrl,
             input,
             revoking: Arc::new(AtomicBool::new(false)),
-            thread: None,
+            thread: Mutex::new(None),
         };
         assert!(sp.push(FROM, InputEvent::Ping).is_ok());
         assert_eq!(sp.push(FROM, InputEvent::Ping), Err("overload"));

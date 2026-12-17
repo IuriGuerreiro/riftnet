@@ -206,7 +206,7 @@ if (app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
-    sharePlay?.stop();
+    sharePlay?.release();
     voiceShortcut?.release();
   });
 
