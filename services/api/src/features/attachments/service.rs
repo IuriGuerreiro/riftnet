@@ -471,59 +471,13 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
     const EVE: i64 = 3;
     const DM: i64 = 100;
-
-    struct FakeConversations;
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id: DM,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: vec![ALICE, BOB],
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-    }
 
     #[derive(Default)]
     struct FakeRepo {
@@ -738,7 +692,7 @@ mod tests {
         let store = Arc::new(FakeStore::default());
         let svc = AttachmentService::new(
             repo.clone(),
-            Arc::new(FakeConversations),
+            Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB])),
             Arc::new(MemoryBlockRepo::default()),
             store.clone(),
             Arc::new(Snowflake::new(1)),

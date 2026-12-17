@@ -422,81 +422,11 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
+    use crate::features::conversations::tests::FakeConversations;
 
     const ANA: i64 = 1;
     const BOB: i64 = 2;
     const CAT: i64 = 3;
-
-    #[derive(Default)]
-    struct FakeRepo {
-        rows: Mutex<HashMap<i64, ConversationRecord>>,
-        nonces: Mutex<HashMap<(i64, String), i64>>,
-    }
-
-    #[async_trait]
-    impl ConversationRepo for FakeRepo {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            let mut out: Vec<_> = rows
-                .values()
-                .filter(|r| r.member_ids.contains(&user))
-                .cloned()
-                .collect();
-            out.sort_by_key(|r| std::cmp::Reverse(r.id));
-            Ok(out)
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok(self.rows.lock().unwrap().get(&id).cloned())
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, group: &ConversationRecord) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().insert(group.id, group.clone());
-            Ok(())
-        }
-        async fn set_members(
-            &self,
-            id: i64,
-            expected: &[i64],
-            new_members: &[i64],
-        ) -> Result<bool, RepoError> {
-            let mut rows = self.rows.lock().unwrap();
-            let row = rows.get_mut(&id).unwrap();
-            if row.member_ids != expected {
-                return Ok(false);
-            }
-            row.member_ids = new_members.to_vec();
-            Ok(true)
-        }
-        async fn rename(&self, id: i64, name: &str) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().get_mut(&id).unwrap().name = name.into();
-            Ok(())
-        }
-        async fn claim_group_nonce(
-            &self,
-            user: i64,
-            nonce: &str,
-            new_id: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            let mut nonces = self.nonces.lock().unwrap();
-            match nonces.get(&(user, nonce.to_string())) {
-                Some(id) => Ok((*id, false)),
-                None => {
-                    nonces.insert((user, nonce.to_string()), new_id);
-                    Ok((new_id, true))
-                }
-            }
-        }
-    }
 
     #[derive(Default)]
     struct FakeReads(Mutex<HashMap<(i64, i64), i64>>);
@@ -634,13 +564,13 @@ mod tests {
 
     struct Setup {
         service: ConversationService,
-        repo: Arc<FakeRepo>,
+        repo: Arc<FakeConversations>,
         events: Arc<FakeEvents>,
         blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
-        let repo = Arc::new(FakeRepo::default());
+        let repo = Arc::new(FakeConversations::default());
         let events = Arc::new(FakeEvents::default());
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let service = ConversationService::new(
@@ -668,7 +598,7 @@ mod tests {
         }
     }
 
-    fn put(repo: &FakeRepo, id: i64, last_seq: i64, last_message_at: i64) {
+    fn put(repo: &FakeConversations, id: i64, last_seq: i64, last_message_at: i64) {
         repo.rows.lock().unwrap().insert(
             id,
             ConversationRecord {

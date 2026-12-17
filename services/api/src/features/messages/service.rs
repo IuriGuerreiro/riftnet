@@ -508,7 +508,7 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
-    use crate::features::conversations::models::Kind;
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::messages::models::{MessageChange, ReactionRow};
 
     const ALICE: i64 = 1;
@@ -534,57 +534,6 @@ mod tests {
         }
         async fn release(&self, _: i64, _: i64, _: i64) -> Result<(), ApiError> {
             Ok(())
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeConversations {
-        last_seq: Mutex<i64>,
-    }
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id,
-                kind: Kind::Dm,
-                last_seq: *self.last_seq.lock().unwrap(),
-                name: String::new(),
-                member_ids: vec![ALICE, BOB],
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            let mut seq = self.last_seq.lock().unwrap();
-            *seq += 1;
-            Ok(*seq)
         }
     }
 
@@ -798,7 +747,7 @@ mod tests {
     fn setup() -> Setup {
         let repo = Arc::new(FakeMessages::default());
         let events = Arc::new(FakeEvents::default());
-        let conversations = Arc::new(FakeConversations::default());
+        let conversations = Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB]));
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let svc = MessageService::new(
             repo.clone(),

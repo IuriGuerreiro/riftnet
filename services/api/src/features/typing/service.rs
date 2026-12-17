@@ -116,8 +116,8 @@ mod tests {
     use protocol::v1::Envelope;
 
     use super::*;
-    use crate::common::error::RepoError;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::models::Kind;
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
@@ -126,61 +126,6 @@ mod tests {
     const MALLORY: i64 = 9;
     const DM: i64 = 100;
     const GROUP: i64 = 200;
-
-    #[derive(Default)]
-    struct FakeConversations {
-        gets: std::sync::atomic::AtomicUsize,
-    }
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let (kind, member_ids) = match id {
-                DM => (Kind::Dm, vec![ALICE, BOB]),
-                GROUP => (Kind::Group, vec![ALICE, BOB, CAROL]),
-                _ => return Ok(None),
-            };
-            Ok(Some(ConversationRecord {
-                id,
-                kind,
-                last_seq: 0,
-                name: String::new(),
-                member_ids,
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-    }
 
     #[derive(Default)]
     struct FakeEvents {
@@ -206,9 +151,17 @@ mod tests {
         (svc, events)
     }
 
+    fn conversations() -> FakeConversations {
+        FakeConversations::dm(DM, vec![ALICE, BOB]).with(
+            GROUP,
+            Kind::Group,
+            vec![ALICE, BOB, CAROL],
+        )
+    }
+
     fn setup_with_repo() -> (TypingService, Arc<FakeEvents>, Arc<FakeConversations>) {
         let events = Arc::new(FakeEvents::default());
-        let repo = Arc::new(FakeConversations::default());
+        let repo = Arc::new(conversations());
         (
             TypingService::new(
                 repo.clone(),
@@ -223,11 +176,7 @@ mod tests {
     fn setup_with_blocks() -> (TypingService, Arc<FakeEvents>, Arc<MemoryBlockRepo>) {
         let events = Arc::new(FakeEvents::default());
         let blocks = Arc::new(MemoryBlockRepo::default());
-        let svc = TypingService::new(
-            Arc::new(FakeConversations::default()),
-            blocks.clone(),
-            events.clone(),
-        );
+        let svc = TypingService::new(Arc::new(conversations()), blocks.clone(), events.clone());
         (svc, events, blocks)
     }
 

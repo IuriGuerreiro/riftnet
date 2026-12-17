@@ -549,60 +549,13 @@ mod tests {
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::common::error::RepoError;
     use crate::features::calls::store::{AddError, MemoryCallStore};
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::tests::FakeConversations;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
     const EVE: i64 = 3;
     const DM: i64 = 100;
-
-    struct FakeConversations(Vec<i64>);
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: self.0.clone(),
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-    }
 
     #[derive(Default)]
     struct FakeMedia {
@@ -666,7 +619,7 @@ mod tests {
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
             Arc::new(MemoryCallStore::default()),
-            Arc::new(FakeConversations(members)),
+            Arc::new(FakeConversations::dm(DM, members)),
             Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             media.clone(),
             events.clone(),

@@ -361,7 +361,7 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::friends::models::{Friendship, FriendshipStatus, ordered_pair};
     use crate::features::presence::models::Status;
     use crate::features::presence::store::MemoryPresenceStore;
@@ -430,51 +430,6 @@ mod tests {
         }
     }
 
-    struct FakeConversations(Vec<ConversationRecord>);
-
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|c| c.member_ids.contains(&user_id))
-                .cloned()
-                .collect())
-        }
-        async fn get(&self, _: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(Default)]
     struct FakeEvents {
         sent: Mutex<Vec<(Vec<i64>, i64, v1::PresenceStatus)>>,
@@ -536,14 +491,7 @@ mod tests {
             friendship(ANA, BOB, FriendshipStatus::Accepted),
             friendship(DAN, ANA, FriendshipStatus::Pending),
         ]);
-        let conversations = FakeConversations(vec![ConversationRecord {
-            id: 1,
-            kind: Kind::Dm,
-            last_seq: 0,
-            name: String::new(),
-            member_ids: vec![ANA, CAT],
-            last_message_at: 0,
-        }]);
+        let conversations = FakeConversations::dm(1, vec![ANA, CAT]);
         let service = PresenceService::new(
             store.clone(),
             Arc::new(TestPreferences),
