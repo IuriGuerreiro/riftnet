@@ -1,17 +1,16 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { useForgotPassword, useLogin, useResetPassword } from "@/api/auth";
+import { AuthError } from "@/components/auth/AuthError";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
 import { PasswordRules } from "@/components/form/PasswordRules";
 import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { SubmitButton } from "@/components/form/SubmitButton";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { type ForgotForm, forgotSchema, type ResetForm, resetSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
@@ -44,21 +43,6 @@ export function ForgotPasswordPage() {
   );
 }
 
-function Failure({ error }: { error: unknown }) {
-  if (!error) return null;
-  return (
-    <Alert
-      variant="destructive"
-      className="animate-in fade-in border-destructive/30 bg-destructive/10"
-    >
-      <CircleAlert />
-      <AlertDescription>
-        {error instanceof Error ? error.message : "Something went wrong."}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   const forgot = useForgotPassword();
   const form = useForm<ForgotForm>({
@@ -71,7 +55,7 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   );
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5">
-      <Failure error={forgot.error} />
+      <AuthError error={forgot.error} />
       <Field id="email" label="Email" error={errors.email?.message}>
         <Input
           id="email"
@@ -122,7 +106,7 @@ function ResetStep({ email, onRestart }: { email: string; onRestart: () => void 
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5">
-      <Failure error={reset.error ?? login.error} />
+      <AuthError error={reset.error ?? login.error} />
       <Field
         id="code"
         label="Code"

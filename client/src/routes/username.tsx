@@ -1,13 +1,12 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
 import { useForm, useWatch } from "react-hook-form";
 
 import { useSetUsername } from "@/api/auth";
+import { AuthError } from "@/components/auth/AuthError";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Field } from "@/components/form/Field";
 import { SubmitButton } from "@/components/form/SubmitButton";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { type UsernameForm, usernameSchema } from "@/schemas/auth";
@@ -57,15 +56,7 @@ export function UsernamePage() {
   return (
     <AuthShell title="Pick a username" subtitle="This is how friends find you.">
       <form onSubmit={onSubmit} noValidate className="grid gap-6">
-        {setUsername.error && (
-          <Alert
-            variant="destructive"
-            className="animate-in fade-in border-destructive/30 bg-destructive/10"
-          >
-            <CircleAlert />
-            <AlertDescription>{setUsername.error.message}</AlertDescription>
-          </Alert>
-        )}
+        <AuthError error={setUsername.error} />
         <Field
           id="username"
           label="Username"
