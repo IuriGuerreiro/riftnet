@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use protocol::v1::{self, envelope::Payload};
 
 use super::connection::Session;
@@ -24,21 +22,17 @@ pub async fn dispatch(
         }
         Payload::GetHistory(req) => get_history(state, session, req).await,
         Payload::SendChannelMessage(req) => {
-            state.limiter.check(
-                &format!("channel_message:user:{}", session.user_id),
-                60,
-                Duration::from_secs(60),
-            )?;
+            state
+                .limiter
+                .per_minute("channel_message:user", session.user_id, 60)?;
             Ok(Payload::ChannelMessage(
                 state.channel_messages.send(session.user_id, req).await?,
             ))
         }
         Payload::GetChannelHistory(req) => {
-            state.limiter.check(
-                &format!("channel_history:user:{}", session.user_id),
-                120,
-                Duration::from_secs(60),
-            )?;
+            state
+                .limiter
+                .per_minute("channel_history:user", session.user_id, 120)?;
             Ok(Payload::ChannelHistory(
                 state.channel_messages.history(session.user_id, req).await?,
             ))

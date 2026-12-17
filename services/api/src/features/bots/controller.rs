@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{StatusCode, header, request::Parts};
@@ -9,8 +7,6 @@ use super::models::{Bot, KeyMetadata};
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
-
-const MINUTE: Duration = Duration::from_secs(60);
 
 #[derive(serde::Deserialize)]
 pub struct NameInput {
@@ -36,9 +32,7 @@ pub async fn create_bot(
     State(state): State<AppState>,
     Json(body): Json<NameInput>,
 ) -> Result<(StatusCode, Json<Bot>), ApiError> {
-    state
-        .limiter
-        .check(&format!("bot_create:user:{owner}"), 10, MINUTE)?;
+    state.limiter.per_minute("bot_create:user", owner, 10)?;
     let bot = state.bots.create(owner, &body.name).await?;
     Ok((StatusCode::CREATED, Json(bot)))
 }
@@ -56,9 +50,7 @@ pub async fn issue_key(
     Path(bot_id): Path<i64>,
     Json(body): Json<NameInput>,
 ) -> Result<impl IntoResponse, ApiError> {
-    state
-        .limiter
-        .check(&format!("bot_key_issue:user:{owner}"), 10, MINUTE)?;
+    state.limiter.per_minute("bot_key_issue:user", owner, 10)?;
     let issued = state.bots.issue_key(owner, bot_id, &body.name).await?;
     Ok((
         StatusCode::CREATED,

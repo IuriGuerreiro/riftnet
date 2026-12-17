@@ -18,6 +18,10 @@ impl RateLimiter {
         }
     }
 
+    pub fn per_minute(&self, rule: &str, user_id: i64, limit: u32) -> Result<(), ApiError> {
+        self.check(&format!("{rule}:{user_id}"), limit, Duration::from_secs(60))
+    }
+
     pub fn check(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
         if self.disabled {
             return Ok(());

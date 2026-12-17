@@ -66,11 +66,9 @@ pub async fn join(
     State(state): State<AppState>,
     Json(body): Json<ServerInvite>,
 ) -> Result<Json<Server>, ApiError> {
-    state.limiter.check(
-        &format!("server_join:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("server_join:user", auth.user_id, 30)?;
     Ok(Json(state.servers.join(auth.user_id, &body.token).await?))
 }
 
@@ -80,11 +78,9 @@ pub async fn create_channel(
     Path(server_id): Path<i64>,
     Json(body): Json<NameInput>,
 ) -> Result<(StatusCode, Json<Server>), ApiError> {
-    state.limiter.check(
-        &format!("channel_create:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("channel_create:user", auth.user_id, 30)?;
     Ok((
         StatusCode::CREATED,
         Json(
@@ -101,11 +97,9 @@ pub async fn rename_channel(
     Path((server_id, channel_id)): Path<(i64, i64)>,
     Json(body): Json<NameInput>,
 ) -> Result<Json<Server>, ApiError> {
-    state.limiter.check(
-        &format!("channel_rename:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("channel_rename:user", auth.user_id, 30)?;
     Ok(Json(
         state
             .servers
@@ -133,11 +127,9 @@ pub async fn ban_member(
     State(state): State<AppState>,
     Path((server_id, user_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("server_ban:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("server_ban:user", auth.user_id, 30)?;
     state
         .servers
         .ban_member(auth.user_id, server_id, user_id)
@@ -149,11 +141,9 @@ pub async fn leave(
     State(state): State<AppState>,
     Path(server_id): Path<i64>,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("server_leave:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("server_leave:user", auth.user_id, 30)?;
     state.servers.leave(auth.user_id, server_id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -163,11 +153,9 @@ pub async fn unban_member(
     State(state): State<AppState>,
     Path((server_id, user_id)): Path<(i64, i64)>,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("server_unban:user:{}", auth.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("server_unban:user", auth.user_id, 30)?;
     state
         .servers
         .unban_member(auth.user_id, server_id, user_id)
