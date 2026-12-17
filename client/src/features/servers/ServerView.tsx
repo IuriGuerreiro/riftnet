@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Ban, Hash, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
@@ -7,7 +7,7 @@ import { Button, ErrorText } from "@/components/form";
 import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
-import { joinServer, listServerMembers } from "../../api/servers";
+import { joinServer, useServerMembers } from "../../api/servers";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
@@ -172,19 +172,11 @@ function ServerMemberList({
   isOwner: boolean;
   onUnavailable: () => void;
 }) {
-  const userId = useAuth((state) => state.user?.id);
   const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
-  const members = useInfiniteQuery({
-    queryKey: ["server-members", userId, serverId],
-    queryFn: ({ pageParam }) => listServerMembers(serverId, pageParam),
-    initialPageParam: "0",
-    getNextPageParam: (page) => page.next_after_id ?? undefined,
-    retry: false,
-  });
+  const members = useServerMembers(serverId, "members");
   useEffect(() => {
     if (isServerUnavailable(members.error)) onUnavailable();
   }, [members.error, onUnavailable]);
-  const list = members.data?.pages.flatMap((page) => page.members) ?? [];
 
   if (members.isPending || members.isError)
     return (
@@ -211,7 +203,7 @@ function ServerMemberList({
   return (
     <>
       <PeoplePanel
-        people={list.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
+        people={members.data.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
         rowExtra={(p) =>
           isOwner && !p.owner ? (
             <button

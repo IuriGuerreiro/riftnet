@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
 import { useState } from "react";
@@ -12,10 +12,10 @@ import {
   createServer,
   createServerInvite,
   leaveServer,
-  listServerBans,
   renameChannel,
   revokeServerInvite,
   unbanServerMember,
+  useServerMembers,
 } from "../../api/servers";
 import { Avatar } from "../../components/Avatar";
 import { platform } from "../../platform";
@@ -244,20 +244,14 @@ export function BanMemberDialog({
 export function BansDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
   const userId = useAuth((state) => state.user?.id);
   const queryClient = useQueryClient();
-  const bans = useInfiniteQuery({
-    queryKey: ["server-bans", userId, serverId],
-    queryFn: ({ pageParam }) => listServerBans(serverId, pageParam),
-    initialPageParam: "0",
-    getNextPageParam: (page) => page.next_after_id ?? undefined,
-    retry: false,
-  });
+  const bans = useServerMembers(serverId, "bans");
   const unban = useMutation({
     mutationFn: (memberId: string) => unbanServerMember(serverId, memberId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["server-bans", userId, serverId] });
     },
   });
-  const members = bans.data?.pages.flatMap((page) => page.members) ?? [];
+  const members = bans.data ?? [];
 
   return (
     <Modal open title="Banned members" onClose={onClose}>
