@@ -60,7 +60,7 @@ function JoinInvite({ token }: { token: string }) {
         </Button>
         <Button
           variant="ghost"
-          block
+          className="w-full"
           disabled={join.isPending}
           onClick={() => void navigate({ search: {}, replace: true })}
         >
