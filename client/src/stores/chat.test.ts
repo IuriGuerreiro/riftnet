@@ -2,8 +2,14 @@ import { create } from "@bufbuild/protobuf";
 import { describe, expect, it, vi } from "vitest";
 
 import { createEnvelope, type RequestArgs, type WsClient } from "../api/ws";
+import { ConversationSchema } from "../gen/v1/conversations_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import { HistorySchema, MessageAckSchema, MessageSchema } from "../gen/v1/messages_pb";
+import {
+  HistorySchema,
+  MessageAckSchema,
+  MessageSchema,
+  SyncResultSchema,
+} from "../gen/v1/messages_pb";
 import { type ChatMessage, replyTarget, useChat } from "./chat";
 
 vi.mock("../platform", () => ({ platform: { wsUrl: "ws://localhost" } }));
@@ -209,5 +215,53 @@ describe("retryAll", () => {
       ["x", false],
       ["y", true],
     ]);
+  });
+});
+
+describe("conversation history", () => {
+  it("uses history once and resumes from the latest sync cursor, even after an empty update", async () => {
+    const { ws, sent } = fakeWs((p) =>
+      p.case === "getHistory"
+        ? { case: "history", value: create(HistorySchema) }
+        : { case: "syncResult", value: create(SyncResultSchema, { complete: true, lastSeq: 7n }) },
+    );
+    useChat.setState({
+      conversations: [create(ConversationSchema, { id: 7n })],
+      messages: {},
+      lastSeq: {},
+    });
+
+    for (let i = 0; i < 3; i++) await useChat.getState().select(ws, 7n);
+    expect(sent.filter((p) => p.case !== "markRead")).toMatchObject([
+      { case: "getHistory", value: { limit: 50, beforeId: 0n } },
+      { case: "sync", value: { afterSeq: 0n } },
+      { case: "sync", value: { afterSeq: 7n } },
+    ]);
+  });
+
+  it("replaces incomplete history and applies edits and deletes without rolling back a newer cursor", async () => {
+    const { ws } = fakeWs(() => ({
+      case: "syncResult",
+      value: create(SyncResultSchema, {
+        messages: [
+          { id: 2n, seq: 2n },
+          { id: 3n, seq: 3n },
+        ],
+        edited: [{ id: 2n, seq: 2n, content: new TextEncoder().encode("edited") }],
+        deletedIds: [3n],
+        lastSeq: 5n,
+      }),
+    }));
+    useChat.setState({
+      conversations: [create(ConversationSchema, { id: 7n })],
+      messages: { "7": [msg(1n)] },
+      lastSeq: { "7": 9n },
+      deleted: {},
+    });
+
+    await useChat.getState().select(ws, 7n);
+    expect(useChat.getState().messages["7"]).toMatchObject([{ id: 2n, text: "edited" }]);
+    expect(useChat.getState().deleted["7"]).toEqual([3n]);
+    expect(useChat.getState().lastSeq["7"]).toBe(9n);
   });
 });

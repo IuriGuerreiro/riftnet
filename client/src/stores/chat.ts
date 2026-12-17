@@ -3,7 +3,7 @@ import { create } from "zustand";
 import type { RequestArgs, WsClient } from "../api/ws";
 import { type Conversation, ConversationKind } from "../gen/v1/conversations_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import type { Attachment, Message } from "../gen/v1/messages_pb";
+import type { Attachment, Message, SyncResult } from "../gen/v1/messages_pb";
 import { applyReaction, fromProto as reactionsFromProto, type ReactionChip } from "./reactions";
 
 type Key = string;
@@ -113,10 +113,13 @@ export function byTimeline(a: ChatMessage, b: ChatMessage): number {
 export const isGroup = (c: Conversation) => c.kind === ConversationKind.GROUP;
 
 export const useChat = create<ChatState>()((set, get) => {
-  function addMessages(conversationId: bigint, incoming: ChatMessage[]) {
+  function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
     const k = key(conversationId);
-    let list = get().messages[k] ?? [];
+    let list = update && !update.complete ? [] : (get().messages[k] ?? []);
+    let seen = get().lastSeq[k] ?? 0n;
+    if (update && update.lastSeq > seen) seen = update.lastSeq;
     for (const m of incoming) {
+      if (!m.pending && m.seq > seen) seen = m.seq;
       const same = (x: ChatMessage) =>
         (m.id !== 0n && x.id === m.id) || (!!m.nonce && x.nonce === m.nonce);
       const merged = Object.assign({}, ...list.filter(same), m, {
@@ -125,10 +128,7 @@ export const useChat = create<ChatState>()((set, get) => {
       }) as ChatMessage;
       list = [...list.filter((x) => !same(x)), merged];
     }
-    list.sort(byTimeline);
-    const seen = incoming
-      .filter((m) => !m.pending)
-      .reduce((max, m) => (m.seq > max ? m.seq : max), get().lastSeq[k] ?? 0n);
+    if (incoming.length) list.sort(byTimeline);
     set((s) => ({ messages: { ...s.messages, [k]: list }, lastSeq: { ...s.lastSeq, [k]: seen } }));
   }
 
@@ -197,22 +197,28 @@ export const useChat = create<ChatState>()((set, get) => {
     const after = get().lastSeq[key(conversationId)] ?? 0n;
     const reply = await ws.request("sync", { conversationId, afterSeq: after });
     if (reply.case !== "syncResult") return;
-    if (!reply.value.complete) {
-      set((s) => ({ messages: { ...s.messages, [key(conversationId)]: [] } }));
-    }
     const r = reply.value;
     addMessages(
       conversationId,
       [...r.messages, ...r.edited].map((m) => toChat(m, true)),
+      r,
     );
     removeMessages(conversationId, r.deletedIds);
-    const k = key(conversationId);
-    set((s) => ({
-      lastSeq: {
-        ...s.lastSeq,
-        [k]: r.lastSeq > (s.lastSeq[k] ?? 0n) ? r.lastSeq : (s.lastSeq[k] ?? 0n),
-      },
-    }));
+  }
+
+  async function loadHistory(ws: WsClient, conversationId: bigint, beforeId?: bigint) {
+    const reply = await ws.request("getHistory", {
+      conversationId,
+      beforeId,
+      limit: beforeId === undefined ? 50 : 100,
+    });
+    const page = reply.case === "history" ? reply.value.messages : [];
+    if (!page.length && beforeId !== undefined) return false;
+    addMessages(
+      conversationId,
+      page.map((m) => toChat(m, true)),
+    );
+    return page.length > 0;
   }
 
   async function loadConversations(ws: WsClient) {
@@ -341,16 +347,7 @@ export const useChat = create<ChatState>()((set, get) => {
         const loaded = (get().messages[k] ?? []).filter((m) => m.id !== 0n);
         const oldest = loaded.reduce((min, m) => (m.id < min ? m.id : min), loaded[0]?.id ?? 0n);
         if (oldest !== 0n && oldest < messageId) break;
-        const reply = await ws.request("getHistory", {
-          conversationId,
-          beforeId: oldest,
-          limit: 100,
-        });
-        if (reply.case !== "history" || !reply.value.messages.length) break;
-        addMessages(
-          conversationId,
-          reply.value.messages.map((m) => toChat(m, true)),
-        );
+        if (!(await loadHistory(ws, conversationId, oldest))) break;
       }
       return has();
     },
@@ -412,19 +409,8 @@ export const useChat = create<ChatState>()((set, get) => {
     select: async (ws, conversationId) => {
       if (!get().conversations.some((c) => c.id === conversationId)) await loadConversations(ws);
       set({ selected: conversationId, replyingTo: null });
-      if (get().lastSeq[key(conversationId)] !== undefined) {
-        await sync(ws, conversationId);
-        return readUpToLatest(ws, conversationId);
-      }
-      const reply = await ws.request("getHistory", { conversationId, limit: 50 });
-      if (reply.case === "history")
-        addMessages(
-          conversationId,
-          reply.value.messages.map((m) => toChat(m, true)),
-        );
-      set((s) => ({
-        lastSeq: { ...s.lastSeq, [key(conversationId)]: s.lastSeq[key(conversationId)] ?? 0n },
-      }));
+      if (get().lastSeq[key(conversationId)] === undefined) await loadHistory(ws, conversationId);
+      else await sync(ws, conversationId);
       await readUpToLatest(ws, conversationId);
     },
 
