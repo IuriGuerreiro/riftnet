@@ -1,9 +1,7 @@
 use std::sync::Arc;
 
-use bytes::Bytes;
 use common::snowflake::Snowflake;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
@@ -503,12 +501,7 @@ impl CallService {
     }
 
     async fn push(&self, user_ids: &[i64], payload: Payload) {
-        let env = Envelope {
-            id: 0,
-            payload: Some(payload),
-        };
-        let bytes = Bytes::from(env.encode_to_vec());
-        if let Err(e) = self.events.publish_to_users(user_ids, bytes).await {
+        if let Err(e) = self.events.push(user_ids, payload).await {
             tracing::warn!(error = %e, "call push failed");
         }
     }
@@ -546,6 +539,9 @@ fn not_found() -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use bytes::Bytes;
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
 

@@ -2,9 +2,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
@@ -71,18 +69,11 @@ impl TypingService {
         if others.is_empty() {
             return Ok(());
         }
-        let env = Envelope {
-            id: 0,
-            payload: Some(Payload::TypingStarted(v1::TypingStarted {
-                conversation_id: conversation_id as u64,
-                user_id: me as u64,
-            })),
-        };
-        if let Err(e) = self
-            .events
-            .publish_to_users(&others, Bytes::from(env.encode_to_vec()))
-            .await
-        {
+        let payload = Payload::TypingStarted(v1::TypingStarted {
+            conversation_id: conversation_id as u64,
+            user_id: me as u64,
+        });
+        if let Err(e) = self.events.push(&others, payload).await {
             tracing::warn!(error = %e, "typing push failed");
         }
         Ok(())
@@ -119,7 +110,10 @@ impl TypingService {
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
+    use bytes::Bytes;
     use futures::stream::BoxStream;
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
 
     use super::*;
     use crate::common::error::RepoError;

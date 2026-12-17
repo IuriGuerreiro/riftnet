@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use common::snowflake::Snowflake;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{MAX_NOTE_CHARS, NewReport};
 use super::repository::{BlockRepo, PgReportRepo};
@@ -182,18 +181,11 @@ impl SafetyService {
 
     // INVARIANT: only the blocker's sockets. Telling the other side would reveal the block.
     async fn push(&self, me: i64, about: &User, blocked: bool) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::BlockUpdated(v1::BlockUpdated {
-                user: Some(about.into()),
-                blocked,
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[me], envelope.encode_to_vec().into())
-            .await
-        {
+        let payload = Payload::BlockUpdated(v1::BlockUpdated {
+            user: Some(about.into()),
+            blocked,
+        });
+        if let Err(err) = self.events.push(&[me], payload).await {
             tracing::warn!(error = %err, "block push failed");
         }
     }

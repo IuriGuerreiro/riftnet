@@ -3,8 +3,7 @@ use std::sync::Arc;
 
 use common::snowflake::Snowflake;
 
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{
     Conversation, ConversationRecord, Kind, MAX_GROUP_MEMBERS, MAX_GROUP_NAME_CHARS,
@@ -123,20 +122,13 @@ impl ConversationService {
             .unwrap_or(seq);
         let state = self.read_state(&conversation, stored).await?;
 
-        let push = Envelope {
-            id: 0,
-            payload: Some(Payload::ReadStateUpdated(v1::ReadStateUpdated {
-                conversation_id: conversation_id as u64,
-                last_read_seq: state.last_read_seq as u64,
-                unread_count: state.unread_count,
-            })),
-        };
+        let payload = Payload::ReadStateUpdated(v1::ReadStateUpdated {
+            conversation_id: conversation_id as u64,
+            last_read_seq: state.last_read_seq as u64,
+            unread_count: state.unread_count,
+        });
         // INVARIANT: only `me`. Sending this to other members would be a "seen" receipt.
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[me], push.encode_to_vec().into())
-            .await
-        {
+        if let Err(err) = self.events.push(&[me], payload).await {
             tracing::warn!(error = %err, "read state push failed");
         }
         Ok(state)
@@ -346,17 +338,10 @@ impl ConversationService {
     ) -> Result<Conversation, ApiError> {
         let conversation = self.with_members(vec![group.clone()]).await?.remove(0);
         if !notify.is_empty() {
-            let push = Envelope {
-                id: 0,
-                payload: Some(Payload::ConversationUpdated(v1::ConversationUpdated {
-                    conversation: Some((&conversation).into()),
-                })),
-            };
-            if let Err(err) = self
-                .events
-                .publish_to_users(notify, push.encode_to_vec().into())
-                .await
-            {
+            let payload = Payload::ConversationUpdated(v1::ConversationUpdated {
+                conversation: Some((&conversation).into()),
+            });
+            if let Err(err) = self.events.push(notify, payload).await {
                 tracing::warn!(error = %err, "conversation push failed");
             }
         }
@@ -426,6 +411,8 @@ fn clean_group_name(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;

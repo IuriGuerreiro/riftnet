@@ -2,8 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use protocol::Message as _;
-use protocol::v1::{Envelope, UserUpdated, envelope::Payload};
+use protocol::v1::{UserUpdated, envelope::Payload};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::image::{self, IMAGE_CONTENT_TYPE, ProfileImage};
@@ -254,17 +253,10 @@ impl UserService {
                 }
             };
         receivers.push(user.id);
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::UserUpdated(UserUpdated {
-                user: Some(user.into()),
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&receivers, envelope.encode_to_vec().into())
-            .await
-        {
+        let payload = Payload::UserUpdated(UserUpdated {
+            user: Some(user.into()),
+        });
+        if let Err(err) = self.events.push(&receivers, payload).await {
             tracing::warn!(error = %err, "profile push failed");
         }
     }
@@ -382,6 +374,8 @@ pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::collections::HashMap;
     use std::sync::Mutex;
 

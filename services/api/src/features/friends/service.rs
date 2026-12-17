@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGOING};
 use super::repository::FriendRepo;
@@ -215,18 +214,11 @@ impl FriendService {
     }
 
     async fn push(&self, receiver: i64, about: &User, state: FriendState) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::FriendUpdated(v1::FriendUpdated {
-                user: Some(about.into()),
-                state: v1::FriendState::from(state) as i32,
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[receiver], envelope.encode_to_vec().into())
-            .await
-        {
+        let payload = Payload::FriendUpdated(v1::FriendUpdated {
+            user: Some(about.into()),
+            state: v1::FriendState::from(state) as i32,
+        });
+        if let Err(err) = self.events.push(&[receiver], payload).await {
             tracing::warn!(error = %err, "friend push failed");
         }
     }
@@ -253,6 +245,8 @@ impl From<FriendState> for v1::FriendState {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;

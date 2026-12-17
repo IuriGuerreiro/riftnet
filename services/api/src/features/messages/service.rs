@@ -3,9 +3,8 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::snowflake::Snowflake;
-use protocol::Message as _;
 use protocol::v1::{
-    Envelope, MessageCreated, MessageDeleted, MessageUpdated, ReactionUpdated, envelope::Payload,
+    MessageCreated, MessageDeleted, MessageUpdated, ReactionUpdated, envelope::Payload,
 };
 
 use super::models::{
@@ -445,15 +444,7 @@ impl MessageService {
     }
 
     async fn push(&self, member_ids: &[i64], payload: Payload) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(payload),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(member_ids, envelope.encode_to_vec().into())
-            .await
-        {
+        if let Err(err) = self.events.push(member_ids, payload).await {
             tracing::warn!(error = %err, "live delivery failed");
         }
     }
@@ -507,6 +498,8 @@ fn not_your_message() -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;

@@ -1,8 +1,7 @@
 use std::collections::HashSet;
 use std::sync::Arc;
 
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{Change, Snapshot};
 use super::repository::{PreferenceRepository, SavedPreference};
@@ -320,13 +319,8 @@ impl PresenceService {
         user_id: i64,
         snapshot: Snapshot,
     ) -> anyhow::Result<()> {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::PresenceUpdated(update(user_id, snapshot))),
-        };
-        self.events
-            .publish_to_users(receivers, envelope.encode_to_vec().into())
-            .await
+        let payload = Payload::PresenceUpdated(update(user_id, snapshot));
+        self.events.push(receivers, payload).await
     }
 
     async fn announce(&self, user_id: i64, change: Change) -> anyhow::Result<()> {
@@ -355,6 +349,8 @@ pub fn update(user_id: i64, snapshot: Snapshot) -> v1::PresenceUpdated {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
     use std::time::Duration;
 

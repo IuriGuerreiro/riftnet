@@ -9,8 +9,7 @@ use super::models::{
 use super::repository::PgServerRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
-use protocol::Message as _;
-use protocol::v1::{Envelope, ServerRemoved, envelope::Payload};
+use protocol::v1::{ServerRemoved, envelope::Payload};
 
 const DEFAULT_CHANNEL_NAME: &str = "general";
 
@@ -153,17 +152,10 @@ impl ServerService {
         Ok(())
     }
     async fn notify_removed(&self, user_id: i64, server_id: i64) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::ServerRemoved(ServerRemoved {
-                server_id: server_id as u64,
-            })),
-        };
-        if let Err(error) = self
-            .events
-            .publish_to_users(&[user_id], envelope.encode_to_vec().into())
-            .await
-        {
+        let payload = Payload::ServerRemoved(ServerRemoved {
+            server_id: server_id as u64,
+        });
+        if let Err(error) = self.events.push(&[user_id], payload).await {
             tracing::warn!(%error, server.id = server_id, "server removal notification failed");
         }
     }
