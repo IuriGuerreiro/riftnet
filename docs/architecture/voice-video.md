@@ -1,124 +1,70 @@
 # Voice and video
 
-## Transport: WebRTC (decided)
+## In plain terms
 
-- **Client:** Google libwebrtc via LiveKit's Rust crates. Includes TURN client, jitter buffer, echo cancellation, congestion control.
-- **Server (SFU):** `str0m`. Only forwards packets, so it needs none of the audio/codec parts.
-- Both behind a `MediaTransport` trait.
-- **Gate:** a prototype must carry our own hardware-encoded 60fps video through libwebrtc.
+This page explains how Riftnet handles live audio and screen video today, and how we plan to expand it later.
 
-**Current media path:** one-to-one audio calls and screen sharing go through the Rust SFU. The wider transport and media pipeline proposals here are not a list of supported capabilities. See [Calls](calls.md) for what runs today.
+**Today:** Voice calls and screen sharing run over WebRTC through our Rust media server (SFU). Both the web app and the Electron desktop app use the same Chromium WebRTC stack, with built-in DeepFilterNet noise suppression, per-person audio mixing, and 1080p60 screen sharing.
 
-|                                                                    | WebRTC                      | QUIC (raw / Media over QUIC)      |
-| ------------------------------------------------------------------ | --------------------------- | --------------------------------- |
-| NAT traversal                                                      | ✅ built in (ICE/STUN/TURN) | ❌ build it ourselves (or `iroh`) |
-| Real-time media (congestion control, jitter buffer, loss recovery) | ✅ built in                 | ❌ build it ourselves             |
-| Simulcast, E2E (SFrame), web client                                | ✅                          | Partial / immature                |
-| Complexity                                                         | Heavy legacy (SDP)          | Clean, modern                     |
+**Planned (not shipped yet):** Optional peer-to-peer calls for trusted contacts (giving direct connections with higher quality and near-zero server bandwidth cost), TURN relay fallback (`coturn`), simulcast for larger groups, camera video, and server voice channels.
 
-QUIC would mean months of building the media layer ourselves. Rejected for now.
+## Why WebRTC (decided)
 
-## Two paths
+| Capability | WebRTC | Raw QUIC / Media over QUIC |
+| --- | --- | --- |
+| NAT traversal (ICE/STUN/TURN) | Built in | Must build or integrate separately |
+| Congestion control, jitter buffer, loss recovery | Built in | Must build ourselves |
+| Browser + Electron compatibility | Native | Partial / immature |
+| Complexity | Heavier signaling (SDP) | Cleaner wire format |
 
-| Where                           | Transport              | Our cost       |
-| ------------------------------- | ---------------------- | -------------- |
-| DMs and groups (≤ 5), after MVP | **P2P**                | ~0 (TURN only) |
-| MVP (everything)                | **SFU** on our servers | Our bandwidth  |
-| Servers (later)                 | **SFU** on the node    | Node bandwidth |
+We picked WebRTC because building congestion control, jitter buffers, and browser interop on raw QUIC would take months. On the server side, `str0m` gives us a small, sans-IO Rust SFU without pulling in media codecs.
 
-- **SFU:** a server that receives one stream and forwards it to N people without decoding it.
-- **TURN** (coturn): relay when P2P fails. ~10–20% of connections. Needed once P2P arrives (not in the MVP).
-- **Simulcast/SVC:** send several qualities, and each viewer gets what they can handle.
+## Shipped media pipeline (today)
 
-## Call setup (signaling)
-
-```mermaid
-sequenceDiagram
-    participant A as Caller
-    participant H as Hub (WS)
-    participant S as SFU
-    participant B as Callee
-    A->>H: StartCall (protobuf)
-    H-->>B: IncomingCall (ring)
-    B->>H: AcceptCall
-    H-->>A: CallAccepted + SFU address/token
-    A->>S: WebRTC connect
-    B->>S: WebRTC connect
-    S-->>B: forwards A's voice + screen
-    S-->>A: forwards B's voice
-```
-
-MVP: media always goes through the SFU. After the MVP, 1-on-1 calls can connect P2P instead.
-
-## Audio pipeline
-
-**Sender:**
+### Audio sender (web and Electron)
 
 ```mermaid
 flowchart LR
-    M[🎙️ Mic] --> C["Clean-up<br/>AEC · noise · gain"] --> O[Opus encode] --> R[RTP] --> W[WebRTC]
+    M["Mic (getUserMedia)"] --> C["Browser AEC + AGC"] --> N["DeepFilterNet WASM\n(or RNNoise / gate)"] --> O["Opus 48 kHz mono\nFEC + DTX, 64 kbps"] --> W["WebRTC -> SFU"]
 ```
 
-1. Capture at 48 kHz with `cpal`.
-2. Clean-up (each one a **user setting**, all on the sender's machine):
-   - Echo cancellation (must be on the sender: it needs to know what your speakers play)
-   - Noise suppression: Off / Light (RNNoise, `nnnoiseless`) / Strong (DeepFilterNet)
-   - Auto gain
-   - Voice activity or push-to-talk
-   - libwebrtc already includes Google's echo cancellation and noise suppression. Don't write our own.
-   - Check `nnnoiseless` maintenance before relying on it.
-3. Opus encode, 20 ms frames.
+- Capture runs through `getUserMedia` (audio only; no camera capture yet).
+- Noise suppression defaults to DeepFilterNet 3 in an AudioWorklet, with automatic fallback to RNNoise and then a noise gate.
+- Input modes: Open mic, Voice activity (auto or manual threshold), or Push-to-talk (`F6` to `F10`, global on desktop).
+- Optional screen-share audio rides a separate stereo Opus track without voice noise suppression.
 
-**Receiver:**
+### Audio receiver (web and Electron)
 
 ```mermaid
 flowchart LR
-    W[WebRTC] --> J[Jitter buffer] --> D[Opus decode] --> X["Mix<br/>per-person volume"] --> S[🔊 Speakers]
+    W["SFU -> WebRTC"] --> J["Jitter buffer + Opus decode"] --> M["Web Audio mixer\nper-person volume, mute,\nleveler, 5-band EQ, ducking"] --> S["Speakers"]
 ```
 
-- Jitter buffer reorders and smooths packets.
-- Loss handling: Opus PLC (guesses lost audio) and FEC (redundant data).
-- **Mixing is on the receiver** (each voice arrives separately in P2P). This gives per-person volume and mute.
-- Optional receiver-side "normalize everyone".
+- Mixing runs on the receiver because each speaker arrives as a separate SFU track (`voice-<user>-<peer>` and `screen-<user>-<peer>`).
+- Per-person volume (0% to 200%), local mute, adaptive voice leveling (-22 dB target), stream ducking, and 5-band per-friend EQ all run locally without affecting other listeners.
 
-Mouth-to-ear target: 50–150 ms.
+### Screen video pipeline
 
-| Use                         | Opus bitrate        |
-| --------------------------- | ------------------- |
-| Normal voice (free servers) | 64 kbps             |
-| HQ voice (DMs, premium)     | 96–128 kbps         |
-| Music / stream audio        | 256–510 kbps stereo |
+- Captured via `getDisplayMedia` (with an app-owned source picker in Electron; PipeWire enabled on Linux Wayland).
+- Encoded by Chromium's WebRTC stack targeting 1920x1080 at 60 fps and up to 8 Mbps, forwarded through `services/media` with PLI/FIR keyframe pass-through.
+- Viewers decode in Chromium and can zoom (1x to 8x) or point with the `laser` data channel.
 
-**Screen-share audio:** a second track, captured from the system (WASAPI loopback / ScreenCaptureKit / PipeWire). Stereo, high bitrate, **no** noise suppression.
+## Reference bandwidth estimates
 
-## Video pipeline
+- Voice at 64 kbps: ~29 MB/hour per listener (~43 to 58 MB/hour at 96 to 128 kbps).
+- 1080p60 screen share at ~8 Mbps: ~3.6 GB/hour per viewer (~125x voice).
 
-```mermaid
-flowchart LR
-    C["📸 Native capture<br/>DXGI · SCK · PipeWire"] --> E["⚡ HW encode<br/>NVENC · AMF · QSV · VideoToolbox<br/>AV1 / H.264"]
-    E --> W[WebRTC] --> S[SFU] --> D[HW decode] --> R[🖼️ Native render]
-```
+## Planned transport and quality roadmap (not shipped)
 
-- **Everything runs in the Rust core, never in the webview.** This avoids WebKitGTK's weak WebRTC on Linux and keeps the 60fps hardware path.
-- **Native rendering:** getting decoded frames on screen fast. **Riskiest piece: prototype first** and compare approaches (shared GPU texture into the webview vs a native surface over it). Native overlays risk z-order bugs (menus hidden behind video) and click-through issues.
+| Scenario | Planned transport | Notes |
+| --- | --- | --- |
+| Trusted 1-on-1 / small group calls | Direct P2P (with TURN fallback) | Avoids SFU bandwidth limits and enables higher frame rates and resolutions |
+| Untrusted calls and server voice | SFU (`services/media`) | Hides IP addresses and scales to many viewers |
+| Larger group streams | Simulcast / SVC | Let the SFU pick a lower layer per viewer when bandwidth is tight |
 
-## Reference bitrates
+Open items for future work:
 
-- Voice: ~29 MB/h at 64 kbps (~43–58 MB/h at 96–128 kbps).
-- Screen 1080p60: ~3.6 GB/h **per viewer**. ~125x voice at 64 kbps.
-
-## Quality promise
-
-- 1-on-1: 60fps source quality.
-- Groups: start at 720p60, scale up if bandwidth allows.
-
-## Open questions
-
-- Call lifecycle: ringing, busy, declined, timeout, screen share on/off mid-call, reconnect after network change.
-- Default codec without hardware AV1.
-- Native rendering approach (pending prototype).
-
-## Risks
-
-- Hardware encode varies a lot per GPU and OS, so a software fallback is needed.
-- Latency vs quality: games need low latency.
+- TURN relay (`coturn`) with short-lived HMAC credentials from `services/api` for P2P and UDP-blocked clients.
+- Higher frame-rate screen sharing and user-selectable resolution/FPS controls.
+- Camera video support and server voice channels.
+- End-to-end media encryption (SFrame / Insertable Streams) for SFU-routed calls.

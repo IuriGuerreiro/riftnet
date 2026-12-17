@@ -1,13 +1,26 @@
 # Attachments
 
-Open a conversation and use **Attach files** beside the message field. An attachment becomes part of the message when you send it.
+## How it works
 
-## Check an image from the recipient's history
+You can attach files to messages in DMs and group DMs using the **Attach files** button next to the message box. Files upload in 8 MiB chunks to S3-compatible object storage (MinIO in local dev and production) and attach to the message when you send it.
 
-Use two accounts with an existing DM and an API connected to local object storage.
+What is supported today:
 
-1. Open a DM between two test accounts. Attach a small PNG and send the message.
-2. In the recipient's session, confirm the message shows an image preview. Open or download the image and confirm it matches the original.
-3. Reload the recipient's session and reopen the DM. Confirm the preview and download still work from message history.
+- **Up to 100 MiB per file** by default (configurable on the API via `ATTACHMENT_MAX_BYTES`), and up to **10 attachments per message**.
+- **Inline previews** for images and videos, plus direct download links signed by the API.
+- **Automatic expiry:** Attachments expire after **7 days** by default (`ATTACHMENT_TTL_HOURS = 168`) and are removed by an hourly cleanup job.
 
-Use a fresh upload for this check because attachments can expire. Uploads go through configured object storage. The API defaults to 100 MiB per file (ATTACHMENT_MAX_BYTES); it does not offer unlimited or peer-to-peer transfer.
+Current limits:
+
+- Attachments work in DMs and group DMs only, not in community server text channels.
+- Unlimited file sizes, permanent retention, and direct peer-to-peer file transfers are planned for later, not shipped yet. See [docs/architecture/files.md](../architecture/files.md).
+
+## Verify an image from history
+
+Use two accounts with an existing DM and an API connected to local MinIO object storage.
+
+1. Open a DM between the two accounts, attach a small PNG, and send the message.
+2. In the recipient's session, confirm the message renders an image preview and that opening or downloading it matches the original file.
+3. Reload the recipient's session, reopen the DM, and confirm the preview and download still work from history.
+
+Use a fresh upload for testing because older attachments expire automatically.

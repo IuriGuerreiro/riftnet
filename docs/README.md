@@ -1,45 +1,69 @@
-# Adept — Documentation
+# Riftnet documentation
 
-Open source voice, chat, and screen-sharing app for gamers and coaches, written in Rust.
+Riftnet (internal codename **Adept**) is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches.
 
-**Product goals:** source-quality 60 fps screen sharing, a light client, and unrestricted file sharing. See the [feature map](features/README.md) for what ships today.
+Every doc in this folder starts with a plain-English summary of how things work and what is supported today, followed by the technical details for contributors.
 
 ## Start here
 
-1. [Project idea and MVP plan](product/README.md) explains what we want to build and why.
-2. [Feature map](features/README.md) describes what the app does today and how to check it.
-3. [architecture/overview.md](architecture/overview.md): how the pieces fit
-4. [decisions.md](decisions.md): what's decided and what's still open
+1. [Feature map](features/README.md): what ships today in the web app, desktop app, and API, and how to test each feature.
+2. [Project idea](product/README.md): what Riftnet aims to become and what is still planned.
+3. [Architecture overview](architecture/overview.md): how the backend services, client, and future self-hosted nodes fit together.
+4. [Decisions](decisions.md): major technical and product choices, with dates and reasoning.
 
-## Architecture
+## Feature guides (what ships today)
 
-| Doc                                               | Topic                                           | Status     |
-| ------------------------------------------------- | ----------------------------------------------- | ---------- |
-| [overview.md](architecture/overview.md)           | Hub + nodes, scale targets, failure modes       | ✅ Decided |
-| [tech-stack.md](architecture/tech-stack.md)       | Languages, libraries, infra, observability      | ✅ Decided |
-| [identity-auth.md](architecture/identity-auth.md) | API-owned accounts, passwords, sessions and tokens     | ✅ Decided |
-| [backend.md](architecture/backend.md)             | Feature folders, controller → service → repo    | ✅ Decided |
-| [observability.md](architecture/observability.md) | Logs, traces, metrics → SigNoz, no-secrets rule | ✅ Decided |
-| [frontend.md](architecture/frontend.md)           | React stack, folder rules, auth states          | ✅ Decided |
-| [protocol.md](architecture/protocol.md)           | Protobuf, WebSocket vs REST, sync, versioning   | ✅ Decided |
-| [messaging.md](architecture/messaging.md)         | Message flow, storage, node profiles            | ✅ Decided |
-| [dms.md](architecture/dms.md)                     | DMs (MVP focus), E2E plan, group limits         | 🎯 MVP     |
-| [voice-video.md](architecture/voice-video.md)     | WebRTC, audio and video pipelines               | 📝 Draft   |
-| [files.md](architecture/files.md)                 | Chunked files, P2P, relay                       | 📝 Draft   |
+| Doc | Covers |
+| --- | --- |
+| [features/README.md](features/README.md) | Index of every shipped feature |
+| [features/auth.md](features/auth.md) | Accounts, passwords, email codes, sessions |
+| [features/messaging.md](features/messaging.md) | DMs, group DMs, Markdown, replies, reactions, media embeds |
+| [features/servers.md](features/servers.md) | Hub-hosted community servers, text channels, invites, bans |
+| [features/calls.md](features/calls.md) | Voice calls, 1080p60 screen share, noise suppression, clips, laser pointer, voice mixer |
+| [features/desktop.md](features/desktop.md) | Electron desktop app, screen picker, push-to-talk, Share Play, updates |
+| [features/attachments.md](features/attachments.md) | Chunked file uploads, previews, 100 MiB default cap, 7-day retention |
+| [features/friends.md](features/friends.md) | Friend requests, online presence, manual game activity, joining calls |
+| [features/profiles.md](features/profiles.md) | Display name, bio, pronouns, custom status, avatar, banner, accent color |
+| [features/notifications.md](features/notifications.md) | Desktop popups, in-app toasts, per-chat mutes, privacy modes |
+| [features/safety.md](features/safety.md) | Blocking users and reporting accounts or messages |
 
-## Product
+## Architecture (how it is built)
 
-| Doc                                              | Topic                        | Status        |
-| ------------------------------------------------ | ---------------------------- | ------------- |
-| [vision.md](product/vision.md)                   | Goals, audience, scale       | ✅ Decided    |
-| [mvp.md](product/mvp.md)                         | Scope, order, team           | ✅ Decided    |
-| [tiers-and-costs.md](product/tiers-and-costs.md) | Free vs paid, cost estimates | 📊 Estimates  |
-| [monetization.md](product/monetization.md)       | Revenue ideas                | 💡 Brainstorm |
-| [developers.md](product/developers.md)           | SDKs, WASM plugins           | 💡 Ideas      |
-| [brand.md](product/brand.md)                     | Tone, names, marketing ideas | 💡 Ideas      |
+| Doc | Topic | State |
+| --- | --- | --- |
+| [overview.md](architecture/overview.md) | Hub today, federated nodes later, failure modes | Decided |
+| [tech-stack.md](architecture/tech-stack.md) | Rust backend, React/Electron client, databases, hosting | Decided |
+| [identity-auth.md](architecture/identity-auth.md) | Local Argon2id accounts, Ed25519 tokens, device sessions | Shipped |
+| [backend.md](architecture/backend.md) | Rust service layout, feature layers, tests, load tests | Shipped |
+| [frontend.md](architecture/frontend.md) | React stack, folder rules, Electron bridge, auth states | Shipped |
+| [protocol.md](architecture/protocol.md) | HTTP + Protobuf WebSocket, reconnect sync, rate limits | Shipped |
+| [messaging.md](architecture/messaging.md) | Message delivery, replies, reactions, Markdown, embeds, node profiles | Shipped |
+| [dms.md](architecture/dms.md) | ScyllaDB schema, nonces, edits, deletes, unread counts, future E2E | Shipped |
+| [calls.md](architecture/calls.md) | WebRTC SFU (`str0m`), signaling, screen share, Share Play, laser pointer | Shipped |
+| [voice-video.md](architecture/voice-video.md) | Current WebRTC audio/video pipeline and future transport plans | Mixed (shipped + planned) |
+| [files.md](architecture/files.md) | Current S3 chunked uploads and future P2P/relay file design | Mixed (shipped + planned) |
+| [friends.md](architecture/friends.md) | Friendship storage, HTTP routes, live updates | Shipped |
+| [presence.md](architecture/presence.md) | Redis presence, heartbeats, manual game activity | Shipped |
+| [profiles.md](architecture/profiles.md) | Profile fields, WebP avatar/banner pipeline, live updates | Shipped |
+| [user-settings.md](architecture/user-settings.md) | Notification preferences, conversation mutes, presence persistence | Shipped |
+| [observability.md](architecture/observability.md) | Logs, traces, Prometheus + OTLP/SigNoz, no-secrets rule | Shipped |
+| [deployment.md](architecture/deployment.md) | Production home server + media VPS, CI deploys, desktop releases, site | Shipped |
+
+## Product and brand
+
+| Doc | Topic | State |
+| --- | --- | --- |
+| [product/README.md](product/README.md) | Product summary and links | Active |
+| [product/vision.md](product/vision.md) | Long-term goals, audience, scale targets | Decided |
+| [product/mvp.md](product/mvp.md) | Original MVP scope and build order | Historical reference |
+| [product/tiers-and-costs.md](product/tiers-and-costs.md) | Planned free vs paid tiers and cost estimates | Estimates |
+| [product/monetization.md](product/monetization.md) | Revenue ideas | Brainstorm |
+| [product/developers.md](product/developers.md) | Current bot endpoints vs future SDKs and plugins | Ideas |
+| [product/brand.md](product/brand.md) | Riftnet public brand, Adept codename, tone | Active |
+| [brand/README.md](brand/README.md) | Logo files, colors, and animation assets | Reference |
 
 ## Conventions
 
-- Every doc has **Decided**, **Open questions** and **Risks** where relevant.
-- Cost and capacity numbers are estimates until we benchmark.
-- When a decision closes, log it in [decisions.md](decisions.md) with the date.
+- Keep shipped behavior separate from planned work. Never describe a planned feature as live.
+- Cost and capacity numbers are estimates until benchmarked.
+- Log closed architectural decisions in [decisions.md](decisions.md) with the date.

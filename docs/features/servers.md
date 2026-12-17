@@ -1,13 +1,30 @@
 # Community servers and text channels
 
-Use the server rail to create a server or accept an invite link. A server has text channels, a member list, and an owner. The owner can create and rename channels, rotate access by revoking and creating invite links, and ban or unban members. Members can leave from the server menu.
+## How it works
 
-Channel chat supports sending and receiving text and paginating history. There are no channel attachments, reactions, or calls in this client flow. Channel messages do not currently trigger [notifications](notifications.md#platform-limits). The [server routes](../../services/api/src/features/servers/mod.rs) and [channel service](../../services/api/src/features/servers/channel_service.rs) describe the current surface.
+Community servers let a group of people organize text channels under one roof with invite links and a member list. Today, community servers run on the main Riftnet hub rather than as independently self-hosted nodes.
 
-## Check with two accounts
+What is supported today:
 
-1. Create a test server as the owner. Create a text channel and rename it.
-2. Generate an invite and open it in a second signed-in session. Accept it and check the new server appears in its rail.
-3. Open the same channel in both sessions; send a message and confirm the other session receives it. Reload and verify it is in history.
-4. Ban the member from the member list. Verify the other account loses the server, cannot reopen the channel, and cannot rejoin while banned.
-5. Unban the member and rejoin with a valid invite. Revoke the invite and verify it no longer admits another eligible account.
+- **Server creation and channels:** Creating a server automatically creates `#general`. The owner can create and rename text channels (up to 100 per server).
+- **Invites and membership:** The owner can generate or revoke invite links, view the member list, and ban or unban members. Non-owner members can leave from the server menu.
+- **Channel chat:** Send and receive live text messages and scroll through channel history.
+
+Current limits:
+
+- Channel chat is text only. Attachments, replies, edits, deletes, and emoji reactions are not wired up for server channels yet.
+- There are no server voice channels yet. Calls live in DMs and group DMs.
+- Permissions are owner vs member only (no custom roles yet).
+- Channel messages do not trigger desktop or in-app [notifications](notifications.md#platform-limits) yet.
+
+## Technical references
+
+Server HTTP routes live in [services/api/src/features/servers/mod.rs](../../services/api/src/features/servers/mod.rs), and channel messaging logic lives in [services/api/src/features/servers/channel_service.rs](../../services/api/src/features/servers/channel_service.rs).
+
+## Verify with two accounts
+
+1. Create a test server as account A (the owner). Create a new text channel and rename it.
+2. Generate an invite link and open it in account B's signed-in session. Accept it and confirm the server appears in B's server rail.
+3. Open the same channel in both sessions, send a message, and confirm the other session receives it live. Reload and confirm it persists in history.
+4. As A, ban B from the member list. Confirm B loses access to the server, cannot reopen the channel, and cannot rejoin while banned.
+5. Unban B and confirm B can rejoin with a valid invite. Revoke the invite and confirm it no longer admits another account.
