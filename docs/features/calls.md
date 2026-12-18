@@ -20,7 +20,17 @@ Current limits:
 
 ## Starting a call
 
-Open a DM or group DM and choose **Call**. The other person sees an incoming call prompt and can **Accept** or **Decline** (unanswered calls time out after 30 seconds). During a call, you can mute your mic, deafen all call audio, start or stop **Share screen**, and **Hang up**.
+Open a DM or group DM and choose **Start voice call**. The other person can **Answer** or **Decline**. Unanswered calls time out after 30 seconds.
+
+## Chatting during a call
+
+The conversation opens beside the call in wide windows and below it in narrower windows. Close chat to give the call more space. Choose **Chat** to bring it back. Drafts and pending attachments stay in place when you hide and reopen the same chat.
+
+- Choose **Minimize call** or open another DM or server to keep talking while you browse. Choose **Back to call** to return. The red phone button leaves the call.
+- When someone shares their screen, use the people button to hide or show participant tiles. A floating preview follows you when you minimize the call. Drag its bottom bar to move it or the corner to resize it. You can also focus either control and use the arrow keys.
+- Click the three dots on a participant’s tile or right-click the tile to open their menu. Drag **Volume**, choose **Mute locally**, or open **Equalizer** to adjust individual frequency bands. The same menu lets you view their profile or send a DM.
+- Incoming voice jitter and packet loss appear in the participant menu when available. The delay in the call header measures your connection to the media server.
+- Open the arrows beside the microphone or headphones to change devices, noise suppression, voice activation, or listening volume. Click your own tile to open **Voice and audio**.
 
 ## Voice input and noise suppression
 
@@ -52,7 +62,7 @@ Everything in the call mixer is local to your device and never changes what othe
 
 ## Shared clips
 
-While sharing your screen, click **Clips** on the call card to start a local rolling recording. Clips always start off at the beginning of a share.
+While sharing your screen, click **Clips** in the call header or the minimized call card to start a local rolling recording. Clips always start off at the beginning of a share.
 
 - Records only your own shared screen as WebM video (capped at 30 fps). No mic, call audio, or screen audio is recorded.
 - **Settings -> Voice and audio -> Screen sharing -> Clip length** chooses **15**, **30** (default), or **60** seconds. Once warmed up, the buffer holds between that length and roughly twice it, unless it hits its memory cap (~80 MB for 15s/30s, ~110 MB for 60s). Changes take effect the next time you enable Clips.
@@ -70,10 +80,12 @@ While sharing your screen, click **Clips** on the call card to start a local rol
 Start the [media service](../architecture/calls.md#how-to-run) (`cargo run -p media`) alongside the API and client. Use two accounts with an existing DM in browsers that have mic and screen-capture permissions.
 
 1. Open the same DM in both sessions.
-2. Click **Call** in session A and **Accept** in session B. Speak on both sides and confirm two-way audio.
+2. Click **Start voice call** in session A and **Answer** in session B. Speak on both sides and confirm two-way audio.
 3. Click **Share screen** and pick a window. Confirm session B sees the stream and that it closes when you stop sharing.
 4. Turn on **Clips**, wait a few seconds, grab a clip, confirm the preview plays, and share it to call chat.
 5. Toggle speaker leveling or a friend's EQ in the mixer and confirm the local audio changes.
-6. Click **Hang up** and confirm both sides leave cleanly.
+6. Type a draft, attach a file, and hide and reopen chat. Confirm both are still there. Resize the window to 800×600 and check that the latest messages and composer are visible.
+7. Open a different DM and a server, then choose **Back to call**. Confirm that the original conversation opens and audio continues.
+8. Click **Leave call** and confirm both sides leave cleanly.
 
 For automated voice-path checks, run [scripts/smoke-calls.sh](../../scripts/smoke-calls.sh). For technical architecture and signaling details, see [docs/architecture/calls.md](../architecture/calls.md).

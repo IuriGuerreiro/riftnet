@@ -55,7 +55,7 @@ function HeaderButton({
 export function ChatHeader({ conversation: c }: { conversation: Conversation }) {
   const { ws, user: me } = useConnection();
   const { addMember, renameGroup, leaveGroup } = useChat();
-  const { membersOpen, toggleMembers, stageOpen, setStageOpen } = useUi();
+  const { membersOpen, toggleMembers, setCallView } = useUi();
   const currentCall = useCalls((s) => s.current?.conversationId);
   const startCall = useCalls((s) => s.call);
   const callError = useCalls((s) => s.error);
@@ -116,10 +116,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
           </span>
         )}
         {inThisCall ? (
-          <HeaderButton
-            label={stageOpen ? "Back to call" : "Open call"}
-            onClick={() => setStageOpen(true)}
-          >
+          <HeaderButton label="Back to call" onClick={() => setCallView("split")}>
             <PhoneCall className="size-[18px] text-success" />
           </HeaderButton>
         ) : blocked ? null : (
@@ -129,7 +126,7 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
             onClick={() => {
               if (!ws) return;
               void startCall(ws, c.id);
-              setStageOpen(true);
+              setCallView("split");
             }}
             className="disabled:opacity-40"
           >
