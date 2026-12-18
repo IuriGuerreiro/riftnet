@@ -37,12 +37,20 @@ pub trait AuthRepo: Send + Sync {
         code_hash: &[u8],
         max_attempts: i32,
     ) -> Result<bool, RepoError>;
+    async fn change_email(
+        &self,
+        user_id: i64,
+        old: Option<&str>,
+        email: &str,
+        password_hash: &str,
+    ) -> Result<bool, RepoError>;
     async fn mark_email_verified(&self, user_id: i64) -> Result<(), RepoError>;
     async fn reset_password(
         &self,
         user_id: i64,
+        email: &str,
         password_hash: &str,
-    ) -> Result<Vec<i64>, RepoError>;
+    ) -> Result<Option<Vec<i64>>, RepoError>;
     async fn create_device(
         &self,
         id: i64,
@@ -246,6 +254,35 @@ impl AuthRepo for PgAuthRepo {
     }
 
     #[tracing::instrument(name = "db UPDATE users", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "users"))]
+    async fn change_email(
+        &self,
+        user_id: i64,
+        old: Option<&str>,
+        email: &str,
+        password_hash: &str,
+    ) -> Result<bool, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        let result = sqlx::query(
+            "UPDATE users SET email = $2, email_verified_at = now()
+             WHERE id = $1 AND email IS NOT DISTINCT FROM $3 AND password_hash = $4",
+        )
+        .bind(user_id)
+        .bind(email)
+        .bind(old)
+        .bind(password_hash)
+        .execute(&mut *tx)
+        .await?;
+        if result.rows_affected() != 1 {
+            return Ok(false);
+        }
+        sqlx::query("DELETE FROM email_codes WHERE user_id = $1")
+            .bind(user_id)
+            .execute(&mut *tx)
+            .await?;
+        tx.commit().await?;
+        Ok(true)
+    }
+
     async fn mark_email_verified(&self, user_id: i64) -> Result<(), RepoError> {
         sqlx::query(
             "UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
@@ -260,17 +297,22 @@ impl AuthRepo for PgAuthRepo {
     async fn reset_password(
         &self,
         user_id: i64,
+        email: &str,
         password_hash: &str,
-    ) -> Result<Vec<i64>, RepoError> {
+    ) -> Result<Option<Vec<i64>>, RepoError> {
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
+        let result = sqlx::query(
             "UPDATE users SET password_hash = $2, \
-               email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1",
+               email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1 AND email = $3",
         )
         .bind(user_id)
         .bind(password_hash)
+        .bind(email)
         .execute(&mut *tx)
         .await?;
+        if result.rows_affected() == 0 {
+            return Ok(None);
+        }
         let revoked: Vec<i64> = sqlx::query_scalar(
             "UPDATE devices SET revoked_at = now() \
              WHERE user_id = $1 AND revoked_at IS NULL RETURNING id",
@@ -279,7 +321,7 @@ impl AuthRepo for PgAuthRepo {
         .fetch_all(&mut *tx)
         .await?;
         tx.commit().await?;
-        Ok(revoked)
+        Ok(Some(revoked))
     }
 
     #[tracing::instrument(name = "db INSERT devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "devices"))]

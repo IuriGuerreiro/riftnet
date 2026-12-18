@@ -44,6 +44,18 @@ pub struct AccountDto {
 }
 
 #[derive(Deserialize)]
+pub struct SendEmailChangeRequest {
+    pub email: String,
+    pub current_password: String,
+}
+
+#[derive(Deserialize)]
+pub struct ChangeEmailRequest {
+    pub email: String,
+    pub code: String,
+}
+
+#[derive(Deserialize)]
 pub struct VerifyEmailRequest {
     pub code: String,
 }

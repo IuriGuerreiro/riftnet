@@ -27,12 +27,14 @@ pub struct Account {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CodePurpose {
     VerifyEmail,
+    ChangeEmail,
     ResetPassword,
 }
 
 impl CodePurpose {
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::ChangeEmail => "change_email",
             Self::VerifyEmail => "verify_email",
             Self::ResetPassword => "reset_password",
         }

@@ -95,13 +95,11 @@ impl AuthService {
             .create_user(self.next_id(), &email, &hash)
             .await
             .map_err(|e| match e {
-                RepoError::Conflict => {
-                    ApiError::conflict("email_taken", "that email is already registered")
-                }
+                RepoError::Conflict => email_taken(),
                 other => other.into(),
             })?;
         if let Err(err) = self
-            .send_code(user.id, &email, CodePurpose::VerifyEmail)
+            .send_code(user.id, &email, CodePurpose::VerifyEmail, "")
             .await
         {
             tracing::warn!(error = %err, "verification code not sent after register");
@@ -266,6 +264,73 @@ impl AuthService {
             .ok_or(ApiError::NotFound)
     }
 
+    pub async fn send_email_change(
+        &self,
+        user_id: i64,
+        device_id: i64,
+        email: &str,
+        current: &str,
+    ) -> Result<(), ApiError> {
+        let email = validate_email(email)?;
+        let stored = self.repo.find_password_hash(user_id).await?;
+        if self
+            .passwords
+            .verify(current, stored.as_deref())
+            .await
+            .map_err(password_error)?
+            == Verdict::Invalid
+        {
+            return Err(wrong_password());
+        }
+        let hash = stored.ok_or_else(wrong_password)?;
+        let old = self.account(user_id).await?.email;
+        if old.as_deref() == Some(&email) {
+            return Err(ApiError::bad_request(
+                "same_email",
+                "Enter a different email address.",
+            ));
+        }
+        if self.repo.find_credentials(&email).await?.is_some() {
+            return Err(email_taken());
+        }
+        let context = change_context(device_id, old.as_deref(), &email, &hash);
+        self.send_code(user_id, &email, CodePurpose::ChangeEmail, &context)
+            .await
+    }
+
+    pub async fn change_email(
+        &self,
+        user_id: i64,
+        device_id: i64,
+        email: &str,
+        code: &str,
+    ) -> Result<(), ApiError> {
+        let email = validate_email(email)?;
+        let old = self.account(user_id).await?.email;
+        let hash = self
+            .repo
+            .find_password_hash(user_id)
+            .await?
+            .ok_or_else(invalid_code)?;
+        let context = change_context(device_id, old.as_deref(), &email, &hash);
+        if !self
+            .check_code(user_id, CodePurpose::ChangeEmail, code, &context)
+            .await?
+        {
+            return Err(invalid_code());
+        }
+        match self
+            .repo
+            .change_email(user_id, old.as_deref(), &email, &hash)
+            .await
+        {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(invalid_code()),
+            Err(RepoError::Conflict) => Err(email_taken()),
+            Err(err) => Err(err.into()),
+        }
+    }
+
     #[tracing::instrument(name = "auth.send_verification", skip_all, fields(user.id = user_id))]
     pub async fn send_verification(&self, user_id: i64) -> Result<(), ApiError> {
         let account = self.account(user_id).await?;
@@ -278,14 +343,14 @@ impl AuthService {
         let email = account
             .email
             .ok_or_else(|| ApiError::bad_request("no_email", "this account has no email"))?;
-        self.send_code(user_id, &email, CodePurpose::VerifyEmail)
+        self.send_code(user_id, &email, CodePurpose::VerifyEmail, "")
             .await
     }
 
     #[tracing::instrument(name = "auth.verify_email", skip_all, fields(user.id = user_id))]
     pub async fn verify_email(&self, user_id: i64, code: &str) -> Result<(), ApiError> {
         if !self
-            .check_code(user_id, CodePurpose::VerifyEmail, code)
+            .check_code(user_id, CodePurpose::VerifyEmail, code, "")
             .await?
         {
             return Err(invalid_code());
@@ -298,7 +363,7 @@ impl AuthService {
     pub async fn forgot_password(&self, email: &str) -> Result<(), ApiError> {
         let email = validate_email(email)?;
         if let Some(c) = self.repo.find_credentials(&email).await? {
-            self.send_code(c.user_id, &email, CodePurpose::ResetPassword)
+            self.send_code(c.user_id, &email, CodePurpose::ResetPassword, &email)
                 .await?;
         }
         Ok(())
@@ -321,7 +386,7 @@ impl AuthService {
             .user_id;
         tracing::Span::current().record("user.id", user_id);
         if !self
-            .check_code(user_id, CodePurpose::ResetPassword, code)
+            .check_code(user_id, CodePurpose::ResetPassword, code, &email)
             .await?
         {
             return Err(invalid_code());
@@ -331,7 +396,11 @@ impl AuthService {
             .hash(new_password)
             .await
             .map_err(password_error)?;
-        let revoked = self.repo.reset_password(user_id, &hash).await?;
+        let revoked = self
+            .repo
+            .reset_password(user_id, &email, &hash)
+            .await?
+            .ok_or_else(invalid_code)?;
         self.announce_revoked(&revoked).await;
         Ok(())
     }
@@ -341,13 +410,14 @@ impl AuthService {
         user_id: i64,
         email: &str,
         purpose: CodePurpose,
+        context: &str,
     ) -> Result<(), ApiError> {
         let code = format!("{:06}", rand::rngs::OsRng.gen_range(0..1_000_000));
         self.repo
             .store_code(
                 user_id,
                 purpose,
-                &hash_code(user_id, purpose, &code),
+                &hash_code(user_id, purpose, &code, context),
                 Utc::now() + Duration::minutes(CODE_TTL_MINUTES),
             )
             .await?;
@@ -366,6 +436,7 @@ impl AuthService {
         user_id: i64,
         purpose: CodePurpose,
         code: &str,
+        context: &str,
     ) -> Result<bool, ApiError> {
         let code = code.trim();
         if code.len() != 6 || !code.bytes().all(|b| b.is_ascii_digit()) {
@@ -376,7 +447,7 @@ impl AuthService {
             .consume_code(
                 user_id,
                 purpose,
-                &hash_code(user_id, purpose, code),
+                &hash_code(user_id, purpose, code, context),
                 CODE_MAX_ATTEMPTS,
             )
             .await?)
@@ -477,8 +548,8 @@ const REUSE_GRACE_SECS: i64 = 30;
 const CODE_TTL_MINUTES: i64 = 15;
 const CODE_MAX_ATTEMPTS: i32 = 5;
 
-fn hash_code(user_id: i64, purpose: CodePurpose, code: &str) -> Vec<u8> {
-    Sha256::digest(format!("{user_id}:{}:{code}", purpose.as_str())).to_vec()
+fn hash_code(user_id: i64, purpose: CodePurpose, code: &str, context: &str) -> Vec<u8> {
+    Sha256::digest(format!("{user_id}:{}:{code}{context}", purpose.as_str())).to_vec()
 }
 
 fn code_email(to: &str, purpose: CodePurpose, code: &str) -> Email {
@@ -486,6 +557,10 @@ fn code_email(to: &str, purpose: CodePurpose, code: &str) -> Email {
         CodePurpose::VerifyEmail => (
             format!("{code} is your Riftnet verification code"),
             "Enter it in Riftnet to verify your email.\n\nDidn't create a Riftnet account? Ignore this email.",
+        ),
+        CodePurpose::ChangeEmail => (
+            format!("{code} is your Riftnet email change code"),
+            "Enter it in Riftnet to use this email for sign-in. If you didn't request this change, ignore this email.",
         ),
         CodePurpose::ResetPassword => (
             format!("{code} is your Riftnet password reset code"),
@@ -497,6 +572,15 @@ fn code_email(to: &str, purpose: CodePurpose, code: &str) -> Email {
         subject,
         text: format!("Your code: {code}\n\nIt expires in {CODE_TTL_MINUTES} minutes. {why}\n"),
     }
+}
+
+fn email_taken() -> ApiError {
+    ApiError::conflict("email_taken", "That email is already registered.")
+}
+
+// A code is valid only on the requesting device, for this address and unchanged credentials.
+fn change_context(device_id: i64, old: Option<&str>, email: &str, hash: &str) -> String {
+    format!("{device_id}:{old:?}:{email:?}:{hash}")
 }
 
 fn invalid_code() -> ApiError {
@@ -605,10 +689,36 @@ mod tests {
 
     #[test]
     fn code_hash_binds_user_and_purpose() {
-        let a = hash_code(1, CodePurpose::VerifyEmail, "123456");
-        assert_eq!(a, hash_code(1, CodePurpose::VerifyEmail, "123456"));
-        assert_ne!(a, hash_code(2, CodePurpose::VerifyEmail, "123456"));
-        assert_ne!(a, hash_code(1, CodePurpose::ResetPassword, "123456"));
+        let a = hash_code(1, CodePurpose::VerifyEmail, "123456", "");
+        assert_eq!(a, hash_code(1, CodePurpose::VerifyEmail, "123456", ""));
+        assert_ne!(a, hash_code(2, CodePurpose::VerifyEmail, "123456", ""));
+        assert_ne!(a, hash_code(1, CodePurpose::ResetPassword, "123456", ""));
+    }
+
+    #[test]
+    fn email_change_code_requires_the_same_session_and_credentials() {
+        let hash = |device, old, new, password| {
+            let context = change_context(device, old, new, password);
+            hash_code(1, CodePurpose::ChangeEmail, "123456", &context)
+        };
+        let original = hash(2, Some("old@example.com"), "new@example.com", "first");
+        assert_ne!(
+            original,
+            hash(3, Some("old@example.com"), "new@example.com", "first")
+        );
+        assert_ne!(original, hash(2, None, "new@example.com", "first"));
+        assert_ne!(
+            original,
+            hash(2, Some("old@example.com"), "other@example.com", "first")
+        );
+        assert_ne!(
+            original,
+            hash(2, Some("old@example.com"), "new@example.com", "second")
+        );
+        assert_ne!(
+            hash_code(1, CodePurpose::ResetPassword, "123456", "old@example.com"),
+            hash_code(1, CodePurpose::ResetPassword, "123456", "new@example.com")
+        );
     }
 
     #[test]
@@ -761,7 +871,21 @@ mod tests {
             async fn mark_email_verified(&self, _: i64) -> Result<(), RepoError> {
                 unimplemented!()
             }
-            async fn reset_password(&self, _: i64, _: &str) -> Result<Vec<i64>, RepoError> {
+            async fn change_email(
+                &self,
+                _: i64,
+                _: Option<&str>,
+                _: &str,
+                _: &str,
+            ) -> Result<bool, RepoError> {
+                unimplemented!()
+            }
+            async fn reset_password(
+                &self,
+                _: i64,
+                _: &str,
+                _: &str,
+            ) -> Result<Option<Vec<i64>>, RepoError> {
                 unimplemented!()
             }
             async fn revoke_other_devices(&self, _: i64, keep: i64) -> Result<Vec<i64>, RepoError> {

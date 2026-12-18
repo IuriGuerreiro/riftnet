@@ -6,8 +6,9 @@ use axum::extract::{ConnectInfo, Path, State};
 use axum::http::StatusCode;
 
 use super::dto::{
-    AccountDto, ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, RefreshRequest,
-    ResetPasswordRequest, RevokedSessions, SessionDto, SessionResponse, VerifyEmailRequest,
+    AccountDto, ChangeEmailRequest, ChangePasswordRequest, CredentialsRequest,
+    ForgotPasswordRequest, RefreshRequest, ResetPasswordRequest, RevokedSessions,
+    SendEmailChangeRequest, SessionDto, SessionResponse, VerifyEmailRequest,
 };
 use super::models::NewDevice;
 use super::service::Session;
@@ -128,6 +129,44 @@ pub async fn account(
         email_verified: a.email_verified,
         has_password: a.has_password,
     }))
+}
+
+pub async fn send_email_change(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<SendEmailChangeRequest>,
+) -> Result<StatusCode, ApiError> {
+    let user = auth.user_id;
+    state
+        .limiter
+        .check(&format!("email-change:user:{user}"), 5, HOUR)?;
+    state.limiter.check(
+        &format!("email-change:to:{}", rate_key_email(&req.email)),
+        3,
+        FIFTEEN_MINUTES,
+    )?;
+    state
+        .auth
+        .send_email_change(user, auth.device_id, &req.email, &req.current_password)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn change_email(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<ChangeEmailRequest>,
+) -> Result<StatusCode, ApiError> {
+    state.limiter.check(
+        &format!("email-change:confirm:{}", auth.user_id),
+        10,
+        MINUTE,
+    )?;
+    state
+        .auth
+        .change_email(auth.user_id, auth.device_id, &req.email, &req.code)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn send_verification(

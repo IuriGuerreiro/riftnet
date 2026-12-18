@@ -22,6 +22,11 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/password/forgot", post(controller::forgot_password))
         .route("/auth/password/reset", post(controller::reset_password))
         .route("/auth/account", get(controller::account))
+        .route(
+            "/auth/email/change/send",
+            post(controller::send_email_change),
+        )
+        .route("/auth/email/change", post(controller::change_email))
         .route("/auth/email/verify", post(controller::verify_email))
         .route(
             "/auth/email/verify/send",

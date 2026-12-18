@@ -52,6 +52,8 @@ flowchart LR
 | `GET` | `/auth/account` | access token | `{email, email_verified, has_password}` |
 | `POST` | `/auth/email/verify/send` | access token | Send a new 6-digit verification code (1/min, 5/hour) |
 | `POST` | `/auth/email/verify` | access token | `{code}` -> marks email verified |
+| `POST` | `/auth/email/change/send` | access token | `{email, current_password}` sends a code to the new address (5/hour per user, 3/15 minutes per address) |
+| `POST` | `/auth/email/change` | access token | `{email, code}` replaces and verifies the email (10/minute per user) |
 | `GET` | `/auth/sessions` | access token | List active devices (`current` marks this one) |
 | `DELETE` | `/auth/sessions` | access token | Sign out all other devices |
 | `DELETE` | `/auth/sessions/{id}` | access token | Sign out one device (`404` if not yours) |
@@ -67,9 +69,10 @@ header:  { alg: EdDSA, kid: <key id> }
 payload: { sub: user_id, did: device_id, iat, exp (+15 min), iss: "api" }
 ```
 
-### Email verification and reset codes
+### Email verification, change and reset codes
 
-- 6-digit codes stored as SHA-256 hashes of `<user_id>:<purpose>:<code>` in `email_codes`.
+- The API stores a SHA-256 hash of each six-digit code with the user ID and purpose in `email_codes`.
+- Reset codes also bind to the sign-in address. Change codes bind to the requesting device, both addresses and the current password hash. Email changes invalidate outstanding codes. A password reset checks that the account still has the same address when it updates the password.
 - Expire after **15 minutes** or **5 wrong attempts**.
 - Sent asynchronously over SMTP (`lettre`). If `SMTP_URL` is unset, development logs the email body to stdout; production logs only that mail is disabled. In local dev, set `SMTP_URL=smtp://127.0.0.1:7108` and read messages in Mailpit at `http://localhost:7109`.
 

@@ -80,6 +80,25 @@ export function useVerifyEmail() {
   });
 }
 
+export function useSendEmailChange() {
+  return useMutation({
+    mutationFn: ({ email, password }: { email: string; password: string }) =>
+      http<undefined>("/auth/email/change/send", {
+        method: "POST",
+        body: { email, current_password: password },
+      }),
+  });
+}
+
+export function useChangeEmail() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { email: string; code: string }) =>
+      http<undefined>("/auth/email/change", { method: "POST", body }),
+    onSuccess: () => qc.invalidateQueries({ queryKey: accountKey }),
+  });
+}
+
 export function useForgotPassword() {
   return useMutation({
     mutationFn: (email: string) =>

@@ -149,6 +149,19 @@ PY
   [ "$(post /auth/password/reset "{\"email\":\"$EMAIL\",\"code\":\"$CODE\",\"new_password\":\"$RESET_PASS\"}")" = 204 ] && ok "password reset" || fail "reset: $(cat "$BODY")"
   [ "$(post /auth/password/reset "{\"email\":\"$EMAIL\",\"code\":\"$CODE\",\"new_password\":\"$RESET_PASS\"}")" = 400 ] && ok "reset code works only once" || fail "code reused"
   [ "$(post /auth/login "{\"email\":\"$EMAIL\",\"password\":\"$RESET_PASS\",\"device\":$DEV}")" = 200 ] && ok "login with the reset password" || fail "login after reset: $(cat "$BODY")"
+
+  AUTH=$(field "['access_token']")
+  NEW_EMAIL="new$EMAIL"
+  [ "$(post /auth/email/change/send "{\"email\":\"$NEW_EMAIL\",\"current_password\":\"wrong\"}")" = 400 ] && ok "email change requires current password" || fail "email change password"
+  [ "$(post /auth/email/change/send "{\"email\":\"$E3\",\"current_password\":\"$RESET_PASS\"}")" = 409 ] && ok "taken email rejected" || fail "taken address"
+  [ "$(post /auth/email/change/send "{\"email\":\"$NEW_EMAIL\",\"current_password\":\"$RESET_PASS\"}")" = 204 ] || fail "request email change: $(cat "$BODY")"
+  CODE=$(code_for "$NEW_EMAIL" change); [ -n "$CODE" ] || fail "no change email"
+  post /auth/account '' GET >/dev/null; [ "$(field "['email']")" = "$EMAIL" ] || fail "email changed before verification"
+  [ "$(post /auth/email/change "{\"email\":\"other$EMAIL\",\"code\":\"$CODE\"}")" = 400 ] && ok "code bound to new address" || fail "accepted different address"
+  [ "$(post /auth/email/change "{\"email\":\"$NEW_EMAIL\",\"code\":\"$CODE\"}")" = 204 ] || fail "change email: $(cat "$BODY")"
+  post /auth/account '' GET >/dev/null
+  [ "$(field "['email']")" = "$NEW_EMAIL" ] && [ "$(field "['email_verified']")" = True ] && ok "new email verified" || fail "email not updated"
+  [ "$(post /auth/email/change "{\"email\":\"$NEW_EMAIL\",\"code\":\"$CODE\"}")" = 400 ] && ok "change code works only once" || fail "email code reused"
 else
   echo "   (skip email checks; set MAILPIT_URL to run them)"
 fi
