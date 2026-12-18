@@ -134,7 +134,9 @@ impl MessageService {
         let push = Payload::MessageCreated(MessageCreated {
             message: Some((&message).into()),
         });
-        self.push(&conversation.member_ids, push).await;
+        self.events
+            .notify(&conversation.member_ids, push, "live delivery failed")
+            .await;
         Ok(message)
     }
 
@@ -152,9 +154,7 @@ impl MessageService {
             .repo
             .history(conversation_id, before_id, limit, conversation.id)
             .await?;
-        self.sign_previews(&mut messages).await;
-        self.fill_reactions(me, conversation_id, &mut messages)
-            .await?;
+        self.present(me, conversation_id, &mut messages).await?;
         Ok(messages)
     }
 
@@ -184,9 +184,7 @@ impl MessageService {
         if messages.len() > MAX_SYNC || changes.len() > MAX_SYNC {
             messages.truncate(MAX_SYNC);
             messages.sort_by_key(|m| m.seq);
-            self.sign_previews(&mut messages).await;
-            self.fill_reactions(me, conversation_id, &mut messages)
-                .await?;
+            self.present(me, conversation_id, &mut messages).await?;
             return Ok(SyncResult {
                 messages,
                 complete: false,
@@ -223,11 +221,8 @@ impl MessageService {
         if let Some(last) = changes.last() {
             result.last_seq = result.last_seq.max(last.seq);
         }
-        self.sign_previews(&mut messages).await;
-        self.sign_previews(&mut result.edited).await;
-        self.fill_reactions(me, conversation_id, &mut messages)
-            .await?;
-        self.fill_reactions(me, conversation_id, &mut result.edited)
+        self.present(me, conversation_id, &mut messages).await?;
+        self.present(me, conversation_id, &mut result.edited)
             .await?;
         result.messages = messages;
         Ok(result)
@@ -264,7 +259,9 @@ impl MessageService {
             message: Some((&message).into()),
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        self.events
+            .notify(&conversation.member_ids, push, "live delivery failed")
+            .await;
         Ok((message, seq))
     }
 
@@ -296,7 +293,9 @@ impl MessageService {
             message_id: message_id as u64,
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        self.events
+            .notify(&conversation.member_ids, push, "live delivery failed")
+            .await;
         Ok(Some(seq))
     }
 
@@ -381,7 +380,9 @@ impl MessageService {
             count,
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        self.events
+            .notify(&conversation.member_ids, push, "live delivery failed")
+            .await;
         Ok((now_counts, seq))
     }
 
@@ -406,12 +407,13 @@ impl MessageService {
             .collect())
     }
 
-    async fn fill_reactions(
+    async fn present(
         &self,
         me: i64,
         conversation_id: i64,
         messages: &mut [Message],
     ) -> Result<(), ApiError> {
+        self.sign_previews(messages).await;
         let ids: Vec<i64> = messages.iter().map(|m| m.id).collect();
         let rows = self.reactions.for_messages(conversation_id, &ids).await?;
         for m in messages.iter_mut() {
@@ -432,12 +434,6 @@ impl MessageService {
                     .await;
             }
         }
-    }
-
-    async fn push(&self, member_ids: &[i64], payload: Payload) {
-        self.events
-            .notify(member_ids, payload, "live delivery failed")
-            .await;
     }
 
     // WARN: same error for missing and not-a-member, so we never reveal which conversations exist.

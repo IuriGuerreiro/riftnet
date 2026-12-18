@@ -103,6 +103,27 @@ impl S3FileStore {
             .context("create bucket")?;
         Ok(())
     }
+
+    async fn presign(
+        &self,
+        key: &str,
+        ttl: Duration,
+        content_type: Option<String>,
+        disposition: Option<String>,
+        failure: &'static str,
+    ) -> anyhow::Result<String> {
+        let req = self
+            .presigner
+            .get_object()
+            .bucket(&self.bucket)
+            .key(key)
+            .set_response_content_type(content_type)
+            .set_response_content_disposition(disposition)
+            .presigned(PresigningConfig::expires_in(ttl)?)
+            .await
+            .context(failure)?;
+        Ok(req.uri().to_string())
+    }
 }
 
 #[async_trait]
@@ -260,15 +281,7 @@ impl FileStore for S3FileStore {
     }
 
     async fn view_url(&self, key: &str, ttl: Duration) -> anyhow::Result<String> {
-        let req = self
-            .presigner
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .presigned(PresigningConfig::expires_in(ttl)?)
-            .await
-            .context("s3 presign get")?;
-        Ok(req.uri().to_string())
+        self.presign(key, ttl, None, None, "s3 presign get").await
     }
 
     async fn download_url(
@@ -277,16 +290,9 @@ impl FileStore for S3FileStore {
         filename: &str,
         ttl: Duration,
     ) -> anyhow::Result<String> {
-        let req = self
-            .presigner
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .response_content_disposition(content_disposition(filename))
-            .presigned(PresigningConfig::expires_in(ttl)?)
+        let disposition = Some(content_disposition(filename));
+        self.presign(key, ttl, None, disposition, "s3 presign get")
             .await
-            .context("s3 presign get")?;
-        Ok(req.uri().to_string())
     }
 
     async fn preview_url(
@@ -295,17 +301,9 @@ impl FileStore for S3FileStore {
         content_type: &str,
         ttl: Duration,
     ) -> anyhow::Result<String> {
-        let req = self
-            .presigner
-            .get_object()
-            .bucket(&self.bucket)
-            .key(key)
-            .response_content_type(content_type)
-            .response_content_disposition("inline")
-            .presigned(PresigningConfig::expires_in(ttl)?)
+        let (content_type, inline) = (Some(content_type.into()), Some("inline".into()));
+        self.presign(key, ttl, content_type, inline, "s3 presign preview")
             .await
-            .context("s3 presign preview")?;
-        Ok(req.uri().to_string())
     }
 }
 
