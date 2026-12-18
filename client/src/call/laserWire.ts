@@ -137,3 +137,34 @@ export function placeDot(
     top: video.top - layer.top + (video.height - h) / 2 + y * h,
   };
 }
+
+export const TRAIL_MS = 180;
+const TRAIL_POINTS = 24;
+
+interface TrailPoint {
+  x: number;
+  y: number;
+  t: number;
+}
+
+export type Trails = Map<bigint, TrailPoint[]>;
+
+export function growTrails(trails: Trails, dots: Dots, host: bigint | undefined, now: number) {
+  for (const [sender, d] of dots) {
+    if (d.host !== host || d.releasedAt !== null) continue;
+    const tail = trails.get(sender) ?? [];
+    const last = tail.at(-1);
+    if (last?.x !== d.x || last.y !== d.y) tail.push({ x: d.x, y: d.y, t: now });
+    if (tail.length > TRAIL_POINTS) tail.splice(0, tail.length - TRAIL_POINTS);
+    trails.set(sender, tail);
+  }
+  for (const [sender, tail] of trails) {
+    const fresh = tail.filter((p) => now - p.t < TRAIL_MS);
+    if (fresh.length === 0 || !dots.has(sender)) trails.delete(sender);
+    else trails.set(sender, fresh);
+  }
+}
+
+export function laserScale(shownWidth: number): number {
+  return Math.min(1, Math.max(0.6, shownWidth / 1600));
+}
