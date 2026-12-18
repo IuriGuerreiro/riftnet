@@ -15,7 +15,7 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { cn } from "@/lib/utils";
-import { myId, useCalls } from "@/stores/calls";
+import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
 
 import { QuickAudioSettings } from "./AudioSettings";
@@ -85,10 +85,10 @@ function AudioButton({ input, onVoiceSettings }: { input: boolean; onVoiceSettin
 export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void }) {
   const info = useCallInfo();
   const ws = useConnection((s) => s.ws);
-  const { sharing, toggleShare, leave } = useCalls();
+  const { sharing, toggleShare } = useCalls();
   const [mixer, setMixer] = useState(false);
   if (!info) return null;
-  const busy = !sharing && info.call.sharingUserIds.some((id) => id !== myId());
+  const busy = !sharing && info.someoneElseSharing;
   const shareLabel = sharing ? "Stop sharing" : busy ? "Someone else is sharing" : "Share screen";
   const leaveLabel = info.ringing ? "Cancel call" : "Leave call";
   return (
@@ -102,7 +102,7 @@ export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void 
         aria-label={shareLabel}
         title={shareLabel}
         aria-pressed={sharing}
-        disabled={!ws || (!sharing && !info.joined) || busy}
+        disabled={!info.canShare}
         onClick={() => ws && void toggleShare(ws)}
       >
         {sharing ? <Square className="fill-current" /> : <MonitorUp className="size-[18px]" />}
@@ -125,7 +125,7 @@ export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void 
         aria-label={leaveLabel}
         title={leaveLabel}
         disabled={!ws}
-        onClick={() => ws && void leave(ws)}
+        onClick={info.hangUp}
       >
         <PhoneOff className="size-[18px]" />
       </Button>
