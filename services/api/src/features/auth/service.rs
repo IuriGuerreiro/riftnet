@@ -582,7 +582,6 @@ fn email_taken() -> ApiError {
     ApiError::conflict("email_taken", "That email is already registered.")
 }
 
-// INVARIANT: a code is valid only on the requesting device, for this address and unchanged credentials.
 fn change_context(device_id: i64, old: Option<&str>, email: &str, hash: &str) -> String {
     format!("{device_id}:{old:?}:{email:?}:{hash}")
 }

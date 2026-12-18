@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { type AvatarSize, useAvatarUrl } from "../api/profile";
-import { nameOf, useProfile } from "../stores/profiles";
+import { nameOf, type Profile, useProfile } from "../stores/profiles";
 
 const px = {
   "2xs": "size-4 text-[8px]",
@@ -15,12 +15,15 @@ const colors = ["bg-sky-600", "bg-emerald-600", "bg-violet-600", "bg-amber-600",
 export function Avatar({
   userId,
   size = "sm",
+  preview,
 }: {
   userId: string | bigint | undefined;
   size?: keyof typeof px;
+  preview?: Profile;
 }) {
   const id = userId?.toString() ?? "";
-  const profile = useProfile(id);
+  const saved = useProfile(id);
+  const profile = preview ?? saved;
   const hash = profile?.avatarHash ?? null;
   const fetchSize: AvatarSize = size === "lg" ? 512 : 128;
   const { data: url, refetch } = useAvatarUrl(id, hash, fetchSize);
