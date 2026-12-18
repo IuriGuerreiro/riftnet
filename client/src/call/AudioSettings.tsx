@@ -244,22 +244,36 @@ export function VoiceSettings() {
     }
   }
 
-  function options(kind: MediaDeviceKind, selected: string) {
+  function deviceSelect(
+    label: string,
+    kind: MediaDeviceKind,
+    setting: "inputId" | "outputId",
+    disabled = false,
+  ) {
+    const selected = setting === "inputId" ? inputId : outputId;
     const available = devices.filter(
       (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
     );
     return (
-      <>
-        <option value="">System default</option>
-        {selected && !available.some((device) => device.deviceId === selected) && (
-          <option value={selected}>Saved device unavailable</option>
-        )}
-        {available.map((device, index) => (
-          <option key={device.deviceId} value={device.deviceId}>
-            {device.label || `Device ${index + 1}`}
-          </option>
-        ))}
-      </>
+      <label className="block space-y-1 text-sm">
+        <span>{label}</span>
+        <select
+          className={selectClass}
+          disabled={disabled}
+          value={disabled ? "" : selected}
+          onChange={(event) => update({ [setting]: event.currentTarget.value })}
+        >
+          <option value="">System default</option>
+          {selected && !available.some((device) => device.deviceId === selected) && (
+            <option value={selected}>Saved device unavailable</option>
+          )}
+          {available.map((device, index) => (
+            <option key={device.deviceId} value={device.deviceId}>
+              {device.label || `Device ${index + 1}`}
+            </option>
+          ))}
+        </select>
+      </label>
     );
   }
 
@@ -267,16 +281,7 @@ export function VoiceSettings() {
     <div className="space-y-6 [&_h3]:text-[15px] [&_h3]:font-semibold">
       <section className="space-y-3">
         <h3 className="font-semibold">Microphone</h3>
-        <label className="block space-y-1 text-sm">
-          <span>Input device</span>
-          <select
-            className={selectClass}
-            value={inputId}
-            onChange={(event) => update({ inputId: event.currentTarget.value })}
-          >
-            {options("audioinput", inputId)}
-          </select>
-        </label>
+        {deviceSelect("Input device", "audioinput", "inputId")}
         <AudioVolume label="Input volume" setting="inputVolume" max={200} />
         <Choice
           label="Noise suppression"
@@ -326,17 +331,7 @@ export function VoiceSettings() {
       </section>
       <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Speakers</h3>
-        <label className="block space-y-1 text-sm">
-          <span>Output device</span>
-          <select
-            className={selectClass}
-            disabled={!sinkSupported}
-            value={sinkSupported ? outputId : ""}
-            onChange={(event) => update({ outputId: event.currentTarget.value })}
-          >
-            {options("audiooutput", outputId)}
-          </select>
-        </label>
+        {deviceSelect("Output device", "audiooutput", "outputId", !sinkSupported)}
         {!sinkSupported && (
           <p className="text-xs text-muted-foreground">This client uses the system output.</p>
         )}
@@ -359,11 +354,7 @@ export function VoiceSettings() {
         />
         {inputMode === "voice" && (
           <>
-            <AudioToggle
-              label="Automatic sensitivity"
-              setting="automaticSensitivity"
-              className="accent-current"
-            />
+            <AudioToggle label="Automatic sensitivity" setting="automaticSensitivity" accent />
             {!automaticSensitivity && <AudioVolume label="Sensitivity" setting="sensitivity" />}
           </>
         )}
@@ -399,11 +390,7 @@ export function VoiceSettings() {
       </section>
       <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Screen sharing</h3>
-        <AudioToggle
-          label="Include screen audio when available"
-          setting="shareAudio"
-          className="accent-current"
-        />
+        <AudioToggle label="Include screen audio when available" setting="shareAudio" accent />
         <Choice
           label="Clip length"
           value={clipSeconds}
@@ -433,16 +420,8 @@ export function VoiceSettings() {
             </Button>
           ))}
         </div>
-        <AudioToggle
-          label="Echo cancellation"
-          setting="echoCancellation"
-          className="accent-current"
-        />
-        <AudioToggle
-          label="Automatic microphone gain"
-          setting="autoGainControl"
-          className="accent-current"
-        />
+        <AudioToggle label="Echo cancellation" setting="echoCancellation" accent />
+        <AudioToggle label="Automatic microphone gain" setting="autoGainControl" accent />
         {test && level >= 0.98 && (
           <p role="status" className="text-sm text-warning">
             Your mic is clipping. Lower the input volume.
@@ -490,11 +469,11 @@ type ToggleKey =
 export function AudioToggle({
   label,
   setting,
-  className,
+  accent = false,
 }: {
   label: string;
   setting: ToggleKey;
-  className?: string;
+  accent?: boolean;
 }) {
   const checked = useAudioSettings((state) => state[setting]);
   const update = useAudioSettings((state) => state.update);
@@ -502,7 +481,7 @@ export function AudioToggle({
     <label className="flex items-center gap-2 text-sm">
       <input
         type="checkbox"
-        className={className}
+        className={accent ? "accent-current" : undefined}
         checked={checked}
         onChange={(event) => update({ [setting]: event.currentTarget.checked })}
       />
