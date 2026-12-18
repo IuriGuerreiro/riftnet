@@ -1,6 +1,5 @@
 use sqlx::PgPool;
 use sqlx::postgres::PgPoolOptions;
-use tracing::Instrument;
 
 use crate::common::error::RepoError;
 
@@ -12,15 +11,6 @@ pub async fn connect(url: &str) -> anyhow::Result<PgPool> {
     // WARN: rollbacks start an older api against newer migrations. Keep them backward compatible.
     sqlx::migrate!().set_ignore_missing(true).run(&pool).await?;
     Ok(pool)
-}
-
-pub async fn traced<T>(
-    span: tracing::Span,
-    query: impl Future<Output = Result<T, RepoError>>,
-) -> Result<T, RepoError> {
-    async { query.await.inspect_err(|e| tracing::error!(error = %e)) }
-        .instrument(span)
-        .await
 }
 
 pub fn repo<T>(result: Result<T, sqlx::Error>) -> Result<T, RepoError> {
@@ -62,9 +52,12 @@ macro_rules! sql {
 #[macro_export]
 macro_rules! pg {
     ($exec:expr, $kind:ident, $label:literal, $sql:expr $(, $arg:expr)* $(,)?) => {
-        $crate::common::db::traced(
+        tracing::Instrument::instrument(
+            async {
+                $crate::sql!($exec, $kind, $sql $(, $arg)*)
+                    .inspect_err(|e| tracing::error!(error = %e))
+            },
             $crate::pg_span!($label),
-            async { $crate::sql!($exec, $kind, $sql $(, $arg)*) },
         )
         .await
     };
