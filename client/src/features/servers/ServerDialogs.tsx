@@ -45,8 +45,7 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
       title="Create a server"
       label="Server name"
       submitLabel="Create"
-      pending={create.isPending}
-      error={create.error}
+      mutation={create}
       onSubmit={(name) => create.mutate(name)}
       onClose={onClose}
     />
@@ -85,8 +84,7 @@ export function ChannelDialog({
       label="Channel name"
       initial={channel?.name}
       submitLabel={channel ? "Save" : "Create channel"}
-      pending={save.isPending}
-      error={save.error}
+      mutation={save}
       onSubmit={(name) => save.mutate(name)}
       onClose={onClose}
     />
@@ -193,8 +191,7 @@ export function LeaveServerDialog({
     <ConfirmDialog
       title={`Leave ${server.name}`}
       confirmLabel="Leave server"
-      pending={leave.isPending}
-      error={leave.error}
+      mutation={leave}
       onConfirm={() => leave.mutate()}
       onClose={onClose}
     >
@@ -231,8 +228,7 @@ export function BanMemberDialog({
     <ConfirmDialog
       title={`Ban ${member.name}`}
       confirmLabel="Ban"
-      pending={ban.isPending}
-      error={ban.error}
+      mutation={ban}
       onConfirm={() => ban.mutate()}
       onClose={onClose}
     >

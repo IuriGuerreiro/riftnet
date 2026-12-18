@@ -1,3 +1,4 @@
+import { useMutation } from "@tanstack/react-query";
 import { useState } from "react";
 
 import { http } from "@/api/http";
@@ -40,36 +41,28 @@ export function ReportDialogHost() {
 function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () => void }) {
   const profile = useProfile(target.userId);
   const alreadyBlocked = useIsBlocked(target.userId);
-  const [error, setError] = useState<string | null>(null);
   const [reason, setReason] = useState<ReportReason | null>(null);
   const [note, setNote] = useState("");
   const [block, setBlock] = useState(false);
-  const [sending, setSending] = useState(false);
-  const [sent, setSent] = useState(false);
   const name = nameOf(profile);
-
-  async function submit() {
-    if (!reason) return;
-    setSending(true);
-    const body = {
-      user_id: target.userId,
-      conversation_id: target.conversationId?.toString(),
-      message_id: target.messageId?.toString(),
-      reason,
-      note: note.trim(),
-      block: block && !alreadyBlocked,
-    };
-    await http<undefined>("/reports", { method: "POST", body }).then(
-      () => setSent(true),
-      (e: unknown) => setError((e as Error).message),
-    );
-    setSending(false);
-  }
+  const send = useMutation({
+    mutationFn: (reason: ReportReason) => {
+      const body = {
+        user_id: target.userId,
+        conversation_id: target.conversationId?.toString(),
+        message_id: target.messageId?.toString(),
+        reason,
+        note: note.trim(),
+        block: block && !alreadyBlocked,
+      };
+      return http<undefined>("/reports", { method: "POST", body });
+    },
+  });
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
-        {sent ? (
+        {send.isSuccess ? (
           <>
             <DialogHeader>
               <DialogTitle>Thanks for telling us</DialogTitle>
@@ -87,7 +80,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              void submit();
+              if (reason) send.mutate(reason);
             }}
             className="grid gap-4"
           >
@@ -143,9 +136,9 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
               </label>
             )}
 
-            {error && (
+            {send.error && (
               <p role="alert" className="text-xs text-destructive">
-                {error}
+                {send.error.message}
               </p>
             )}
 
@@ -153,8 +146,8 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
               <Button type="button" variant="ghost" onClick={onClose}>
                 Cancel
               </Button>
-              <Button type="submit" variant="destructive" disabled={!reason || sending}>
-                {sending ? "Sending…" : "Send report"}
+              <Button type="submit" variant="destructive" disabled={!reason || send.isPending}>
+                {send.isPending ? "Sending…" : "Send report"}
               </Button>
             </DialogFooter>
           </form>

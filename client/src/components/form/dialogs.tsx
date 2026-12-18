@@ -8,15 +8,15 @@ interface DialogProps {
   open?: boolean;
   title: string;
   onClose: () => void;
-  pending?: boolean;
-  error?: unknown;
+  mutation?: { isPending: boolean; error: unknown };
 }
+
+const idle = { isPending: false, error: null };
 
 export function ConfirmDialog({
   children,
   confirmLabel,
-  pending = false,
-  error,
+  mutation: { isPending: pending, error } = idle,
   onConfirm,
   ...dialog
 }: DialogProps & {
@@ -50,8 +50,7 @@ export function PromptDialog({
   initial = "",
   placeholder,
   submitLabel,
-  pending = false,
-  error,
+  mutation: { isPending: pending, error } = idle,
   onSubmit,
   ...dialog
 }: DialogProps & {
