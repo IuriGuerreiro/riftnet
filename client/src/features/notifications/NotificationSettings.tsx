@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
-import { cn } from "@/lib/utils";
+import { SettingSwitch } from "@/features/settings/SettingSwitch";
 import { platform } from "@/platform";
 
 import { osPermission, type Permission, requestOsPermission } from "./deliver";
@@ -9,48 +9,17 @@ import { DEFAULT_SERVER_PREFS, type PreviewMode, type ServerPrefs } from "./poli
 import { useNotificationPrefs } from "./prefs";
 
 const CATEGORIES: [keyof ServerPrefs, string, string][] = [
-  ["messages", "Messages", "New direct and group messages, unless the chat is muted."],
-  ["incoming_calls", "Incoming calls", "When someone calls you."],
-  ["friend_requests", "Friend requests", "When someone sends you a friend request."],
-  ["friend_activity", "Friends starting games", "When a friend starts playing or streaming."],
+  ["messages", "Messages", "Direct and group messages from unmuted chats."],
+  ["incoming_calls", "Incoming calls", "Voice calls from people and groups."],
+  ["friend_requests", "Friend requests", "New requests to add you as a friend."],
+  ["friend_activity", "Friend activity", "When a friend starts playing or streaming."],
 ];
 
-const PREVIEWS: { value: PreviewMode; label: string; hint: string }[] = [
-  { value: "full", label: "Name and message", hint: "Show who it's from and what they said." },
-  { value: "sender", label: "Name only", hint: "Show who it's from, hide the message." },
-  { value: "hidden", label: "Nothing", hint: "Only say that something happened." },
+const PREVIEWS: { value: PreviewMode; label: string }[] = [
+  { value: "full", label: "Name and message" },
+  { value: "sender", label: "Name only" },
+  { value: "hidden", label: "Hide both" },
 ];
-
-function Toggle({
-  label,
-  hint,
-  checked,
-  disabled,
-  onChange,
-}: {
-  label: string;
-  hint: string;
-  checked: boolean;
-  disabled?: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm hover:bg-white/[0.03]">
-      <span className="flex-1">
-        <span className="block font-medium">{label}</span>
-        <span className="block text-xs text-muted-foreground">{hint}</span>
-      </span>
-      <input
-        type="checkbox"
-        role="switch"
-        className="size-4 accent-[var(--rift-violet)]"
-        checked={checked}
-        disabled={disabled}
-        onChange={(event) => onChange(event.currentTarget.checked)}
-      />
-    </label>
-  );
-}
 
 const PERMISSION_TEXT: Record<Permission, string> = {
   granted: "Allowed by your browser.",
@@ -68,15 +37,15 @@ export function NotificationSettings() {
   const prefs = server ?? DEFAULT_SERVER_PREFS;
 
   return (
-    <div className="space-y-8">
-      <section className="space-y-2">
+    <div className="space-y-6">
+      <section className="space-y-1">
         <h3 className="text-[15px] font-semibold">Notify me about</h3>
         <p className="text-xs text-muted-foreground">
-          Saved to your account. Do not disturb silences everything.
+          Applies across devices. Do not disturb silences these alerts.
         </p>
-        <div className="grid gap-0.5">
+        <div className="divide-y divide-border/60">
           {CATEGORIES.map(([key, label, hint]) => (
-            <Toggle
+            <SettingSwitch
               key={key}
               label={label}
               hint={hint}
@@ -89,20 +58,22 @@ export function NotificationSettings() {
         <ErrorText error={error} />
       </section>
 
-      <section className="space-y-2">
+      <section className="space-y-1">
         <h3 className="text-[15px] font-semibold">On this device</h3>
-        <Toggle
-          label="Desktop notifications"
-          hint="Show system popups when Riftnet is in the background."
-          checked={local.desktop}
-          onChange={(desktop) => setLocal({ desktop })}
-        />
-        <Toggle
-          label="Notification sound"
-          hint="Let the system play its sound for popups."
-          checked={local.sound}
-          onChange={(sound) => setLocal({ sound })}
-        />
+        <div className="divide-y divide-border/60">
+          <SettingSwitch
+            label="Desktop notifications"
+            hint="Show alerts while Riftnet is in the background."
+            checked={local.desktop}
+            onChange={(desktop) => setLocal({ desktop })}
+          />
+          <SettingSwitch
+            label="Notification sound"
+            hint="Play a sound with desktop alerts."
+            checked={local.sound}
+            onChange={(sound) => setLocal({ sound })}
+          />
+        </div>
         {platform.kind === "web" && local.desktop && (
           <div className="flex items-center gap-3 px-3 text-xs text-muted-foreground">
             <span className="flex-1">{PERMISSION_TEXT[permission]}</span>
@@ -119,29 +90,30 @@ export function NotificationSettings() {
         )}
       </section>
 
-      <section className="space-y-2">
-        <h3 className="text-[15px] font-semibold">Privacy</h3>
-        <p className="text-xs text-muted-foreground">
-          What popups show. Others may see them on your screen or lock screen.
+      <section className="space-y-1">
+        <h3 className="text-[15px] font-semibold">Notification previews</h3>
+        <p className="text-[13px] text-muted-foreground">
+          Choose what people can see on your screen when a message arrives.
         </p>
-        <div role="radiogroup" aria-label="Notification content" className="grid gap-1.5">
+        <div
+          role="radiogroup"
+          aria-label="Notification content"
+          className="mt-3 flex flex-wrap gap-2"
+        >
           {PREVIEWS.map((o) => (
-            <button
+            <label
               key={o.value}
-              type="button"
-              role="radio"
-              aria-checked={local.preview === o.value}
-              onClick={() => setLocal({ preview: o.value })}
-              className={cn(
-                "rounded-lg px-3 py-2.5 text-left text-sm transition-colors",
-                local.preview === o.value
-                  ? "bg-brand/15 ring-1 ring-brand/30 ring-inset"
-                  : "hover:bg-white/[0.04]",
-              )}
+              className="flex cursor-pointer items-center gap-2 rounded-lg border border-border px-3 py-2 text-sm has-checked:border-brand has-checked:bg-brand/10"
             >
-              <span className="block font-medium">{o.label}</span>
-              <span className="block text-xs text-muted-foreground">{o.hint}</span>
-            </button>
+              <input
+                type="radio"
+                name="notification-preview"
+                checked={local.preview === o.value}
+                onChange={() => setLocal({ preview: o.value })}
+                className="accent-[var(--rift-violet)]"
+              />
+              {o.label}
+            </label>
           ))}
         </div>
       </section>

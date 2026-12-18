@@ -87,7 +87,7 @@ export function UserBar({ onSettings }: { onSettings: (tab: SettingsTab) => void
           <DropdownMenuItem onSelect={() => onSettings("Profile")}>
             <UserPen /> Edit profile
           </DropdownMenuItem>
-          <DropdownMenuItem onSelect={() => onSettings("Status")}>
+          <DropdownMenuItem onSelect={() => onSettings("Profile")}>
             <Smile /> Set status
           </DropdownMenuItem>
           <DropdownMenuItem disabled={!ws} onSelect={() => setSettingActivity(true)}>

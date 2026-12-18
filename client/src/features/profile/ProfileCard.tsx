@@ -147,10 +147,12 @@ function FloatingCard({
 
 export function ProfileCardBody({
   profile,
+  avatarPreview,
   bannerPreview,
   actions,
 }: {
   profile: Profile;
+  avatarPreview?: string;
   bannerPreview?: string | null;
   actions?: ReactNode;
 }) {
@@ -162,7 +164,11 @@ export function ProfileCardBody({
       <div className="h-20" style={bannerStyle(banner, profile.accentColor)} />
       <div className="-mt-8 p-4 pt-0">
         <span className="relative inline-flex rounded-full ring-4 ring-popover [&>*:first-child]:size-16! [&>*:first-child]:text-2xl!">
-          <Avatar userId={profile.id} size="lg" />
+          {avatarPreview ? (
+            <img src={avatarPreview} alt="Avatar preview" className="rounded-full object-cover" />
+          ) : (
+            <Avatar userId={profile.id} size="lg" preview={profile} />
+          )}
           <StatusDot
             userId={profile.id}
             className="absolute right-0 bottom-0 size-4.5! border-[3px] border-popover"

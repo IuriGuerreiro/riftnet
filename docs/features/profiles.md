@@ -4,6 +4,10 @@
 
 Click your account in the sidebar to open **Edit profile**. Your profile is visible to other signed-in users via floating profile cards when they click your name or avatar in chat, member lists, or DM headers. Changes sync live to your friends and shared conversations.
 
+Open **Settings → Profile** to edit your details, avatar, and banner. The live preview shows your draft. Choose **Save profile** to apply all edits, including image removals, or **Discard** to undo unsaved changes. If an upload fails, successful edits stay saved. Retry to finish the remaining changes.
+
+Your availability changes immediately from the **Status** menu. Custom status text saves with your profile.
+
 What you can customize today:
 
 - **Display name:** 1 to 32 characters.
@@ -21,6 +25,6 @@ For API endpoints and image-processing rules, see [docs/architecture/profiles.md
 Use two accounts with an existing DM and a small test image.
 
 1. Open a DM between both accounts.
-2. Change account A's display name, custom status, or accent color and choose **Save profile**.
-3. Upload an avatar and choose **Save avatar**.
+2. Change account A's display name, custom status, and accent color. Choose an avatar and banner.
+3. Check the preview and confirm account B still sees the old profile. Choose **Save profile** once.
 4. In account B's session, confirm the DM and profile card show the new display name and avatar live. Reload session B and confirm both persist.

@@ -1,6 +1,8 @@
+import { ChevronDown, Headphones, Mic, Volume2 } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, ErrorText, fieldClass } from "@/components/form";
+import { Button, ConfirmDialog, ErrorText, fieldClass } from "@/components/form";
+import { SettingSwitch } from "@/features/settings/SettingSwitch";
 
 import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
 import {
@@ -65,14 +67,11 @@ function useAudioDevices() {
 function AudioControls({
   input = false,
   devices,
-  onSuppressionChange,
 }: {
   input?: boolean;
   devices: MediaDeviceInfo[];
-  onSuppressionChange?: () => void;
 }) {
-  const { inputId, outputId, inputVolume, voiceVolume, suppression, suppressionStrength, update } =
-    useAudioSettings();
+  const { inputId, outputId, inputVolume, voiceVolume, update } = useAudioSettings();
   const sinkSupported = canSelectOutput(HTMLAudioElement.prototype);
 
   function options(kind: MediaDeviceKind, selected: string) {
@@ -112,6 +111,36 @@ function AudioControls({
         max={200}
         onChange={(value) => update({ inputVolume: value })}
       />
+    </>
+  ) : (
+    <>
+      <label className="block space-y-1 text-sm">
+        <span>Output device</span>
+        <select
+          className={selectClass}
+          disabled={!sinkSupported}
+          value={sinkSupported ? outputId : ""}
+          onChange={(event) => update({ outputId: event.currentTarget.value })}
+        >
+          {options("audiooutput", outputId)}
+        </select>
+      </label>
+      {!sinkSupported && (
+        <p className="text-xs text-muted-foreground">This client uses the system output.</p>
+      )}
+      <VolumeControl
+        label="Call volume"
+        value={voiceVolume}
+        onChange={(value) => update({ voiceVolume: value })}
+      />
+    </>
+  );
+}
+
+function NoiseControls({ onSuppressionChange }: { onSuppressionChange?: () => void }) {
+  const { suppression, suppressionStrength, update } = useAudioSettings();
+  return (
+    <>
       <label className="block space-y-1 text-sm">
         <span>Noise suppression</span>
         <select
@@ -144,28 +173,6 @@ function AudioControls({
           onChange={(value) => update({ suppressionStrength: value })}
         />
       )}
-    </>
-  ) : (
-    <>
-      <label className="block space-y-1 text-sm">
-        <span>Output device</span>
-        <select
-          className={selectClass}
-          disabled={!sinkSupported}
-          value={sinkSupported ? outputId : ""}
-          onChange={(event) => update({ outputId: event.currentTarget.value })}
-        >
-          {options("audiooutput", outputId)}
-        </select>
-      </label>
-      {!sinkSupported && (
-        <p className="text-xs text-muted-foreground">This client uses the system output.</p>
-      )}
-      <VolumeControl
-        label="Call volume"
-        value={voiceVolume}
-        onChange={(value) => update({ voiceVolume: value })}
-      />
     </>
   );
 }
@@ -217,7 +224,10 @@ export function QuickAudioSettings({ input }: { input: boolean }) {
     <>
       <AudioControls input={input} devices={devices} />
       {input ? (
-        <InputMode />
+        <>
+          <NoiseControls />
+          <InputMode />
+        </>
       ) : (
         <VolumeControl
           label="Stream volume"
@@ -229,7 +239,14 @@ export function QuickAudioSettings({ input }: { input: boolean }) {
   );
 }
 
+const modes = [
+  ["open", "Open mic", "Your mic stays on until you mute it."],
+  ["voice", "Voice activation", "Your mic turns on when you speak."],
+  ["push", "Push to talk", "Hold a key to speak."],
+] as const;
+
 export function VoiceSettings() {
+  const [resetting, setResetting] = useState(false);
   const {
     inputId,
     outputId,
@@ -240,6 +257,9 @@ export function VoiceSettings() {
     echoCancellation,
     autoGainControl,
     inputMode,
+    automaticSensitivity,
+    sensitivity,
+    streamVolume,
     pushKey,
     releaseDelay,
     update,
@@ -384,48 +404,113 @@ export function VoiceSettings() {
 
   return (
     <div className="space-y-6 [&_h3]:text-[15px] [&_h3]:font-semibold">
-      <section className="space-y-3">
-        <h3 className="font-semibold">Microphone</h3>
-        <AudioControls input devices={devices} onSuppressionChange={() => setStatus(null)} />
-        <div className="flex items-center gap-3">
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={() => {
-              setError(null);
-              setStatus(null);
-              setLevel(0);
-              setTest(!test);
-            }}
-          >
-            {test ? "Stop mic test" : "Test microphone"}
-          </Button>
-          <meter
-            className="min-w-0 flex-1"
-            aria-label="Microphone level"
-            min={0}
-            max={1}
-            value={test ? level : 0}
-          />
-        </div>
-        {test && (
+      <div className="grid gap-4 sm:grid-cols-2">
+        <section className="min-w-0 space-y-4 rounded-xl border border-border bg-surface-1/50 p-4">
+          <h3 className="flex items-center gap-2">
+            <Mic className="size-4 text-brand-text" />
+            Microphone
+          </h3>
+          <AudioControls input devices={devices} />
+          <div className="flex flex-wrap items-center gap-3">
+            <Button
+              variant="secondary"
+              size="sm"
+              aria-pressed={test}
+              onClick={() => {
+                setError(null);
+                setStatus(null);
+                setLevel(0);
+                setTest(!test);
+              }}
+            >
+              {test ? "Stop mic test" : "Test microphone"}
+            </Button>
+            <div
+              className="h-2 min-w-16 flex-1 overflow-hidden rounded-full bg-surface-4"
+              role="meter"
+              aria-label="Microphone level"
+              aria-valuemin={0}
+              aria-valuemax={100}
+              aria-valuenow={test ? Math.round(level * 100) : 0}
+            >
+              <div
+                className={level >= 0.98 ? "h-full bg-destructive" : "h-full bg-success"}
+                style={{ width: test ? `${level * 100}%` : "0%" }}
+              />
+            </div>
+          </div>
           <p className="text-xs text-muted-foreground">
-            Use headphones to listen for background noise.
-            {running && ` Running: ${suppressorNames[running]}.`}
+            Use headphones to hear your mic without echo.
+            {test && running && ` Using ${suppressorNames[running]}.`}
           </p>
+          {test && level >= 0.98 && (
+            <p role="status" className="text-sm text-warning">
+              Your mic is too loud. Lower the input volume.
+            </p>
+          )}
+          <audio ref={monitorRef} />
+        </section>
+        <section className="min-w-0 space-y-4 rounded-xl border border-border bg-surface-1/50 p-4">
+          <h3 className="flex items-center gap-2">
+            <Headphones className="size-4 text-brand-text" />
+            Speakers
+          </h3>
+          <AudioControls devices={devices} />
+          <Button variant="secondary" size="sm" onClick={() => void testSpeaker()}>
+            <Volume2 />
+            Play test sound
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Listen for a short tone at your call volume.
+          </p>
+        </section>
+      </div>
+      {(status ?? activeStatus) && (
+        <p role="status" className="text-sm text-muted-foreground">
+          {status ?? activeStatus}
+        </p>
+      )}
+      <ErrorText error={error ?? activeError} />
+      <section className="space-y-3">
+        <h3>Input mode</h3>
+        <div className="grid gap-2 sm:grid-cols-3" role="radiogroup" aria-label="Input mode">
+          {modes.map(([mode, label]) => (
+            <label
+              key={mode}
+              className="flex cursor-pointer items-center justify-center gap-2 rounded-lg border border-border px-2 py-2 text-center text-sm hover:bg-surface-1 has-checked:border-brand has-checked:bg-brand/10"
+            >
+              <input
+                type="radio"
+                name="input-mode"
+                value={mode}
+                checked={inputMode === mode}
+                onChange={() => update({ inputMode: mode })}
+                className="accent-[var(--rift-violet)]"
+              />
+              {label}
+            </label>
+          ))}
+        </div>
+        <p className="text-[13px] text-muted-foreground">
+          {modes.find(([mode]) => mode === inputMode)?.[2]}
+        </p>
+        {inputMode === "voice" && (
+          <>
+            <SettingSwitch
+              label="Automatic sensitivity"
+              hint="Adjust the voice threshold to background noise."
+              checked={automaticSensitivity}
+              onChange={(value) => update({ automaticSensitivity: value })}
+            />
+            {!automaticSensitivity && (
+              <VolumeControl
+                label="Sensitivity"
+                value={sensitivity}
+                onChange={(value) => update({ sensitivity: value })}
+              />
+            )}
+          </>
         )}
-        <audio ref={monitorRef} />
-      </section>
-      <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="font-semibold">Speakers</h3>
-        <AudioControls devices={devices} />
-        <Button variant="secondary" size="sm" onClick={() => void testSpeaker()}>
-          Play test sound
-        </Button>
-      </section>
-      <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="font-semibold">Input mode</h3>
-        <InputMode />
         {inputMode === "push" && (
           <>
             <label className="block space-y-1 text-sm">
@@ -465,10 +550,60 @@ export function VoiceSettings() {
           </>
         )}
       </section>
+      <section className="space-y-4 border-t border-border pt-5">
+        <h3>Voice processing</h3>
+        <div className="grid items-start gap-4 sm:grid-cols-2">
+          <NoiseControls onSuppressionChange={() => setStatus(null)} />
+        </div>
+        <p className="text-[13px] text-muted-foreground">
+          Filter out background sounds like typing and fans. Stronger filters use more CPU.
+        </p>
+        <details className="group space-y-3">
+          <summary className="flex cursor-pointer list-none items-center gap-2 text-sm font-medium text-brand-text">
+            Advanced microphone settings <ChevronDown className="size-4 group-open:rotate-180" />
+          </summary>
+          <p className="text-[13px] text-muted-foreground">
+            Presets reset input volume to 100%, select open mic and adjust noise filtering.
+          </p>
+          <div className="flex flex-wrap gap-2" aria-label="Microphone presets">
+            {Object.entries(presets).map(([label, prefs]) => (
+              <Button
+                key={label}
+                size="sm"
+                variant="secondary"
+                onClick={() => {
+                  setStatus(null);
+                  update(prefs);
+                }}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+          <SettingSwitch
+            label="Echo cancellation"
+            hint="Keep speaker audio from feeding back into your mic."
+            checked={echoCancellation}
+            onChange={(value) => update({ echoCancellation: value })}
+          />
+          <SettingSwitch
+            label="Automatic microphone gain"
+            hint="Keep your voice at a steady volume."
+            checked={autoGainControl}
+            onChange={(value) => update({ autoGainControl: value })}
+          />
+        </details>
+      </section>
       <section className="space-y-3 border-t border-border pt-4">
-        <h3 className="font-semibold">Screen sharing</h3>
-        <Toggle
-          label="Include screen audio when available"
+        <h3 className="font-semibold">Screen sharing and clips</h3>
+        <VolumeControl
+          label="Stream volume"
+          value={streamVolume}
+          onChange={(value) => update({ streamVolume: value })}
+        />
+        <SettingSwitch
+          label="Share screen audio"
+          hint="Include sound when the selected screen or tab supports it."
           checked={shareAudio}
           onChange={(value) => update({ shareAudio: value })}
         />
@@ -489,56 +624,26 @@ export function VoiceSettings() {
             ))}
           </select>
           <span className="block text-xs text-muted-foreground">
-            A clip keeps at least this much, and up to twice as much. Applies the next time you turn
-            on Clips.
+            Clips can be up to twice this length. Changes apply next time you enable Clips.
           </span>
         </label>
       </section>
-      <details className="space-y-3 border-t border-border pt-4">
-        <summary className="cursor-pointer font-semibold">Advanced microphone</summary>
-        <div className="flex flex-wrap gap-2" aria-label="Microphone presets">
-          {Object.entries(presets).map(([label, prefs]) => (
-            <Button
-              key={label}
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setStatus(null);
-                update(prefs);
-              }}
-            >
-              {label}
-            </Button>
-          ))}
-        </div>
-        <Toggle
-          label="Echo cancellation"
-          checked={echoCancellation}
-          onChange={(value) => update({ echoCancellation: value })}
-        />
-        <Toggle
-          label="Automatic microphone gain"
-          checked={autoGainControl}
-          onChange={(value) => update({ autoGainControl: value })}
-        />
-        {test && level >= 0.98 && (
-          <p role="status" className="text-sm text-warning">
-            Your mic is clipping. Lower the input volume.
-          </p>
-        )}
-      </details>
       {joined && (
         <AudioDiagnostics output={devices.find((device) => device.deviceId === outputId)?.label} />
       )}
-      {(status ?? activeStatus) && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {status ?? activeStatus}
-        </p>
-      )}
-      <ErrorText error={error ?? activeError} />
-      <Button size="sm" variant="ghost" onClick={() => update(audioDefaults)}>
+      <Button size="sm" variant="ghost" onClick={() => setResetting(true)}>
         Reset audio defaults
       </Button>
+      <ConfirmDialog
+        open={resetting}
+        title="Reset audio settings?"
+        confirmLabel="Reset"
+        onClose={() => setResetting(false)}
+        onConfirm={() => update(audioDefaults)}
+      >
+        This resets your devices, voice, playback and screen sharing preferences. Individual volume
+        and mute settings stay the same.
+      </ConfirmDialog>
     </div>
   );
 }

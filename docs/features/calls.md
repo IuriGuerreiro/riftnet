@@ -65,7 +65,7 @@ Everything in the call mixer is local to your device and never changes what othe
 While sharing your screen, click **Clips** in the call header or the minimized call card to start a local rolling recording. Clips always start off at the beginning of a share.
 
 - Records only your own shared screen as WebM video (capped at 30 fps). No mic, call audio, or screen audio is recorded.
-- **Settings -> Voice and audio -> Screen sharing -> Clip length** chooses **15**, **30** (default), or **60** seconds. Once warmed up, the buffer holds between that length and roughly twice it, unless it hits its memory cap (~80 MB for 15s/30s, ~110 MB for 60s). Changes take effect the next time you enable Clips.
+- **Settings -> Voice and audio -> Screen sharing and clips -> Clip length** chooses **15**, **30** (default), or **60** seconds. Once warmed up, the buffer holds between that length and roughly twice it, unless it hits its memory cap (~80 MB for 15s/30s, ~110 MB for 60s). Changes take effect the next time you enable Clips.
 - Nothing leaves your machine until you click the scissors icon, preview the clip, and choose **Share to call chat** (or **Discard**).
 - Stopping the share or leaving the call clears the buffer and any unsent clip.
 
