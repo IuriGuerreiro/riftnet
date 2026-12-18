@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SectionLabel } from "@/features/shell/parts";
 import { cn } from "@/lib/utils";
+import { useUi } from "@/stores/ui";
 
 import { forgetServer } from "../../api/server-access";
 import { useAuth } from "../../stores/auth";
@@ -32,6 +33,7 @@ export function ServerSidebar({
 }) {
   const servers = useMyServers();
   const server = servers.data?.find((item) => item.id === serverId);
+  const setNavOpen = useUi((s) => s.setNavOpen);
   const { channels } = useServerChannels(serverId);
   const navigate = useNavigate({ from: "/" });
   const queryClient = useQueryClient();
@@ -117,9 +119,10 @@ export function ServerSidebar({
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() =>
-                    void navigate({ search: { server: serverId, channel: channel.id } })
-                  }
+                  onClick={() => {
+                    setNavOpen(false);
+                    void navigate({ search: { server: serverId, channel: channel.id } });
+                  }}
                   className={cn(
                     "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors",
                     active

@@ -1,6 +1,6 @@
 import { useNameFor } from "@/features/session/useRealtime";
 import { otherMember } from "@/features/sidebar/conversation";
-import { CallState, useCalls } from "@/stores/calls";
+import { CallState, peerConnection, useCalls } from "@/stores/calls";
 import { isGroup, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 
@@ -18,13 +18,16 @@ export function useCallInfo() {
     : isGroup(conversation)
       ? conversation.name
       : nameFor(otherMember(conversation, me?.id)?.id);
+  const state = peerConnection()?.connectionState;
+  const disconnected = state === "disconnected" || state === "failed";
   const ringing = current.state === CallState.RINGING;
   return {
     call: current,
     title,
     group: conversation ? isGroup(conversation) : false,
     ringing,
-    connecting: !ringing && !joined,
+    disconnected,
+    connecting: !ringing && !joined && !disconnected,
     joined,
   };
 }

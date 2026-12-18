@@ -31,6 +31,16 @@ export function MessageList({
   const last = lastRow?.message;
 
   useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
     pinned.current = true;
   }, [conversationId]);
 
