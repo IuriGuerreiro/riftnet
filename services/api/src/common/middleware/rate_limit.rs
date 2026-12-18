@@ -40,7 +40,8 @@ impl RateLimiter {
     }
 
     pub fn ensure_below(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
-        if self.disabled || self.windows.count(&key.to_string(), Instant::now(), window) < limit {
+        let count = self.windows.count(key, Instant::now(), window);
+        if self.disabled || count == 0 || count < limit {
             return Ok(());
         }
         limited(key);
@@ -107,5 +108,14 @@ mod tests {
         limiter.record("fail", w);
         limiter.record("fail", w);
         assert!(limiter.ensure_below("fail", 2, w).is_err());
+    }
+
+    #[test]
+    fn ensure_below_zero_allows_keys_never_recorded() {
+        let limiter = RateLimiter::default();
+        let w = Duration::from_secs(60);
+        assert!(limiter.ensure_below("fresh", 0, w).is_ok());
+        limiter.record("fresh", w);
+        assert!(limiter.ensure_below("fresh", 0, w).is_err());
     }
 }

@@ -19,6 +19,7 @@ use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
+use crate::notify;
 
 const MAX_NONCE_LEN: usize = 64;
 
@@ -128,9 +129,7 @@ impl ConversationService {
             unread_count: state.unread_count,
         });
         // INVARIANT: only `me`. Sending this to other members would be a "seen" receipt.
-        self.events
-            .notify(&[me], payload, "read state push failed")
-            .await;
+        notify!(self.events, &[me], payload, "read state push failed");
         Ok(state)
     }
 
@@ -341,9 +340,7 @@ impl ConversationService {
             let payload = Payload::ConversationUpdated(v1::ConversationUpdated {
                 conversation: Some((&conversation).into()),
             });
-            self.events
-                .notify(notify, payload, "conversation push failed")
-                .await;
+            notify!(self.events, notify, payload, "conversation push failed");
         }
         Ok(conversation)
     }

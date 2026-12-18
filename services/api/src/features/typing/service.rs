@@ -9,6 +9,7 @@ use crate::common::events::EventBus;
 use crate::common::window::Windows;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub const THROTTLE: Duration = Duration::from_secs(3);
 
@@ -71,9 +72,7 @@ impl TypingService {
             conversation_id: conversation_id as u64,
             user_id: me as u64,
         });
-        self.events
-            .notify(&others, payload, "typing push failed")
-            .await;
+        notify!(self.events, &others, payload, "typing push failed");
         Ok(())
     }
 

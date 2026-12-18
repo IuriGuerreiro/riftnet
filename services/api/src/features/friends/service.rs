@@ -13,6 +13,7 @@ use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
+use crate::notify;
 
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct FriendEntry {
@@ -218,9 +219,7 @@ impl FriendService {
             user: Some(about.into()),
             state: v1::FriendState::from(state) as i32,
         });
-        self.events
-            .notify(&[receiver], payload, "friend push failed")
-            .await;
+        notify!(self.events, &[receiver], payload, "friend push failed");
     }
 }
 

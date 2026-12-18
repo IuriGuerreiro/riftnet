@@ -1,3 +1,4 @@
+use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::hash::Hash;
 use std::sync::Mutex;
@@ -25,7 +26,11 @@ impl<K: Eq + Hash> Windows<K> {
         entry.1
     }
 
-    pub fn count(&self, key: &K, now: Instant, window: Duration) -> u32 {
+    pub fn count<Q>(&self, key: &Q, now: Instant, window: Duration) -> u32
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
         match self.0.lock().expect("window mutex poisoned").get(key) {
             Some((start, count)) if now.saturating_duration_since(*start) < window => *count,
             _ => 0,

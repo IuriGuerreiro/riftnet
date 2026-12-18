@@ -19,6 +19,7 @@ use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 #[derive(Debug, Default)]
 pub struct SyncResult {
@@ -134,9 +135,12 @@ impl MessageService {
         let push = Payload::MessageCreated(MessageCreated {
             message: Some((&message).into()),
         });
-        self.events
-            .notify(&conversation.member_ids, push, "live delivery failed")
-            .await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok(message)
     }
 
@@ -259,9 +263,12 @@ impl MessageService {
             message: Some((&message).into()),
             seq: seq as u64,
         });
-        self.events
-            .notify(&conversation.member_ids, push, "live delivery failed")
-            .await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok((message, seq))
     }
 
@@ -293,9 +300,12 @@ impl MessageService {
             message_id: message_id as u64,
             seq: seq as u64,
         });
-        self.events
-            .notify(&conversation.member_ids, push, "live delivery failed")
-            .await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok(Some(seq))
     }
 
@@ -380,9 +390,12 @@ impl MessageService {
             count,
             seq: seq as u64,
         });
-        self.events
-            .notify(&conversation.member_ids, push, "live delivery failed")
-            .await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok((now_counts, seq))
     }
 

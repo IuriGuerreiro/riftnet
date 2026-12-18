@@ -14,6 +14,7 @@ use crate::features::conversations::models::Kind;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub struct CallService {
     store: CallStore,
@@ -451,9 +452,7 @@ impl CallService {
     }
 
     async fn push(&self, user_ids: &[i64], payload: Payload) {
-        self.events
-            .notify(user_ids, payload, "call push failed")
-            .await;
+        notify!(self.events, user_ids, payload, "call push failed");
     }
 }
 

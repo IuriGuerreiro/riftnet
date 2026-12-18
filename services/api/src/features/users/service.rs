@@ -15,6 +15,7 @@ use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
@@ -249,9 +250,7 @@ impl UserService {
         let payload = Payload::UserUpdated(UserUpdated {
             user: Some(user.into()),
         });
-        self.events
-            .notify(&receivers, payload, "profile push failed")
-            .await;
+        notify!(self.events, &receivers, payload, "profile push failed");
     }
 
     #[tracing::instrument(name = "users.search", skip_all, fields(user.id = me))]

@@ -15,6 +15,7 @@ use crate::features::messages::repository::MessageRepo;
 use crate::features::presence::service::PresenceService;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
+use crate::notify;
 
 #[derive(Debug, Clone)]
 pub struct ReportInput {
@@ -184,8 +185,6 @@ impl SafetyService {
             user: Some(about.into()),
             blocked,
         });
-        self.events
-            .notify(&[me], payload, "block push failed")
-            .await;
+        notify!(self.events, &[me], payload, "block push failed");
     }
 }

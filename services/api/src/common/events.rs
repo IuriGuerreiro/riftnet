@@ -5,6 +5,15 @@ use futures::stream::BoxStream;
 use protocol::Message as _;
 use protocol::v1::{Envelope, envelope::Payload};
 
+#[macro_export]
+macro_rules! notify {
+    ($events:expr, $user_ids:expr, $payload:expr, $failure:literal) => {
+        if let Err(error) = $events.push($user_ids, $payload).await {
+            tracing::warn!(%error, $failure);
+        }
+    };
+}
+
 #[async_trait]
 pub trait EventBus: Send + Sync {
     async fn push(&self, user_ids: &[i64], payload: Payload) -> anyhow::Result<()> {
@@ -14,12 +23,6 @@ pub trait EventBus: Send + Sync {
         };
         self.publish_to_users(user_ids, envelope.encode_to_vec().into())
             .await
-    }
-
-    async fn notify(&self, user_ids: &[i64], payload: Payload, failure: &'static str) {
-        if let Err(error) = self.push(user_ids, payload).await {
-            tracing::warn!(%error, "{failure}");
-        }
     }
 
     async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()>;
