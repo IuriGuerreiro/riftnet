@@ -46,6 +46,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
   const [block, setBlock] = useState(false);
   const name = nameOf(profile);
   const send = useMutation({
+    networkMode: "always",
     mutationFn: (reason: ReportReason) => {
       const body = {
         user_id: target.userId,
@@ -136,7 +137,7 @@ function ReportDialog({ target, onClose }: { target: ReportTarget; onClose: () =
               </label>
             )}
 
-            {send.error && (
+            {send.error?.message && (
               <p role="alert" className="text-xs text-destructive">
                 {send.error.message}
               </p>

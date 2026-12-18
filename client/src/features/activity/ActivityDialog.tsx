@@ -13,12 +13,14 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
   const [label, setLabel] = useState(shared);
   const formId = useId();
   const save = useMutation({
-    mutationFn: (next: string) => (ws ? publish(ws, next) : Promise.resolve()),
+    networkMode: "always",
+    mutationFn: ({ client, next }: { client: NonNullable<typeof ws>; next: string }) =>
+      publish(client, next),
     onSuccess: onClose,
   });
   const busy = save.isPending;
   const submit = (next: string) => {
-    if (ws && !busy) save.mutate(next);
+    if (ws && !busy) save.mutate({ client: ws, next });
   };
 
   return (

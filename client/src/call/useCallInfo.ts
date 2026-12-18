@@ -6,11 +6,9 @@ import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
 export function useCallInfo() {
-  const current = useCalls((s) => s.current);
-  const joined = useCalls((s) => s.joined);
+  const { current, joined, sharing, speaking, muted, deafened, leave } = useCalls();
   const me = useConnection((s) => s.user);
   const ws = useConnection((s) => s.ws);
-  const { sharing, speaking, muted, deafened, leave } = useCalls();
   const setStageOpen = useUi((s) => s.setStageOpen);
   const nameFor = useNameFor();
   const conversation = useChat((s) =>
