@@ -533,17 +533,12 @@ export const useCalls = create<CallsState>((set, get) => {
       } finally {
         picking = false;
       }
-      if (videoSender !== sender) {
+      const track = picked.getVideoTracks()[0];
+      if (videoSender !== sender || !track) {
         for (const t of picked.getTracks()) t.stop();
         return;
       }
       screen = picked;
-      const track = picked.getVideoTracks()[0];
-      if (!track) {
-        for (const t of picked.getTracks()) t.stop();
-        screen = null;
-        return;
-      }
       const audio = picked.getAudioTracks()[0];
       set({
         audioError:
@@ -711,10 +706,9 @@ function updatePlayback() {
     current?.participantIds.find((id) => id !== me) ??
     (current?.callerId !== me ? current?.callerId : undefined);
   const voiceVolume = !deafened ? prefs.voiceVolume / 100 : 0;
-  const legacyVolume =
-    current && current.participantIds.length <= 2 && !isParticipantMuted(prefs, peer)
-      ? (voiceVolume * participantVolume(prefs, peer)) / 100
-      : 0;
+  const gain = (id: bigint | undefined) =>
+    isParticipantMuted(prefs, id) ? 0 : (voiceVolume * participantVolume(prefs, id)) / 100;
+  const legacyVolume = current && current.participantIds.length <= 2 ? gain(peer) : 0;
   legacyVoice.configure(legacyVolume, prefs.outputId);
   const { people: eqPeople } = useVoiceEq.getState();
   legacyVoice.setEq(voiceEqFor(eqPeople, peer));
@@ -725,10 +719,7 @@ function updatePlayback() {
   lastPlaybackUpdate = now;
   for (const [id, source] of voices) {
     const present = current?.participantIds.includes(id) ?? false;
-    const volume =
-      present && !isParticipantMuted(prefs, id)
-        ? (voiceVolume * participantVolume(prefs, id)) / 100
-        : 0;
+    const volume = present ? gain(id) : 0;
     const { rms, peak } = source.playback.levels();
     if (present) source.leveler.update(rms, peak, elapsed, volume);
     if (present && rms >= 0.016) source.lastSpeech = now;

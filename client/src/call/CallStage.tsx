@@ -44,6 +44,19 @@ function useHostId() {
     : current?.sharingUserIds.find((id) => id !== myId());
 }
 
+function LiveBadge() {
+  return (
+    <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
+      <Radio className="size-3" /> LIVE
+    </span>
+  );
+}
+
+function isControlling(current: Parameters<typeof controlView>[0]) {
+  const view = controlView(current, myId());
+  return view.role === "viewer" && view.granted;
+}
+
 function laserAllowed(
   current: { laserUserIds: readonly bigint[] } | null | undefined,
   hostId: bigint | undefined,
@@ -72,8 +85,7 @@ function RemoteVideo({
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
-  const view = controlView(current, myId());
-  const controlling = view.role === "viewer" && view.granted && stream !== null;
+  const controlling = isControlling(current) && stream !== null;
   useControlInput(ref, controlling);
   const hostId = useHostId();
   const laser = laserAllowed(current, hostId, stream);
@@ -110,10 +122,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
   const box = useRef<HTMLDivElement>(null);
   const stream = useCalls((s) => s.remoteScreen);
   // INVARIANT: zoom is off while controlling so remote pointer mapping stays 1:1.
-  const controlling = useCalls((s) => {
-    const v = controlView(s.current, myId());
-    return v.role === "viewer" && v.granted;
-  });
+  const controlling = useCalls((s) => isControlling(s.current));
   const current = useCalls((s) => s.current);
   const hostId = useHostId();
   const laser = !controlling && laserAllowed(current, hostId, stream);
@@ -132,9 +141,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
         style={zoom.videoStyle}
         overlay={(hostId) => (
           <>
-            <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
-              <Radio className="size-3" /> LIVE
-            </span>
+            <LiveBadge />
             <span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white backdrop-blur">
               <MonitorUp className="size-3.5" />
               {hostId === undefined ? "Shared screen" : `${nameFor(hostId)}'s screen`}
@@ -190,9 +197,7 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
         className={cn("absolute inset-0 size-full object-contain", laser && "cursor-crosshair")}
       />
       <LaserDots video={ref} hostId={me} nameFor={nameFor} me={me} />
-      <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
-        <Radio className="size-3" /> LIVE
-      </span>
+      <LiveBadge />
       <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-black/60 p-1.5 text-white backdrop-blur">
         <span className="flex items-center gap-1.5 px-1.5 text-xs font-medium">
           <MonitorUp className="size-3.5 text-brand-text" /> You're sharing your screen
@@ -298,22 +303,12 @@ function StageButton({
 export function CallStage() {
   const info = useCallInfo();
   const ws = useConnection((s) => s.ws);
-  const {
-    sharing,
-    speaking,
-    muted,
-    deafened,
-    remoteScreen,
-    toggleMute,
-    toggleDeafen,
-    toggleShare,
-    leave,
-  } = useCalls();
+  const { sharing, muted, deafened, remoteScreen, toggleMute, toggleDeafen, toggleShare } =
+    useCalls();
   const setStageOpen = useUi((s) => s.setStageOpen);
   if (!info) return null;
   const { call, ringing, joined } = info;
   const me = myId();
-  const someoneElseSharing = call.sharingUserIds.some((id) => id !== me);
   const hasScreen = remoteScreen !== null || sharing;
 
   const person = (id: bigint, small?: boolean) => (
@@ -323,7 +318,7 @@ export function CallStage() {
       small={small}
       ringing={ringing && id !== me}
       muted={id === me && (muted || deafened)}
-      speaking={!ringing && speaking.includes(id) && !(id === me && (muted || deafened))}
+      speaking={info.isSpeaking(id)}
     />
   );
 
@@ -396,7 +391,7 @@ export function CallStage() {
           <StageButton
             label={sharing ? "Stop sharing" : "Share screen"}
             active={sharing}
-            disabled={!ws || !joined || (!sharing && someoneElseSharing)}
+            disabled={!info.canShare}
             onClick={() => ws && void toggleShare(ws)}
           >
             <MonitorUp className="size-5" />
@@ -407,11 +402,7 @@ export function CallStage() {
             danger
             wide
             disabled={!ws}
-            onClick={() => {
-              if (!ws) return;
-              void leave(ws);
-              setStageOpen(false);
-            }}
+            onClick={info.hangUp}
           >
             <PhoneOff className="size-5" />
           </StageButton>
@@ -445,11 +436,7 @@ export function StreamPip() {
         <RemoteVideo
           ws={ws}
           className="aspect-video w-full object-contain"
-          overlay={() => (
-            <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
-              <Radio className="size-3" /> LIVE
-            </span>
-          )}
+          overlay={() => <LiveBadge />}
         />
         <div className="absolute top-2 right-2 flex gap-1 opacity-80 transition-opacity group-hover/pip:opacity-100 focus-within:opacity-100">
           <button

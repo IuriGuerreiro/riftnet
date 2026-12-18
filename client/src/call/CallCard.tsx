@@ -14,7 +14,7 @@ import { IconButton } from "@/components/ui/button";
 import { useNameFor } from "@/features/session/useRealtime";
 import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
-import { myId, useCalls } from "@/stores/calls";
+import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
@@ -53,16 +53,14 @@ export function SpeakingAvatar({
 export function CallCard() {
   const info = useCallInfo();
   const ws = useConnection((s) => s.ws);
-  const { sharing, speaking, muted, deafened, error, audioError, leave, toggleShare } = useCalls();
+  const { sharing, error, audioError, toggleShare } = useCalls();
   const { stageOpen, setStageOpen } = useUi();
   const nameFor = useNameFor();
   const go = useOpenPlace();
   const [mixer, setMixer] = useState(false);
   const stats = useCallStats(info?.joined ?? false);
   if (!info) return null;
-  const { call, ringing, connecting, joined } = info;
-  const me = myId();
-  const someoneElseSharing = call.sharingUserIds.some((id) => id !== me);
+  const { call, ringing, connecting, joined, someoneElseSharing } = info;
 
   const tone = ringing
     ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
@@ -126,10 +124,7 @@ export function CallCard() {
       <div className="mt-2.5 flex items-center gap-1.5">
         {shown.map((id) => (
           <span key={id.toString()} title={nameFor(id)}>
-            <SpeakingAvatar
-              userId={id}
-              speaking={!ringing && speaking.includes(id) && !(id === me && (muted || deafened))}
-            />
+            <SpeakingAvatar userId={id} speaking={info.isSpeaking(id)} />
           </span>
         ))}
         {extra > 0 && (
@@ -166,7 +161,7 @@ export function CallCard() {
         <button
           type="button"
           aria-pressed={sharing}
-          disabled={!ws || !joined || (!sharing && someoneElseSharing)}
+          disabled={!info.canShare}
           title={!sharing && someoneElseSharing ? "Someone else is sharing" : undefined}
           onClick={() => ws && void toggleShare(ws)}
           className={cn(
@@ -182,11 +177,7 @@ export function CallCard() {
         <IconButton
           label={ringing ? "Cancel call" : "Leave call"}
           disabled={!ws}
-          onClick={() => {
-            if (!ws) return;
-            void leave(ws);
-            setStageOpen(false);
-          }}
+          onClick={info.hangUp}
           className="grid size-8 shrink-0 place-items-center rounded-lg bg-danger-fill/15 text-destructive transition-colors hover:bg-danger-fill hover:text-white"
         >
           <PhoneOff className="size-4" />
