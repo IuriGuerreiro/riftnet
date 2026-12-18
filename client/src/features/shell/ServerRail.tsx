@@ -11,6 +11,7 @@ import { cn } from "@/lib/utils";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 import { useChat } from "@/stores/chat";
 import { useFriends } from "@/stores/friends";
+import { useUi } from "@/stores/ui";
 
 function RailTile({
   label,
@@ -62,6 +63,7 @@ const railButton =
 export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
   const { server } = useSearch({ from: "__root__", select: readWorkspaceSearch });
   const navigate = useNavigate({ from: "/" });
+  const setCallView = useUi((s) => s.setCallView);
   const servers = useMyServers();
   const [creating, setCreating] = useState(false);
   const unread = useChat((s) =>
@@ -79,7 +81,10 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
         label="Home"
         active={home}
         count={unread + pending}
-        onClick={() => void navigate({ search: {} })}
+        onClick={() => {
+          setCallView("minimized");
+          void navigate({ search: {} });
+        }}
       >
         <span
           className={cn(

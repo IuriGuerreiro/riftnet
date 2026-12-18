@@ -3,9 +3,8 @@ import { Phone, PhoneOff } from "lucide-react";
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui/button";
+import { useOpenPlace } from "@/features/shell/useOpen";
 import { useCalls } from "@/stores/calls";
-import { useChat } from "@/stores/chat";
-import { useUi } from "@/stores/ui";
 
 export function IncomingCall({
   ws,
@@ -15,8 +14,7 @@ export function IncomingCall({
   callerName: (id: bigint) => string;
 }) {
   const { incoming, accept, decline } = useCalls();
-  const showChat = useUi((s) => s.showChat);
-  const setStageOpen = useUi((s) => s.setStageOpen);
+  const go = useOpenPlace();
   if (!incoming || !ws) return null;
   const name = callerName(incoming.callerId);
 
@@ -43,12 +41,8 @@ export function IncomingCall({
           variant="default"
           className="bg-success text-ink hover:bg-success/85"
           onClick={() => {
-            const conversationId = incoming.conversationId;
-            void accept(ws).then(() => {
-              void useChat.getState().select(ws, conversationId);
-              showChat();
-              setStageOpen(true);
-            });
+            void accept(ws);
+            go.call(incoming.conversationId);
           }}
         >
           <Phone /> Answer

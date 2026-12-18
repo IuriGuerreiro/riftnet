@@ -1,7 +1,7 @@
 import { useSearch } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { CallCard } from "@/call/CallCard";
+import { CallCard, MobileCallBar } from "@/call/CallCard";
 import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
 import { ControlBanner } from "@/call/SharePlay";
@@ -53,18 +53,28 @@ export function HomePage() {
   const nameFor = useNameFor();
   const [settings, setSettings] = useState<SettingsTab | null>(null);
   const [creating, setCreating] = useState<NewConversation | null>(null);
-  const [nav, setNav] = useState(false);
+  const { navOpen: nav, setNavOpen: setNav, callView, setCallView } = useUi();
   const [palette, setPalette] = useState(false);
   const selected = useChat((s) => s.selected);
   const call = useCalls((s) => s.call);
-  const stageOpen = useUi((s) => s.stageOpen);
-  const setStageOpen = useUi((s) => s.setStageOpen);
-  const inCall = useCalls((s) => s.current !== null);
-  const showStage = stageOpen && inCall;
+  const callConversation = useCalls((s) => s.current?.conversationId);
+  const showStage =
+    callView !== "minimized" &&
+    callConversation !== undefined &&
+    callConversation === selected &&
+    view === "chat" &&
+    !server &&
+    !invite;
+  const split = showStage && callView === "split";
   useEffect(() => {
-    if (!inCall) setStageOpen(false);
-  }, [inCall, setStageOpen]);
-  const callTarget = !server && !invite && view === "chat" && ws ? selected : null;
+    if (callConversation === undefined) setCallView("minimized");
+  }, [callConversation, setCallView]);
+  useEffect(() => {
+    if (server || invite) setCallView("minimized");
+  }, [server, invite, setCallView]);
+  const openVoiceSettings = () => setSettings("Voice and audio");
+  const callTarget =
+    callConversation === undefined && !server && !invite && view === "chat" && ws ? selected : null;
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -112,7 +122,7 @@ export function HomePage() {
           callTarget !== null && ws
             ? () => {
                 void call(ws, callTarget);
-                setStageOpen(true);
+                setCallView("split");
               }
             : undefined
         }
@@ -135,21 +145,35 @@ export function HomePage() {
             <HomeSidebar onNew={setCreating} />
           )}
           <div className="mx-2 mb-2 overflow-hidden rounded-xl bg-surface-1 ring-1 ring-white/[0.06] ring-inset">
-            <CallCard />
+            {!showStage && <CallCard />}
             <UserBar onSettings={setSettings} />
           </div>
         </aside>
         <main
           id="chat"
           tabIndex={-1}
-          className="relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none max-md:ml-0"
+          className={cn(
+            "relative mr-2 mb-2 flex min-w-0 flex-1 overflow-hidden rounded-xl border border-white/[0.06] bg-background shadow-[inset_0_1px_0_rgba(255,255,255,0.04)] outline-none",
+            split ? "max-[1120px]:flex-col" : "max-md:flex-col",
+          )}
         >
-          {showStage ? (
-            <CallStage />
-          ) : (server ?? invite) ? (
+          {!showStage && callConversation !== undefined && <MobileCallBar />}
+          {showStage && <CallStage onVoiceSettings={openVoiceSettings} />}
+          {(server ?? invite) ? (
             <ServerPanel />
           ) : view === "chat" && selected !== null ? (
-            <ChatPane />
+            <div
+              role={split ? "complementary" : undefined}
+              aria-label={split ? "Call chat" : undefined}
+              className={cn(
+                "flex min-h-0 min-w-0 flex-1 flex-col",
+                showStage && !split && "hidden",
+                split &&
+                  "border-border max-[1120px]:border-t min-[1120px]:w-[clamp(360px,29vw,460px)] min-[1120px]:flex-none min-[1120px]:border-l",
+              )}
+            >
+              <ChatPane inCall={showStage} />
+            </div>
           ) : (
             <Welcome onOpenNav={() => setNav(true)} />
           )}

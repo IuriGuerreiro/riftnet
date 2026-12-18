@@ -8,10 +8,12 @@ import { localScreenTrack, myId } from "@/stores/calls";
 import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 
+import { useAudioSettings } from "./audioPreferences";
 import { useClips } from "./clips";
 
 export function ClipControls({ conversationId }: { conversationId: bigint }) {
   const { enabled, capturing, preview, enable, disable, capture } = useClips();
+  const clipSeconds = useAudioSettings((s) => s.clipSeconds);
   return (
     <>
       <button
@@ -20,7 +22,7 @@ export function ClipControls({ conversationId }: { conversationId: bigint }) {
         title={
           enabled
             ? "Stop keeping recent footage"
-            : "Keep the last minute of your screen on this device so you can clip it. Video only, no voice."
+            : `Keep at least the last ${clipSeconds} seconds of your screen on this device so you can clip it. Video only, no voice.`
         }
         onClick={() => (enabled ? disable() : enable(localScreenTrack()))}
         className={cn(

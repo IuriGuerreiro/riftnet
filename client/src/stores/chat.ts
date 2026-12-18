@@ -414,12 +414,15 @@ const chat = combine(initialChat, (set, get) => {
       text: string,
       attachmentIds: bigint[] = [],
       to?: bigint,
+      reply?: bigint,
     ) => {
       const conversationId = to ?? get().selected;
       if (!conversationId || (!text.trim() && !attachmentIds.length)) return;
-      const ownChat = to === undefined;
-      const replyTo = ownChat ? (get().replyingTo ?? undefined) : undefined;
-      if (ownChat) set({ replyingTo: null });
+      const wanted = to === undefined ? (get().replyingTo ?? undefined) : reply;
+      if (wanted !== undefined && get().replyingTo === wanted) set({ replyingTo: null });
+      const originalDeleted =
+        wanted !== undefined && get().deleted[key(conversationId)]?.includes(wanted) === true;
+      const replyTo = originalDeleted ? undefined : wanted;
       await deliver(ws, conversationId, {
         id: 0n,
         nonce: crypto.randomUUID(),

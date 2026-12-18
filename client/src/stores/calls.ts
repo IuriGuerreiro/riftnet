@@ -113,6 +113,15 @@ export function peerConnection() {
   return pc;
 }
 
+export function voiceReceiver(userId: bigint) {
+  return pc?.getReceivers().find(({ track }) => {
+    const identity = remoteTrackId.exec(track.id);
+    return (
+      track.readyState === "live" && identity?.[1] === "voice" && identity[2] === userId.toString()
+    );
+  });
+}
+
 export function activeAudioDevices() {
   return {
     input: mic?.input.label,
@@ -314,6 +323,7 @@ export const useCalls = create<CallsState>((set, get) => {
       if (state === "disconnected" || state === "failed" || state === "closed")
         hostLost("Remote control ended: connection lost");
       if (state === "connected") set({ joined: true });
+      if (state === "disconnected") set({ joined: false });
       if (state === "failed") set({ error: "Audio connection failed", joined: false });
     };
     const offer = await pc.createOffer();

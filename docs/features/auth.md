@@ -1,18 +1,32 @@
 # Accounts and sessions
 
-The login screen lets you sign in or create an account. New accounts choose a username before entering the app.
+## How it works
 
-## Check registration and logout
+Riftnet manages accounts directly in its own API using email and password. New accounts pick a unique username on first sign-in. Each login creates a per-device session that refreshes automatically in the background, and you can view or revoke other signed-in devices from settings.
 
-Use a fresh test email and a local app instance connected to the real API.
+What is supported today:
 
-1. On the login screen, choose **No account? Register**. Register with a fresh test email.
-2. Enter a username and choose **Continue**. Confirm the app opens and shows your account in the sidebar.
-3. Log out. Confirm the app returns to the login screen.
-4. Try signing in with the wrong password. Confirm the app shows an error. Sign in with the correct password and confirm the app opens without asking for a username again.
+- **Registration and sign-in:** Email and password (8 to 128 characters, requiring uppercase, lowercase, a digit, and a symbol).
+- **Email verification:** Sends a 6-digit code over SMTP (or logs it in local dev if `SMTP_URL` is unset). You can resend codes from **Settings -> Account**. Signing in does not require verifying your email first.
+- **Password change and reset:** Change your password while signed in (signs out other devices), or request a 6-digit reset code if you forgot it (signs out all devices).
+- **Session management:** List active devices and sign out one device or all other devices at once.
 
-## API smoke
+Current limits:
 
-The [auth smoke](../../scripts/smoke-auth.sh) checks API behavior, including user search, refresh token rotation, and refresh rejection after logout. The UI journey covers navigation and messages on screen.
+- No Google or GitHub OAuth sign-in yet.
+- No 2FA (TOTP), passkeys, email change, or self-service account deletion yet.
 
-The default smoke passed on a fresh local stack on 2026-11-19. The optional delayed refresh reuse check and the web journey are pending.
+For technical details on Argon2id hashing, Ed25519 access tokens, and refresh-token rotation, see [docs/architecture/identity-auth.md](../architecture/identity-auth.md).
+
+## Verify registration and logout
+
+Use a fresh test email and a local client connected to the real API.
+
+1. On the login screen, choose **No account? Register** and sign up with a fresh test email.
+2. Pick a username and choose **Continue**. Confirm the app opens and shows your account in the sidebar.
+3. Log out and confirm the app returns to the login screen.
+4. Try signing in with the wrong password and confirm an error appears. Sign in with the correct password and confirm the app opens directly without asking for a username again.
+
+## API smoke check
+
+Run [scripts/smoke-auth.sh](../../scripts/smoke-auth.sh) against a local stack to verify registration, login, wrong-password handling, forged token rejection, user search, refresh token rotation, stolen-token reuse detection, and logout.

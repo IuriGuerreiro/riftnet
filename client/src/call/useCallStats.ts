@@ -2,6 +2,12 @@ import { useEffect, useState } from "react";
 
 import { peerConnection } from "../stores/calls";
 
+const POOR_RTT_MS = 200;
+
+function latency(rtt: number | null) {
+  return rtt === null ? "Connected" : `${rtt} ms`;
+}
+
 export function useCallStats(active: boolean) {
   const [info, setInfo] = useState("");
   const [rtt, setRtt] = useState<number | null>(null);
@@ -22,7 +28,7 @@ export function useCallStats(active: boolean) {
     }
     const t = setInterval(async () => {
       const stats = await peerConnection()?.getStats();
-      let rtt = 0;
+      let rtt: number | null = null;
       let got = 0;
       let lost = 0;
       let video = "";
@@ -43,8 +49,8 @@ export function useCallStats(active: boolean) {
         qualityLimitationReason?: string;
       }
       stats?.forEach((r: Stat) => {
-        if (r.type === "candidate-pair" && r.nominated)
-          rtt = Math.round((r.currentRoundTripTime ?? 0) * 1000);
+        if (r.type === "candidate-pair" && r.nominated && r.currentRoundTripTime !== undefined)
+          rtt = Math.round(r.currentRoundTripTime * 1000);
         if (r.type === "inbound-rtp" && r.kind === "audio") {
           got += r.packetsReceived ?? 0;
           lost += r.packetsLost ?? 0;
@@ -61,7 +67,7 @@ export function useCallStats(active: boolean) {
         }
       });
       setRtt(rtt);
-      setInfo(`${rtt} ms · ${got} in · ${lost} lost${video ? ` · ${video}` : ""}`);
+      setInfo(`${latency(rtt)} · ${got} in · ${lost} lost${video ? ` · ${video}` : ""}`);
     }, 1000);
     return () => {
       clearInterval(t);
@@ -69,5 +75,5 @@ export function useCallStats(active: boolean) {
       setRtt(null);
     };
   }, [active]);
-  return { info, rtt };
+  return { info, rtt, latency: latency(rtt), weak: rtt !== null && rtt > POOR_RTT_MS };
 }
