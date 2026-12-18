@@ -6,6 +6,7 @@ use protocol::v1::{self, envelope::Payload};
 
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::common::window::Windows;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::repository::BlockRepo;
 
@@ -19,7 +20,7 @@ pub struct TypingService {
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     last_sent: Mutex<HashMap<(i64, i64), Instant>>,
-    ingress: Mutex<HashMap<i64, (Instant, u32)>>,
+    ingress: Windows<i64>,
 }
 
 impl TypingService {
@@ -33,7 +34,7 @@ impl TypingService {
             blocks,
             events,
             last_sent: Mutex::new(HashMap::new()),
-            ingress: Mutex::new(HashMap::new()),
+            ingress: Windows::default(),
         }
     }
 
@@ -48,12 +49,9 @@ impl TypingService {
         }
         let conversation = self
             .conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })?;
+            .ok_or_else(ApiError::conversation_not_found)?;
 
         if !self.allow(me, conversation_id, now) {
             return Ok(());
@@ -73,23 +71,14 @@ impl TypingService {
             conversation_id: conversation_id as u64,
             user_id: me as u64,
         });
-        if let Err(e) = self.events.push(&others, payload).await {
-            tracing::warn!(error = %e, "typing push failed");
-        }
+        self.events
+            .notify(&others, payload, "typing push failed")
+            .await;
         Ok(())
     }
 
     fn ingress_allowed(&self, me: i64, now: Instant) -> bool {
-        let mut ingress = self.ingress.lock().expect("typing mutex poisoned");
-        if ingress.len() > 10_000 {
-            ingress.retain(|_, (start, _)| now.saturating_duration_since(*start) < INGRESS_WINDOW);
-        }
-        let entry = ingress.entry(me).or_insert((now, 0));
-        if now.saturating_duration_since(entry.0) >= INGRESS_WINDOW {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        entry.1 <= INGRESS_LIMIT
+        self.ingress.hit(me, now, INGRESS_WINDOW) <= INGRESS_LIMIT
     }
 
     fn allow(&self, me: i64, conversation_id: i64, now: Instant) -> bool {

@@ -1,5 +1,4 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::snowflake::Snowflake;
@@ -14,6 +13,7 @@ use super::models::{
 use super::repository::{MessageRepo, ReactionRepo};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::common::window::Windows;
 use crate::features::attachments::service::AttachmentLinker;
 use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
@@ -35,7 +35,7 @@ pub const REACTION_WINDOW: Duration = Duration::from_secs(10);
 pub struct MessageService {
     repo: Arc<dyn MessageRepo>,
     reactions: Arc<dyn ReactionRepo>,
-    reaction_rate: Mutex<HashMap<i64, (Instant, u32)>>,
+    reaction_rate: Windows<i64>,
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
@@ -56,7 +56,7 @@ impl MessageService {
         Self {
             repo,
             reactions,
-            reaction_rate: Mutex::new(HashMap::new()),
+            reaction_rate: Windows::default(),
             conversations,
             blocks,
             events,
@@ -421,16 +421,7 @@ impl MessageService {
     }
 
     fn reaction_allowed(&self, me: i64, now: Instant) -> bool {
-        let mut rate = self.reaction_rate.lock().expect("reaction mutex poisoned");
-        if rate.len() > 10_000 {
-            rate.retain(|_, (start, _)| now.saturating_duration_since(*start) < REACTION_WINDOW);
-        }
-        let entry = rate.entry(me).or_insert((now, 0));
-        if now.saturating_duration_since(entry.0) >= REACTION_WINDOW {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        entry.1 <= REACTION_LIMIT
+        self.reaction_rate.hit(me, now, REACTION_WINDOW) <= REACTION_LIMIT
     }
 
     async fn sign_previews(&self, messages: &mut [Message]) {
@@ -444,9 +435,9 @@ impl MessageService {
     }
 
     async fn push(&self, member_ids: &[i64], payload: Payload) {
-        if let Err(err) = self.events.push(member_ids, payload).await {
-            tracing::warn!(error = %err, "live delivery failed");
-        }
+        self.events
+            .notify(member_ids, payload, "live delivery failed")
+            .await;
     }
 
     // WARN: same error for missing and not-a-member, so we never reveal which conversations exist.
@@ -456,12 +447,9 @@ impl MessageService {
         conversation_id: i64,
     ) -> Result<ConversationRecord, ApiError> {
         self.conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })
+            .ok_or_else(ApiError::conversation_not_found)
     }
 
     async fn writable_conversation(

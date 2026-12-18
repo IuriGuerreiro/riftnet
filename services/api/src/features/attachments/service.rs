@@ -309,9 +309,8 @@ impl AttachmentService {
         conversation_id: i64,
     ) -> Result<ConversationRecord, ApiError> {
         self.conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
             .ok_or(ApiError::NotFound)
     }
 

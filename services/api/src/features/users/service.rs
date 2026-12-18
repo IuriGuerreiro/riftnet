@@ -249,9 +249,9 @@ impl UserService {
         let payload = Payload::UserUpdated(UserUpdated {
             user: Some(user.into()),
         });
-        if let Err(err) = self.events.push(&receivers, payload).await {
-            tracing::warn!(error = %err, "profile push failed");
-        }
+        self.events
+            .notify(&receivers, payload, "profile push failed")
+            .await;
     }
 
     #[tracing::instrument(name = "users.search", skip_all, fields(user.id = me))]

@@ -19,6 +19,13 @@ pub trait ConversationRepo: Send + Sync {
     ) -> Result<ConversationRecord, RepoError>;
     async fn list_for_user(&self, user_id: i64) -> Result<Vec<ConversationRecord>, RepoError>;
     async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError>;
+    async fn get_for_member(
+        &self,
+        id: i64,
+        me: i64,
+    ) -> Result<Option<ConversationRecord>, RepoError> {
+        Ok(self.get(id).await?.filter(|c| c.member_ids.contains(&me)))
+    }
     async fn next_seq(&self, id: i64) -> Result<i64, RepoError>;
     async fn next_message_seq(&self, id: i64, _at_ms: i64) -> Result<i64, RepoError> {
         self.next_seq(id).await

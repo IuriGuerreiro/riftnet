@@ -16,6 +16,12 @@ pub trait EventBus: Send + Sync {
             .await
     }
 
+    async fn notify(&self, user_ids: &[i64], payload: Payload, failure: &'static str) {
+        if let Err(error) = self.push(user_ids, payload).await {
+            tracing::warn!(%error, "{failure}");
+        }
+    }
+
     async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()>;
     async fn subscribe_user(&self, user_id: i64) -> anyhow::Result<BoxStream<'static, Bytes>>;
 

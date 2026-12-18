@@ -46,12 +46,9 @@ impl CallService {
     pub async fn start(self: &Arc<Self>, me: i64, conversation_id: i64) -> Result<Call, ApiError> {
         let conversation = self
             .conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })?;
+            .ok_or_else(ApiError::conversation_not_found)?;
         guard::check_dm(&*self.blocks, me, &conversation).await?;
 
         let call = Call {
@@ -454,9 +451,9 @@ impl CallService {
     }
 
     async fn push(&self, user_ids: &[i64], payload: Payload) {
-        if let Err(e) = self.events.push(user_ids, payload).await {
-            tracing::warn!(error = %e, "call push failed");
-        }
+        self.events
+            .notify(user_ids, payload, "call push failed")
+            .await;
     }
 }
 

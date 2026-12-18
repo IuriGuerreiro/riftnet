@@ -154,9 +154,8 @@ impl SafetyService {
     ) -> Result<(), ApiError> {
         let bad = || ApiError::bad_request("message_not_found", "message not found");
         self.conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(bad)?;
         self.messages
             .get(conversation_id, message_id)
@@ -185,8 +184,8 @@ impl SafetyService {
             user: Some(about.into()),
             blocked,
         });
-        if let Err(err) = self.events.push(&[me], payload).await {
-            tracing::warn!(error = %err, "block push failed");
-        }
+        self.events
+            .notify(&[me], payload, "block push failed")
+            .await;
     }
 }

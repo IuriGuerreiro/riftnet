@@ -1,12 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::common::error::ApiError;
+use crate::common::window::Windows;
 
 #[derive(Default)]
 pub struct RateLimiter {
-    windows: Mutex<HashMap<String, (Instant, u32)>>,
+    windows: Windows<String>,
     disabled: bool,
 }
 
@@ -33,53 +32,25 @@ impl RateLimiter {
     }
 
     pub fn check(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
-        if self.disabled {
+        if self.disabled || self.windows.hit(key.to_string(), Instant::now(), window) <= limit {
             return Ok(());
         }
-        let mut windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        let now = Instant::now();
-
-        if windows.len() > 10_000 {
-            windows.retain(|_, (start, _)| now.duration_since(*start) < window);
-        }
-
-        let entry = windows.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= window {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        if entry.1 > limit {
-            limited(key);
-            return Err(ApiError::TooManyRequests);
-        }
-        Ok(())
+        limited(key);
+        Err(ApiError::TooManyRequests)
     }
 
     pub fn ensure_below(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
-        if self.disabled {
+        if self.disabled || self.windows.count(&key.to_string(), Instant::now(), window) < limit {
             return Ok(());
         }
-        let windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        match windows.get(key) {
-            Some((start, count)) if start.elapsed() < window && *count >= limit => {
-                limited(key);
-                Err(ApiError::TooManyRequests)
-            }
-            _ => Ok(()),
-        }
+        limited(key);
+        Err(ApiError::TooManyRequests)
     }
 
     pub fn record(&self, key: &str, window: Duration) {
-        if self.disabled {
-            return;
+        if !self.disabled {
+            self.windows.hit(key.to_string(), Instant::now(), window);
         }
-        let mut windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        let now = Instant::now();
-        let entry = windows.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= window {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
     }
 }
 

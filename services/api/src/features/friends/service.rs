@@ -218,9 +218,9 @@ impl FriendService {
             user: Some(about.into()),
             state: v1::FriendState::from(state) as i32,
         });
-        if let Err(err) = self.events.push(&[receiver], payload).await {
-            tracing::warn!(error = %err, "friend push failed");
-        }
+        self.events
+            .notify(&[receiver], payload, "friend push failed")
+            .await;
     }
 }
 

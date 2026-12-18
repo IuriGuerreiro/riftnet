@@ -128,9 +128,9 @@ impl ConversationService {
             unread_count: state.unread_count,
         });
         // INVARIANT: only `me`. Sending this to other members would be a "seen" receipt.
-        if let Err(err) = self.events.push(&[me], payload).await {
-            tracing::warn!(error = %err, "read state push failed");
-        }
+        self.events
+            .notify(&[me], payload, "read state push failed")
+            .await;
         Ok(state)
     }
 
@@ -341,9 +341,9 @@ impl ConversationService {
             let payload = Payload::ConversationUpdated(v1::ConversationUpdated {
                 conversation: Some((&conversation).into()),
             });
-            if let Err(err) = self.events.push(notify, payload).await {
-                tracing::warn!(error = %err, "conversation push failed");
-            }
+            self.events
+                .notify(notify, payload, "conversation push failed")
+                .await;
         }
         Ok(conversation)
     }
@@ -387,7 +387,7 @@ impl ConversationService {
 }
 
 fn not_found() -> ApiError {
-    ApiError::bad_request("conversation_not_found", "conversation not found")
+    ApiError::conversation_not_found()
 }
 
 fn sort_newest_first(records: &mut [ConversationRecord]) {
