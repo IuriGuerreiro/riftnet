@@ -15,7 +15,10 @@ function dedicated() {
 
 // WARN: laptops with two graphics cards otherwise capture and encode on the integrated one.
 export function applyGraphicsPreference() {
-  if (dedicated()) app.commandLine.appendSwitch("force_high_performance_gpu");
+  if (!dedicated()) return;
+  app.commandLine.appendSwitch("force_high_performance_gpu");
+  // WARN: without this NVIDIA's encoder refuses to start on two-card laptops, and Chromium encodes on the integrated card.
+  process.env.SHIM_MCCOMPAT ??= "0x800000001";
 }
 
 export function graphicsCommands() {

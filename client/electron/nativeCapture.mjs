@@ -15,7 +15,10 @@ export function stopCapture() {
 function target(source) {
   const [kind, id] = source.id.split(":");
   if (kind === "window") return { window: id };
-  const display = screen.getAllDisplays().find((d) => String(d.id) === source.display_id);
+  const displays = screen.getAllDisplays();
+  // INVARIANT: with several monitors and no id, do not guess; the wrong screen could be shared.
+  const unnamed = !source.display_id && displays.length === 1;
+  const display = unnamed ? displays[0] : displays.find((d) => String(d.id) === source.display_id);
   return display ? { monitor: screen.dipToScreenRect(null, display.bounds) } : null;
 }
 
@@ -27,8 +30,6 @@ function send(native, frame, texture) {
       textureInfo: {
         pixelFormat: "bgra",
         codedSize: { width, height },
-        // WARN: H.264 needs even dimensions.
-        visibleRect: { x: 0, y: 0, width: width - (width % 2), height: height - (height % 2) },
         colorSpace: COLOR,
         timestamp,
         handle: { ntHandle: handle },
@@ -53,7 +54,8 @@ export async function startCapture(source, fps, frame) {
   if (!where) return false;
   stopCapture();
   const current = session;
-  const { gpuDevice } = await app.getGPUInfo("basic");
+  // WARN: "basic" never marks a card as active, and a texture from the wrong card freezes the share.
+  const { gpuDevice } = await app.getGPUInfo("complete");
   const gpu = gpuDevice.find((d) => d.active) ?? gpuDevice[0];
   if (current !== session || !gpu) return false;
   try {
