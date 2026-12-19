@@ -202,9 +202,9 @@ footer svg {
 }
 .hero:before {
   background:
-    linear-gradient(to bottom, transparent 83%, var(--ink)),
-    linear-gradient(110deg, #150c29a6 18%, #150c2922 60%),
-    url(/brand/valley.webp) center bottom / 100% 100% no-repeat;
+    linear-gradient(to bottom, transparent 84%, var(--ink)),
+    linear-gradient(110deg, #150c298c 18%, #150c2912 60%),
+    url(/brand/valley.svg) center bottom / 100% 100% no-repeat;
 }
 .hero:after {
   background:
@@ -358,6 +358,17 @@ h1 span {
 .zoom img {
   width: 100%;
 }
+.streaks {
+  display: none;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  stroke: #fff9dc;
+  stroke-width: 3;
+  stroke-dasharray: 100 530;
+  opacity: 0;
+}
 .stats {
   position: absolute;
   inset: 2.45cqw auto auto 2.45cqw;
@@ -503,13 +514,6 @@ h1 span {
   bottom: -10%;
   transform: rotate(5deg);
 }
-.loopi-accents {
-  position: absolute;
-  width: 100%;
-  height: auto;
-  overflow: visible;
-  color: var(--pink);
-}
 .spark {
   position: absolute;
   height: auto;
@@ -635,7 +639,7 @@ details[open] {
 .examples {
   background:
     linear-gradient(130deg, #55309699, #26135344),
-    url(/brand/valley.webp) 75% bottom / cover;
+    url(/brand/valley.svg) 75% bottom / cover;
   aspect-ratio: 1.36;
   border-radius: 32px;
   box-shadow: inset 0 0 0 1px var(--line);
@@ -667,8 +671,8 @@ details[open] {
 .laser {
   pointer-events: none;
   position: absolute;
-  top: var(--y, 48%);
-  left: var(--x, 58%);
+  top: 58%;
+  left: 64.5%;
   transform: translate(-50%, -50%);
   width: 14px;
   height: 14px;
@@ -777,7 +781,7 @@ details[open] {
   padding: clamp(40px, 5vw, 80px);
   background:
     linear-gradient(110deg, #3b1883 12%, #6827dbad 60%, #a867ff29),
-    url(/brand/valley.webp) center bottom / cover;
+    url(/brand/valley.svg) center bottom / cover;
   border-radius: 32px;
 }
 .source div {
@@ -945,7 +949,7 @@ footer .brand {
     background:
       linear-gradient(transparent 88%, var(--ink)),
       linear-gradient(#110a26 45%, #16082933 68%, transparent),
-      url(/brand/valley.webp) center bottom / auto 71% no-repeat;
+      url(/brand/valley.svg) center bottom / 180% 71% no-repeat;
   }
   .hero:after {
     background:
@@ -1047,7 +1051,7 @@ footer .brand {
     background-size:
       100% 100%,
       100% 100%,
-      auto 57%;
+      184% 57%;
   }
   .actions {
     font-size: clamp(13px, 3.72vw, 16px);
@@ -1099,6 +1103,21 @@ footer .brand {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .streaks {
+    display: block;
+    animation: rush 0.85s ease-in 5;
+  }
+  @keyframes rush {
+    from {
+      stroke-dashoffset: 100;
+    }
+    40% {
+      opacity: 0.8;
+    }
+    to {
+      stroke-dashoffset: -365;
+    }
+  }
   .loopi {
     animation: arrive 0.8s cubic-bezier(0.3, 1.52, 0.46, 1) both;
     transition: transform 0.45s cubic-bezier(0.3, 1.52, 0.46, 1);

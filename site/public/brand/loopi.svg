@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 300 266">
+  <style>
+    #wave { display: none }
+    #wave:target { display: inline }
+    #wave:target ~ #game { display: none }
+    .ink { stroke: #241141; stroke-width: 5; stroke-linejoin: round; stroke-linecap: round }
+    .light { fill: none; stroke: #f7efff; stroke-width: 5; stroke-linecap: round }
+  </style>
+  <defs>
+    <g id="rift" transform="rotate(-6 150 220)">
+      <path class="ink" fill="#8440ff" d="M12 216Q57 180 134 181l-4-10q44 1 77 13l-12 5q65 7 96 29l-32 8 8 6q-32 16-123 22l13-10q-50 13-118-6l12-9z"/>
+      <path fill="#ff75dc" d="M29 215Q88 173 229 200l-12 4q43 5 58 13l-27 7 7 5q-40 14-91 18l15-12q-54 15-125 2l12-9z"/>
+      <ellipse cx="153" cy="216" rx="104" ry="19" fill="#351461"/>
+    </g>
+    <g id="loop">
+      <path d="M146 78C146 18 179 8 196 21C213 34 197 56 184 46C180 43 180 38 182 36" fill="none" stroke="#241141" stroke-width="23" stroke-linecap="round"/>
+      <path d="M146 78C146 18 179 8 196 21C213 34 197 56 184 46C180 43 180 38 182 36" fill="none" stroke="#ff6bd6" stroke-width="13" stroke-linecap="round"/>
+      <path class="light" d="M164 24q6-7 16-8"/>
+    </g>
+    <g id="body">
+      <path class="ink" fill="#a081f1" d="M68 165C68 109 98 72 150 72s84 41 84 93c0 49-36 64-84 64s-82-15-82-64Z"/>
+      <path fill="#d2bdff" d="M72 155C75 104 107 75 150 75c39 0 71 30 77 70 3 35-31 63-81 63-51 0-77-20-74-53Z"/>
+      <path class="light" d="M91 117q8-14 21-21m10-5 4-1"/>
+    </g>
+    <g id="face">
+      <g fill="#ff78c4">
+        <ellipse cx="-47" cy="13" rx="12" ry="7" transform="rotate(-10 -47 13)"/>
+        <ellipse cx="47" cy="13" rx="12" ry="7" transform="rotate(-10 47 13)"/>
+      </g>
+      <g fill="#241141">
+        <ellipse cx="-30" rx="7" ry="9"/>
+        <ellipse cx="30" rx="7" ry="9"/>
+        <path d="M-14 8Q0 11 14 8C12 34-12 34-14 8Z"/>
+      </g>
+      <g fill="#fff">
+        <circle cx="-32" cy="-3" r="2.25"/><circle cx="28" cy="-3" r="2.25"/>
+      </g>
+      <path fill="#ff79b5" d="M-8 19q6-7 16-2c-2 8-12 10-16 2Z"/>
+    </g>
+    <g id="cheer" fill="none" stroke="#ff84dc" stroke-linecap="round" stroke-width="9">
+      <path d="m0 16 6-16m10 27L34 11M24 42l18-3"/>
+    </g>
+    <g id="ear" class="ink">
+      <rect x="-18" y="-35" width="38" height="70" rx="18" fill="#5825bf"/>
+      <rect x="-7" y="-36" width="39" height="70" rx="19" fill="#964fff"/>
+      <ellipse cx="21" cy="-1" rx="16" ry="30" fill="#ff75d9"/>
+      <ellipse cx="22" cy="-1" rx="8" ry="18" fill="#7c2fff" stroke="none"/>
+      <path class="light" d="M7-28q4-3 8-3"/>
+    </g>
+  </defs>
+
+  <use xlink:href="#rift"/>
+  <g id="wave">
+    <g transform="rotate(-10 150 165) translate(0 -5)">
+      <use xlink:href="#loop" transform="translate(300 0) scale(-1 1)"/>
+      <use xlink:href="#body"/>
+      <path class="ink" fill="#d2bdff" d="M81 148C61 136 17 141 17 164c0 17 32 19 63 8M218 143c8-26 28-46 43-34 19 16-7 58-38 70"/>
+      <path class="light" d="M31 157q5-6 15-7m196-29 5-4"/>
+      <use xlink:href="#face" x="155" y="146"/>
+    </g>
+    <use xlink:href="#cheer" x="230" y="33"/>
+    <path fill="#ff75dc" d="M69 223q55 14 131-7l-6 9 39-9-20 12-39 9 4-8q-61 11-109-6Z"/>
+  </g>
+  <g id="game">
+    <use xlink:href="#cheer" x="233" y="25"/>
+    <g transform="rotate(-8 152 155)">
+      <path class="ink" fill="#9153ff" d="M51 148C41 17 248 7 249 147h-14C230 31 60 41 66 148Z"/>
+      <path class="light" d="M77 81q13-14 27-19"/>
+      <use xlink:href="#loop"/>
+      <use xlink:href="#ear" transform="translate(73 146) rotate(9) scale(-.91 .95)"/>
+      <use xlink:href="#body"/>
+      <use xlink:href="#face" x="136" y="135"/>
+      <use xlink:href="#ear" transform="translate(222 139) rotate(-8)"/>
+      <path fill="none" class="ink" d="M226 160q-4 23-45 19"/>
+      <rect class="ink" x="169" y="170" width="23" height="13" rx="6.5" fill="#7640d7"/>
+    </g>
+    <g transform="rotate(-4 142 213)">
+      <path class="ink" fill="#492392" d="M90 228l7-29q5-20 23-14l9 5h29l8-5q17-6 24 14l9 29q3 19-14 14l-20-18h-40l-17 16q-20 9-18-12Z"/>
+      <path fill="none" stroke="#fb70cd" stroke-width="6" stroke-linejoin="round" d="M103 196q8-11 20-1l6 5h28l11-8q10-4 16 5"/>
+      <path d="M120 210h12m-6-6v12" fill="none" class="ink"/>
+      <circle cx="161" cy="211" r="4" fill="#ff75d9"/>
+      <circle cx="170" cy="204" r="3.5" fill="#a993ff"/>
+      <path class="ink" fill="#d2bdff" d="M92 186c-17-2-29 5-29 21 0 22 34 31 46 16 11-14-2-33-17-32m96-2c15-11 37-3 36 16-2 24-37 33-46 16-7-13 1-24 13-26"/>
+      <path class="light" d="M72 202q2-6 10-7m106 10 5-3"/>
+    </g>
+  </g>
+</svg>
