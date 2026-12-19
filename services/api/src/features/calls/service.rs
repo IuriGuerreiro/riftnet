@@ -1364,6 +1364,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn watch_together_survives_switching_to_p2p_and_back() {
+        let (svc, id) = joined_dm().await;
+        let load = WatchAction::Load {
+            video_id: "dQw4w9WgXcQ".into(),
+            position_ms: 30_000,
+        };
+        let video = svc.watch(ALICE, 10, id, load).await.unwrap().watch.unwrap();
+        let request_id = ask_p2p(&svc, id).await;
+        let direct = svc
+            .p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        assert_eq!(direct.watch.as_ref(), Some(&video));
+
+        let paused = svc
+            .watch(
+                BOB,
+                20,
+                id,
+                WatchAction::Pause {
+                    position_ms: 42_000,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(paused.p2p, direct.p2p);
+        let relayed = svc
+            .p2p(ALICE, 10, id, P2pAction::Stop { request_id })
+            .await
+            .unwrap();
+        assert_eq!(relayed.p2p, None);
+        let watch = relayed.watch.unwrap();
+        assert_eq!(watch.video_id, video.video_id);
+        assert!(!watch.playing);
+        assert_eq!(watch.position_ms, 42_000);
+    }
+
+    #[tokio::test]
     async fn p2p_needs_the_other_person_to_accept() {
         let (svc, id) = joined_dm().await;
         let request_id = ask_p2p(&svc, id).await;
