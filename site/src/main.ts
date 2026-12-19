@@ -30,3 +30,34 @@ document.addEventListener("keydown", (event) => {
     menu.focus();
   }
 });
+
+const stage = required(document.querySelector<HTMLElement>(".stage"));
+const tilt = matchMedia(
+  "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+);
+
+function resetTilt() {
+  stage.style.removeProperty("--tilt-x");
+  stage.style.removeProperty("--tilt-y");
+}
+
+stage.addEventListener("pointermove", (event) => {
+  if (!tilt.matches || event.pointerType !== "mouse") return;
+  const { left, top, width, height } = stage.getBoundingClientRect();
+  const axis = (position: number) => String(Math.max(-1, Math.min(1, position * 2 - 1)));
+  stage.style.setProperty("--tilt-x", axis((event.clientX - left) / width));
+  stage.style.setProperty("--tilt-y", axis((event.clientY - top) / height));
+});
+stage.addEventListener("pointerleave", resetTilt);
+tilt.addEventListener("change", resetTilt);
+
+const greeting = required(document.querySelector<HTMLImageElement>(".source img"));
+const observer = new IntersectionObserver(
+  ([entry]) => {
+    if (entry.intersectionRatio < 0.5) return;
+    greeting.src = "/brand/loopi.svg#wave";
+    observer.disconnect();
+  },
+  { threshold: 0.5 },
+);
+observer.observe(greeting);

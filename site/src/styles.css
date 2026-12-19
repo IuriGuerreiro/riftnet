@@ -405,24 +405,18 @@ h1 span {
   height: 32%;
   border-radius: 100px;
   background: currentColor;
-  animation: voice 0.9s ease-in-out alternate 4;
 }
 .wave i:nth-child(2) {
   height: 73%;
-  animation-delay: -0.3s;
+  animation-delay: -0.12s;
 }
 .wave i:nth-child(3) {
   height: 100%;
-  animation-delay: -0.6s;
+  animation-delay: -0.28s;
 }
 .wave i:nth-child(4) {
   height: 55%;
   animation-delay: -0.2s;
-}
-@keyframes voice {
-  to {
-    transform: scaleY(0.35);
-  }
 }
 .control {
   justify-content: center;
@@ -977,35 +971,152 @@ footer .brand {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .game img {
-    animation: track-car 4.5s ease-out;
+  .stream {
+    animation: settle 0.85s cubic-bezier(0.2, 0.85, 0.25, 1) backwards;
+    transform: perspective(1100px) rotateX(calc(var(--tilt-y, 0) * -3deg))
+      rotateY(calc(-7deg + var(--tilt-x, 0) * 4deg)) rotateZ(-5deg);
+    transition: transform 0.55s cubic-bezier(0.2, 0.75, 0.25, 1);
   }
-  @keyframes track-car {
-    from {
-      transform: scale(1.13) translateX(4%);
-    }
+  .game img {
+    animation: track-car 4.6s ease-in-out;
   }
   .loopi {
-    animation: arrive 0.8s cubic-bezier(0.3, 1.52, 0.46, 1) both;
+    animation: steer 3.5s ease-in-out;
+    transform-origin: 50% 80%;
     transition: transform 0.45s cubic-bezier(0.3, 1.52, 0.46, 1);
   }
   .reaction {
-    animation: arrive 0.5s 0.35s cubic-bezier(0.3, 1.52, 0.46, 1) both;
+    animation: cheer 0.62s 1.65s both;
     transform-origin: bottom left;
+    translate: calc(var(--tilt-x, 0) * 1.4cqw) calc(var(--tilt-y, 0) * 1.4cqw);
+    transition: translate 0.4s ease-out;
   }
-  .loopi:hover {
-    transform: translateY(-4%) rotate(-4deg);
+  .flame {
+    display: inline-block;
+    transform-origin: 50% 90%;
+    animation: flick 0.52s 2s ease-out;
   }
-  @keyframes arrive {
+  .wave i {
+    animation-name: voice;
+    animation-duration: 0.88s;
+    animation-iteration-count: 5;
+  }
+  @media (hover: hover) {
+    .loopi:hover {
+      transform: translateY(-4%) rotate(-4deg);
+    }
+  }
+  .example,
+  .chat div + div,
+  .chat span {
+    animation: reveal 0.32s cubic-bezier(0.2, 0.8, 0.3, 1) backwards;
+  }
+  .chat div + div {
+    animation-delay: 0.18s;
+  }
+  .chat span {
+    animation-delay: 0.38s;
+  }
+  @keyframes settle {
     from {
-      opacity: 0;
-      scale: 0.8;
-      translate: 0 10%;
+      translate: 0 5%;
+      rotate: 3deg;
+      scale: 0.96;
+    }
+    68% {
+      translate: 0 -0.6%;
+      rotate: -0.4deg;
+      scale: 1.005;
+    }
+  }
+  @keyframes track-car {
+    from {
+      transform: translateX(5%) scale(1.2);
+      animation-timing-function: cubic-bezier(0.18, 0.6, 0.34, 1);
+    }
+    34% {
+      transform: translateX(-2.8%) scale(1.13);
+    }
+    68% {
+      transform: translateX(0.45%) scale(1.04);
     }
     to {
+      transform: translateX(0) scale(1);
+    }
+  }
+  @keyframes steer {
+    from {
+      translate: 0 11%;
+      scale: 0.84;
+      rotate: 7deg;
+      opacity: 0;
+    }
+    15% {
+      translate: 0 -3%;
+      scale: 1.03;
+      rotate: -3deg;
       opacity: 1;
+    }
+    24% {
+      translate: 0 0;
       scale: 1;
-      translate: 0;
+      rotate: 0deg;
+    }
+    42% {
+      translate: -2% -2%;
+      rotate: -7deg;
+    }
+    64% {
+      translate: 0 1%;
+      rotate: 3deg;
+    }
+    80% {
+      translate: 0 -1%;
+      rotate: -1deg;
+    }
+  }
+  @keyframes cheer {
+    from {
+      opacity: 0;
+      scale: 0.6;
+      rotate: -10deg;
+    }
+    45% {
+      opacity: 1;
+      scale: 1.06;
+      rotate: 2deg;
+    }
+    72% {
+      scale: 0.98;
+      rotate: -1deg;
+    }
+  }
+  @keyframes flick {
+    28% {
+      scale: 1.3;
+      rotate: -14deg;
+    }
+    62% {
+      scale: 1.1;
+      rotate: 11deg;
+    }
+  }
+  @keyframes voice {
+    20%,
+    67% {
+      transform: scaleY(0.3);
+    }
+    45% {
+      transform: scaleY(1.15);
+    }
+    83% {
+      transform: scaleY(0.65);
+    }
+  }
+  @keyframes reveal {
+    from {
+      opacity: 0;
+      translate: 0 8px;
     }
   }
 }

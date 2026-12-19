@@ -7,24 +7,45 @@
     .line { stroke: #2b1857; stroke-width: 4; stroke-linejoin: round; stroke-linecap: round }
     @media (prefers-reduced-motion: no-preference) {
       .eyes { transform-origin: center; transform-box: fill-box; animation: var(--motion, blink 4.8s) }
-      .curl { transform-origin: 148px 86px; animation: var(--motion, bounce 1s .35s ease-out) }
-      .pad { transform-origin: 129px 240px; animation: var(--motion, steer 2.6s .6s ease-in-out) }
-      .arm { transform-origin: 238px 171px; animation: var(--motion, wave .55s ease-in-out 4 alternate) }
+      .curl { transform-origin: 148px 86px; animation: var(--motion, bounce 3.5s ease-in-out) }
+      .pad { transform-origin: 129px 240px; animation: var(--motion, steer 3.5s ease-in-out) }
+      #wave { transform-origin: 150px 210px; animation: var(--motion, greet 2.4s ease-in-out) }
+      .arm { transform-origin: 238px 171px; animation: var(--motion, wave 2.4s ease-in-out) }
     }
     @keyframes blink {
-      0%, 28%, 32%, 84%, 88%, 100% { transform: scaleY(1) }
-      30%, 86% { transform: scaleY(.1) }
+      0%, 19%, 23%, 30%, 43%, 78%, 82%, 100% { transform: scaleY(1) }
+      21%, 80% { transform: scaleY(.08) }
+      34%, 38% { transform: translate(-2px, -2px) scaleY(1.05) }
     }
     @keyframes bounce {
-      30% { transform: rotate(12deg) }
-      60% { transform: rotate(-7deg) }
-      85% { transform: rotate(3deg) }
+      12% { transform: rotate(12deg) }
+      21% { transform: rotate(-6deg) }
+      29% { transform: rotate(3deg) }
+      37% { transform: rotate(0) }
+      48% { transform: rotate(9deg) }
+      69% { transform: rotate(-6deg) }
+      84% { transform: rotate(3deg) }
     }
     @keyframes steer {
-      30% { transform: rotate(-4deg) }
-      70% { transform: rotate(5deg) }
+      15% { transform: translateY(3px) rotate(3deg) }
+      23% { transform: translateY(-2px) }
+      38% { transform: translateY(-5px) rotate(-8deg) }
+      59% { transform: translateY(-2px) rotate(10deg) }
+      76% { transform: translateY(-3px) rotate(-3deg) }
     }
-    @keyframes wave { to { transform: rotate(18deg) } }
+    @keyframes greet {
+      10% { transform: translateY(5px) scale(1.015, .96) }
+      24% { transform: translateY(-7px) rotate(-3deg) }
+      42% { transform: translateY(1px) rotate(2deg) }
+      60% { transform: translateY(-4px) rotate(-2deg) }
+      80% { transform: rotate(1deg) }
+    }
+    @keyframes wave {
+      12% { transform: rotate(8deg) }
+      24%, 57% { transform: rotate(-13deg) }
+      40%, 73% { transform: rotate(16deg) }
+      88% { transform: rotate(-5deg) }
+    }
   </style>
   <defs>
     <linearGradient id="lilac" x2=".3" y2="1">
