@@ -1,5 +1,6 @@
 import { platform } from "@/platform";
 
+import { isTwitch } from "./watchSource";
 import { LOAD_FAILED, type YTPlayer, YTState } from "./youtube";
 
 const TAG = "riftnetWatch";
@@ -14,9 +15,6 @@ export interface BridgeEvents {
 export function bridgeUrl(base: string, videoId: string): URL {
   const url = new URL("/watch-embed.html", base);
   url.searchParams.set("v", videoId);
-  if (videoId.startsWith("twitch:")) { url.searchParams.set("provider", "twitch"); url.searchParams.set("channel", videoId.slice(7)); }
-  else if (videoId.startsWith("twitch-vod:")) { url.searchParams.set("provider", "twitch"); url.searchParams.set("video", videoId.slice(11)); }
-  else if (videoId.startsWith("kick:")) { url.searchParams.set("provider", "kick"); url.searchParams.set("channel", videoId.slice(5)); }
   return url;
 }
 
@@ -54,7 +52,7 @@ export class BridgePlayer implements YTPlayer {
     this.origin = url.origin;
     this.frame = document.createElement("iframe");
     this.frame.src = url.href;
-    this.frame.title = "YouTube player";
+    this.frame.title = isTwitch(videoId) ? "Twitch player" : "YouTube player";
     this.frame.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
     this.frame.allowFullscreen = true;
     this.frame.style.border = "0";

@@ -640,6 +640,27 @@ mod tests {
     }
 
     #[test]
+    fn switching_replaces_the_only_video_for_the_call() {
+        let mut c = watch_call();
+        load(&mut c, HOST).unwrap();
+        c.apply_watch(
+            VIEWER,
+            VIEWER_CONN,
+            WatchAction::Load {
+                video_id: "twitch:example".into(),
+                position_ms: 0,
+            },
+            2,
+            2000,
+        )
+        .unwrap();
+        assert_eq!(c.watch.as_ref().unwrap().video_id, "twitch:example");
+        c.apply_watch(HOST, HOST_CONN, WatchAction::Stop, 3, 3000)
+            .unwrap();
+        assert!(c.watch.is_none());
+    }
+
+    #[test]
     fn watch_needs_a_joined_connection() {
         let mut c = watch_call();
         assert_eq!(

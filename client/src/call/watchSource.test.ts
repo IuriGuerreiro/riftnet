@@ -10,10 +10,18 @@ describe("Watch together links", () => {
     ["https://kick.com/A-B_2?foo=bar", "kick:a-b_2", 0],
     ["youtu.be/aqz-KE-bpKQ?t=10", "aqz-KE-bpKQ", 10000],
   ])("normalizes %s", (link, videoId, startMs) => {
-    expect(parseWatchLink(link)).toEqual({videoId, startMs});
+    expect(parseWatchLink(link)).toEqual({ videoId, startMs });
   });
-  it.each(["clips.twitch.tv/a", "twitch.tv/user/clip/ABC", "twitch.tv/directory",
-    "twitch.tv/videos/abc", "kick.com/foo/videos/123", "kick.com.evil.example/a",
-    "https://x@kick.com/foo", "kick.com/a%2Fb", "kick.com/categories", "twitch.tv/foo-bar",
+  it.each([
+    "clips.twitch.tv/a",
+    "twitch.tv/user/clip/ABC",
+    "twitch.tv/directory",
+    "twitch.tv/videos/abc",
+    "kick.com/foo/videos/123",
+    "kick.com.evil.example/a",
+    "https://x@kick.com/foo",
+    "kick.com/a%2Fb",
+    "kick.com/categories",
+    "twitch.tv/foo-bar",
   ])("rejects %s", (link) => expect(parseWatchLink(link)).toBeNull());
 });

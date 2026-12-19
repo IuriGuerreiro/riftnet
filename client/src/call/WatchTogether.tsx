@@ -19,6 +19,7 @@ import { useConnection } from "@/stores/connection";
 import { sendWatch, useWatch, WatchAction, type WatchNotice } from "@/stores/watch";
 
 import { BridgePlayer } from "./watchBridge";
+import { isTwitch, kickChannel, parseWatchLink } from "./watchSource";
 import {
   type Anchor,
   APPLY_SEEK_MS,
@@ -29,7 +30,6 @@ import {
   targetMs,
 } from "./watchSync";
 import { formatTime, playerErrorText, type YTPlayer, YTState } from "./youtube";
-import { parseWatchLink } from "./watchSource";
 
 const TICK_MS = 500;
 const ECHO_WAIT_MS = 2500;
@@ -63,7 +63,10 @@ class Syncer {
     if (a.videoId === this.videoId && a.id === this.appliedId) return;
     window.clearTimeout(this.pauseTimer);
     if (!a.playing || a.videoId !== this.videoId) this.onBlocked(false);
-    if (a.videoId !== this.videoId) {
+    if (a.videoId.startsWith("twitch:")) {
+      if (a.playing) this.player.playVideo();
+      else this.player.pauseVideo();
+    } else if (a.videoId !== this.videoId) {
       this.videoId = a.videoId;
       this.hasPlayed = false;
       this.playerPlaying = false;
@@ -73,7 +76,7 @@ class Syncer {
       this.rebase(target);
       this.quietUntil = now + QUIET_AFTER_SEEK_MS;
     } else {
-      if (!a.playing && !this.hasPlayed) {
+      if (!a.playing && !this.hasPlayed && !isTwitch(a.videoId)) {
         this.player.cueVideoById({ videoId: a.videoId, startSeconds: target / 1000 });
         this.rebase(target);
       } else {
@@ -123,6 +126,7 @@ class Syncer {
     const now = performance.now();
     if (a.playing && !this.hasPlayed && now - this.appliedAt > BLOCKED_AFTER_MS)
       this.onBlocked(true);
+    if (a.videoId.startsWith("twitch:")) return;
     if (now < this.pendingUntil || now - this.lastResync < RESYNC_COOLDOWN_MS) return;
     const target = targetMs(a, now);
     const cur = this.position();
@@ -158,7 +162,8 @@ class Syncer {
 
   private checkSeek(): boolean {
     const now = performance.now();
-    if (!this.hasPlayed || now < this.quietUntil) return false;
+    if (this.videoId.startsWith("twitch:") || !this.hasPlayed || now < this.quietUntil)
+      return false;
     const cur = this.position();
     if (!isUserSeek(this.baselineMs, this.baselineAt, this.playerPlaying, cur, now)) return false;
     this.rebase(cur);
@@ -188,10 +193,15 @@ function applyVolume(player: YTPlayer) {
 }
 
 export function WatchPlayer({ stage }: { stage: boolean }) {
-  const active = useWatch((s) => s.anchor !== null);
+  const id = useWatch((s) => s.anchor?.videoId);
   const callId = useCalls((s) => s.current?.id);
-  if (!active || callId === undefined) return null;
-  return <PlayerShell key={callId.toString()} stage={stage} />;
+  if (!id || callId === undefined) return null;
+  return (
+    <PlayerShell
+      key={callId.toString() + "/" + (id.includes(":") ? id : "youtube")}
+      stage={stage}
+    />
+  );
 }
 
 function PlayerShell({ stage }: { stage: boolean }) {
@@ -212,7 +222,7 @@ function PlayerShell({ stage }: { stage: boolean }) {
   useEffect(() => {
     const host = hostRef.current;
     const first = useWatch.getState().anchor;
-    if (!host || !first) return;
+    if (!host || !first || kickChannel(first.videoId)) return;
     const mount = document.createElement("div");
     host.append(mount);
     let cancelled = false;
@@ -222,7 +232,10 @@ function PlayerShell({ stage }: { stage: boolean }) {
       if (cancelled) return;
       // INVARIANT: an error before ready means no player at all, so it shows for every video.
       const videoId = ready ? (useWatch.getState().anchor?.videoId ?? first.videoId) : null;
-      setFailure({ videoId, text: playerErrorText(code) });
+      setFailure({
+        videoId,
+        text: isTwitch(first.videoId) ? "Couldn’t load the Twitch player." : playerErrorText(code),
+      });
     };
     const player: BridgePlayer = new BridgePlayer(mount, first.videoId, {
       onReady: () => {
@@ -288,6 +301,7 @@ function PlayerShell({ stage }: { stage: boolean }) {
     };
   }, [mode, slot]);
 
+  const kick = kickChannel(anchor?.videoId ?? "");
   const fatal = failure?.videoId === null;
   const shownFailure =
     failure && (fatal || failure.videoId === anchor?.videoId) ? failure.text : null;
@@ -308,7 +322,17 @@ function PlayerShell({ stage }: { stage: boolean }) {
       )}
     >
       <div className={cn("relative", mode === "pip" ? "aspect-video w-full" : "min-h-0 flex-1")}>
-        <div ref={hostRef} className="absolute inset-0 [&>iframe]:size-full" />
+        {kick ? (
+          <iframe
+            className="absolute inset-0 size-full"
+            title="Kick player"
+            src={`https://player.kick.com/${kick}?autoplay=true&muted=true`}
+            allow="autoplay; fullscreen"
+            allowFullScreen
+          />
+        ) : (
+          <div ref={hostRef} className="absolute inset-0 [&>iframe]:size-full" />
+        )}
         <NoticePill />
         {blocked && !shownFailure && (
           <span className="pointer-events-none absolute bottom-14 left-1/2 -translate-x-1/2 rounded-xl bg-brand-fill px-4 py-2 text-sm font-semibold whitespace-nowrap text-white shadow-lg">
@@ -385,6 +409,7 @@ const barButton =
 
 function StageBar({ box }: { box: RefObject<HTMLDivElement | null> }) {
   const nameFor = useNameFor();
+  const kick = useWatch((s) => kickChannel(s.anchor?.videoId ?? ""));
   const startedBy = useWatch((s) => s.startedBy);
   const volume = useWatch((s) => s.volume);
   const muted = useWatch((s) => s.muted);
@@ -408,30 +433,35 @@ function StageBar({ box }: { box: RefObject<HTMLDivElement | null> }) {
         </span>
       ) : (
         <span className="min-w-0 flex-1 truncate font-medium">
-          Watching together
+          {kick ? "Kick · Local controls" : "Watching together"}
           {startedBy !== null && (
             <span className="text-muted-foreground"> · started by {nameFor(startedBy)}</span>
           )}
         </span>
       )}
-      <button
-        type="button"
-        aria-label={silent ? "Unmute video" : "Mute video"}
-        title="Only changes the volume for you"
-        onClick={toggleMute}
-        className={barButton}
-      >
-        <VolumeIcon className="size-4" />
-      </button>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={muted ? 0 : volume}
-        aria-label="Video volume (only for you)"
-        onChange={(e) => setVolume(Number(e.target.value))}
-        className="w-24 accent-(--brand-fill)"
-      />
+      {!kick && (
+        <>
+          {" "}
+          <button
+            type="button"
+            aria-label={silent ? "Unmute video" : "Mute video"}
+            title="Only changes the volume for you"
+            onClick={toggleMute}
+            className={barButton}
+          >
+            <VolumeIcon className="size-4" />
+          </button>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            value={muted ? 0 : volume}
+            aria-label="Video volume (only for you)"
+            onChange={(e) => setVolume(Number(e.target.value))}
+            className="w-24 accent-(--brand-fill)"
+          />
+        </>
+      )}
       <button
         type="button"
         aria-label="Fullscreen"
@@ -563,7 +593,8 @@ export function WatchButton({ disabled }: { disabled: boolean }) {
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">
           <p className="text-sm font-semibold">{watching ? "Change video" : "Watch together"}</p>
           <p className="text-xs text-muted-foreground">
-            Paste a YouTube, Twitch, or Kick link. Everyone watches in sync. Live streams sync play and pause.
+            Paste a YouTube, Twitch, or Kick link. Twitch live shares play and pause. Kick controls
+            are local.
           </p>
           <Input
             autoFocus
