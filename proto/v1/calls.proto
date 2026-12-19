@@ -8,6 +8,13 @@ enum CallState {
   CALL_STATE_ACTIVE = 2;
 }
 
+// The best H.264 everyone in the call can play. NONE = send VP8.
+enum CallH264 {
+  CALL_H264_NONE = 0; // also while the server has H.264 turned off
+  CALL_H264_MAIN = 1;
+  CALL_H264_HIGH = 2; // Main plays too
+}
+
 message Call {
   uint64 id = 1;
   uint64 conversation_id = 2;
@@ -21,6 +28,18 @@ message Call {
   CallControlState control = 8;
   // Sharers who let call members point at their share with a laser pointer.
   repeated uint64 laser_user_ids = 9;
+  // Peer-to-peer consent (1:1 calls only). Unset = media stays on the server.
+  CallP2pState p2p = 11;
+  CallH264 h264 = 12;
+}
+
+message CallP2pState {
+  uint64 requester_id = 1;
+  // Unique per request. ACCEPT/DECLINE/STOP must name it, so a late answer
+  // can't be spent on a newer request.
+  uint64 request_id = 2;
+  // true = both sides agreed to expose their IP address to each other.
+  bool accepted = 3;
 }
 
 message CallControlState {
@@ -75,6 +94,39 @@ message CallControl {
   uint64 user_id = 3;
   // GRANT/DENY: CallControlState.request_id being answered.
   uint64 request_id = 4;
+}
+
+enum CallP2pAction {
+  CALL_P2P_ACTION_UNSPECIFIED = 0;
+  CALL_P2P_ACTION_REQUEST = 1; // either side; request_id ignored
+  CALL_P2P_ACTION_ACCEPT = 2; // the side that was asked
+  CALL_P2P_ACTION_DECLINE = 3; // the side that was asked
+  CALL_P2P_ACTION_STOP = 4; // either side: cancel a request or go back to the server
+}
+
+// Peer-to-peer consent. Reply: CallResult. Everyone gets CallUpdated.
+message CallP2p {
+  uint64 call_id = 1;
+  CallP2pAction action = 2;
+  uint64 request_id = 3;
+}
+
+enum CallSdpKind {
+  CALL_SDP_KIND_UNSPECIFIED = 0;
+  CALL_SDP_KIND_OFFER = 1; // from the side that asked
+  CALL_SDP_KIND_ANSWER = 2;
+}
+
+// Sets up the direct link once both sides agreed. Client -> api, reply:
+// CallResult. The api passes it to the other side unchanged (same message).
+// The SDP holds IP addresses: never relay it before consent, never log it.
+message CallP2pSignal {
+  uint64 call_id = 1;
+  uint64 request_id = 2;
+  // Goes up with every offer. An answer repeats the offer's number.
+  uint32 attempt = 3;
+  CallSdpKind kind = 4;
+  string sdp = 5;
 }
 
 message CallResult {

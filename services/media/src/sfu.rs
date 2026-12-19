@@ -6,13 +6,15 @@ use std::time::{Duration, Instant};
 
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::channel::{ChannelId, Reliability};
+use str0m::format::Codec;
 use str0m::media::{Direction, KeyframeRequestKind, MediaData, MediaKind, Mid};
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
 use crate::meter as m;
 
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
+const H264_LEVEL: u32 = 0x34;
 const BUSY_WINDOW: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -416,9 +418,7 @@ impl Sfu {
     pub fn add(&self, room: u64, user_id: u64, sdp_offer: &str) -> anyhow::Result<(u64, String)> {
         let requested_at = Instant::now();
         let offer = SdpOffer::from_sdp_string(sdp_offer)?;
-        let mut rtc = Rtc::builder()
-            .set_stats_interval(Some(STATS_INTERVAL))
-            .build(Instant::now());
+        let mut rtc = rtc_config().build(Instant::now());
         rtc.add_local_candidate(Candidate::host(self.addr, "udp")?);
         let answer = rtc.sdp_api().accept_offer(offer)?;
 
@@ -444,6 +444,26 @@ impl Sfu {
             route,
         });
     }
+}
+
+fn rtc_config() -> RtcConfig {
+    let mut config = Rtc::builder().set_stats_interval(Some(STATS_INTERVAL));
+    let codecs = config.codec_config();
+    let h264: Vec<_> = codecs
+        .params()
+        .iter()
+        .filter(|p| p.spec().codec == Codec::H264)
+        .copied()
+        .collect();
+    codecs.enable_h264(false);
+    for p in h264 {
+        let format = p.spec().format;
+        if let Some(profile) = format.profile_level_id {
+            let id = profile & !0xff | H264_LEVEL;
+            codecs.add_h264(p.pt(), p.resend(), format.packetization_mode == Some(1), id);
+        }
+    }
+    config
 }
 
 fn run(
@@ -866,6 +886,10 @@ fn run(
         let received = socket.recv_from(&mut buf);
         waited = wait_start.elapsed();
         if let Ok((n, source)) = received
+            && let Some(reply) = crate::stun::answer(&buf[..n], source)
+        {
+            let _ = socket.send_to(&reply, source);
+        } else if let Ok((n, source)) = received
             && let Ok(contents) = buf[..n].try_into()
         {
             let input = Input::Receive(
@@ -908,6 +932,23 @@ mod tests {
         assert_eq!(slot.active, None);
         slot.update(5, route(70));
         assert_eq!(slot.active, route(70));
+    }
+
+    #[test]
+    fn accepts_h264_above_720p30() {
+        let mut client = Rtc::builder().clear_codecs().enable_vp8(true);
+        client
+            .codec_config()
+            .add_h264(120.into(), None, true, 0x640033);
+        let mut client = client.build(Instant::now());
+        let mut api = client.sdp_api();
+        api.add_media(MediaKind::Video, Direction::SendRecv, None, None, None);
+        let (offer, _) = api.apply().unwrap();
+        let mut server = rtc_config().build(Instant::now());
+        let answer = server.sdp_api().accept_offer(offer).unwrap();
+        let sdp = answer.to_sdp_string();
+        assert!(sdp.contains("profile-level-id=640034"), "{sdp}");
+        assert!(sdp.contains("VP8/90000"), "{sdp}");
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { CallCard, MobileCallBar } from "@/call/CallCard";
 import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
+import { FirewallHelp, PeerRequest } from "@/call/PeerToPeer";
 import { ControlBanner } from "@/call/SharePlay";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
@@ -101,6 +102,8 @@ export function HomePage() {
       <div className="fixed top-14 left-1/2 z-50 flex w-96 max-w-[calc(100vw-2rem)] -translate-x-1/2 flex-col items-center gap-3">
         <IncomingCall ws={ws} callerName={(id) => nameFor(id)} />
         <ControlBanner ws={ws} nameFor={(id) => nameFor(id)} />
+        <PeerRequest ws={ws} nameFor={(id) => nameFor(id)} />
+        <FirewallHelp ws={ws} />
       </div>
       {!showStage && <StreamPip />}
       {settings && (

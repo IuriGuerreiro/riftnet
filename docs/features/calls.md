@@ -2,7 +2,7 @@
 
 ## How it works
 
-You can start a voice call in any 1-on-1 DM or group DM (up to 5 people). Right now, all calls route through our media server (an SFU). That keeps IP addresses private and works without extra router setup, while letting everyone talk and watch a shared screen in the browser or desktop app.
+You can start a voice call in any 1-on-1 DM or group DM (up to 5 people). By default, calls route through our media server (an SFU). That keeps IP addresses private and works without extra router setup, while letting everyone talk and watch a shared screen in the browser or desktop app.
 
 What is supported today:
 
@@ -12,11 +12,44 @@ What is supported today:
 - **Local clips:** While sharing your screen, you can keep a rolling 15, 30, or 60 second video buffer on your device and post a clip to chat.
 - **Per-person audio mixer:** Adjust each person's volume (0% to 200%), mute them locally, turn on automatic speaker leveling, duck stream audio while people talk, or tune a 5-band EQ per friend.
 
+In a 1:1 call, you can also both agree to go [peer-to-peer](#peer-to-peer-request).
+
 Current limits:
 
 - Calls work in DMs and group DMs only. Server voice channels are not built yet.
 - Camera video calls are not implemented yet. Only screen sharing sends video.
-- Direct peer-to-peer calls, 120 fps streams, resolution/FPS pickers, call history, and TURN relays are not shipped yet.
+- 120 fps streams, resolution/FPS pickers, call history, and TURN relays are not shipped yet.
+
+## Peer-to-peer request
+
+In a direct call, choose **Go peer-to-peer** in the call header. The warning says the other person may see your IP address. They get the same warning and can choose **Use peer-to-peer** or **Stay on server**.
+
+**Always allow peer-to-peer with …** skips the warning for that friend on this device. The other person still has to agree unless they allow it too. Turn it off in the **Call mixer**.
+
+Once both agree, voice, screen and screen audio go straight between the two people. The header shows the state:
+
+- **Connecting directly…**: the server still carries the call.
+- **Peer-to-peer**: the direct link is in use. Choose it to go back to the server.
+- **Couldn't connect directly**: some networks block direct links. The call stays on the server.
+
+If the direct link drops, the call moves back to the server in about 3 seconds and returns to the direct link when it can. Quality is the same as on the server for now.
+
+## Connection details and network test
+
+The pulse button in the call header opens **Connection**. It updates every second and stays open while you stream:
+
+- **Route**: server or peer-to-peer, with delay and lost packets.
+- While someone streams: resolution, FPS, bitrate, and whether the **graphics card** or the **processor** does the video work. The person sharing also sees the captured FPS and what holds the stream back.
+
+**Test network** works in peer-to-peer calls while nobody is streaming. It takes about 10 seconds, uses up to 40 MB, and both people see the result for each direction:
+
+| Result | Speed | Lost | Delay |
+| --- | --- | --- | --- |
+| **Good** | 12 Mbps or more | 1% or less | 100 ms or less |
+| **Risky** | in between | | |
+| **Too weak** | under 5 Mbps | over 5% | over 250 ms |
+
+Speed stops counting at 50 Mbps. On links that lose packets, the real speed can be higher than shown.
 
 ## Starting a call
 

@@ -33,4 +33,5 @@ export function voiceShortcutSet(
   key: string | null,
   onKey: (err: Error | null, event: [key: string, pressed: boolean]) => void,
 ): void;
+export function keepTimersPrecise(): boolean;
 export function corePing(): Buffer;

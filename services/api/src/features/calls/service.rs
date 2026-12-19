@@ -3,9 +3,11 @@ use std::sync::Arc;
 use common::snowflake::Snowflake;
 use protocol::v1::{self, envelope::Payload};
 
+use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
-    Call, CallState, ControlAction, ControlError, EndReason, Participant, RING_TIMEOUT,
+    Call, CallState, ControlAction, ControlError, EndReason, P2pAction, P2pError, Participant,
+    RING_TIMEOUT,
 };
 use super::store::{AddError, CallStore};
 use crate::common::error::ApiError;
@@ -16,6 +18,8 @@ use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 use crate::notify;
 
+const MAX_SDP_BYTES: usize = 32 * 1024;
+
 pub struct CallService {
     store: CallStore,
     conversations: Arc<dyn ConversationRepo>,
@@ -23,6 +27,7 @@ pub struct CallService {
     media: Arc<dyn MediaClient>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
+    h264: bool,
 }
 
 impl CallService {
@@ -32,6 +37,7 @@ impl CallService {
         media: Arc<dyn MediaClient>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
+        h264: bool,
     ) -> Self {
         Self {
             store: CallStore::default(),
@@ -40,6 +46,7 @@ impl CallService {
             media,
             events,
             ids,
+            h264,
         }
     }
 
@@ -61,6 +68,7 @@ impl CallService {
             member_ids: conversation.member_ids.clone(),
             participants: Vec::new(),
             control: None,
+            p2p: None,
         };
         let call = match self.store.insert_if_none(call) {
             Ok(new) => new,
@@ -149,6 +157,11 @@ impl CallService {
             return Err(already_in());
         }
 
+        let h264 = if self.h264 {
+            H264::offered(&sdp_offer)
+        } else {
+            H264::None
+        };
         let (peer_id, answer) = self.media.join(call_id, me, sdp_offer).await.map_err(|e| {
             tracing::warn!(error = %e, "media join failed");
             ApiError::bad_request("media_unavailable", "could not connect to the media server")
@@ -163,6 +176,7 @@ impl CallService {
             controllable: false,
             laser: false,
             share_id: 0,
+            h264,
         };
         let activate = call.caller_id != me;
         let call = match self.store.add_participant(call_id, participant, activate) {
@@ -233,7 +247,7 @@ impl CallService {
                     p.controllable = sharing && controllable;
                     p.laser = sharing && laser;
                 }
-                c.settle_control();
+                c.settle();
             })
             .ok_or_else(not_found)?;
         if !call
@@ -268,6 +282,51 @@ impl CallService {
             .ok_or_else(not_found)?;
         result.map_err(control_error)?;
         self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.p2p", skip_all, fields(user.id = me, call.id = call_id, ?action))]
+    pub async fn p2p(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        action: P2pAction,
+    ) -> Result<Call, ApiError> {
+        let agreeing = matches!(action, P2pAction::Request | P2pAction::Accept { .. });
+        let call = self.member_call(me, call_id, agreeing).await?;
+        if agreeing {
+            self.conversations
+                .get(call.conversation_id)
+                .await?
+                .filter(|c| c.kind == Kind::Dm)
+                .ok_or_else(|| p2p_error(P2pError::NotAvailable))?;
+        }
+        let new_id = self.ids.next_id() as i64;
+        let (call, result) = self
+            .store
+            .update(call_id, |c| c.apply_p2p(me, connection_id, action, new_id))
+            .ok_or_else(not_found)?;
+        result.map_err(p2p_error)?;
+        self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.p2p_signal", skip_all, fields(user.id = me, call.id = signal.call_id))]
+    pub async fn p2p_signal(
+        &self,
+        me: i64,
+        connection_id: u64,
+        signal: v1::CallP2pSignal,
+    ) -> Result<Call, ApiError> {
+        if signal.sdp.len() > MAX_SDP_BYTES {
+            return Err(ApiError::bad_request("bad_request", "SDP is too large"));
+        }
+        let call = self.member_call(me, signal.call_id as i64, true).await?;
+        let partner = call
+            .p2p_partner(me, connection_id, signal.request_id as i64)
+            .map_err(p2p_error)?;
+        self.push(&[partner], Payload::CallP2pSignal(signal)).await;
         Ok(call)
     }
 
@@ -341,7 +400,7 @@ impl CallService {
                 .extract_if(.., |p| gone(p))
                 .map(|p| p.peer_id)
                 .collect::<Vec<_>>();
-            c.settle_control();
+            c.settle();
             peers
         })?;
         for peer_id in peers {
@@ -467,6 +526,18 @@ fn already_in() -> ApiError {
     )
 }
 
+fn p2p_error(e: P2pError) -> ApiError {
+    match e {
+        P2pError::NotAvailable => ApiError::bad_request(
+            "p2p_unavailable",
+            "peer-to-peer needs a direct call with both people connected",
+        ),
+        P2pError::NotAllowed => {
+            ApiError::bad_request("p2p_not_allowed", "this request is no longer open")
+        }
+    }
+}
+
 fn control_error(e: ControlError) -> ApiError {
     match e {
         ControlError::NotAvailable => ApiError::bad_request(
@@ -545,6 +616,7 @@ mod tests {
                 Some(Payload::CallIncoming(_)) => "incoming",
                 Some(Payload::CallUpdated(_)) => "updated",
                 Some(Payload::CallEnded(_)) => "ended",
+                Some(Payload::CallP2pSignal(_)) => "p2p_signal",
                 _ => "other",
             };
             let mut sent = self.sent.lock().unwrap();
@@ -563,6 +635,13 @@ mod tests {
     fn setup_with_members(
         members: Vec<i64>,
     ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
+        setup_with(members, true)
+    }
+
+    fn setup_with(
+        members: Vec<i64>,
+        h264: bool,
+    ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
         let events = Arc::new(FakeEvents::default());
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
@@ -571,6 +650,7 @@ mod tests {
             media.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
+            h264,
         ));
         (svc, events, media)
     }
@@ -585,6 +665,7 @@ mod tests {
             member_ids: vec![ALICE, BOB],
             participants: Vec::new(),
             control: None,
+            p2p: None,
         }
     }
 
@@ -714,6 +795,7 @@ mod tests {
             controllable: false,
             laser: false,
             share_id: 0,
+            h264: H264::None,
         };
         assert!(store.add_participant(call.id, p(20), true).is_ok());
         assert_eq!(
@@ -1145,5 +1227,186 @@ mod tests {
         let call = svc.start(ALICE, DM).await.unwrap();
         svc.end_dm_call(ALICE, EVE).await;
         assert!(svc.store.get(call.id).is_some());
+    }
+
+    #[tokio::test]
+    async fn h264_follows_who_is_in_the_call_and_the_switch() {
+        let main = "a=fmtp:1 packetization-mode=1;profile-level-id=4d001f\r\n";
+        let high = format!("{main}a=fmtp:2 packetization-mode=1;profile-level-id=64001f\r\n");
+        for on in [true, false] {
+            let expect = |h264| if on { h264 } else { H264::None };
+            let (svc, _, _) = setup_with(vec![ALICE, BOB, EVE], on);
+            let id = svc.start(ALICE, DM).await.unwrap().id;
+            let (call, _) = svc.join(ALICE, 1, 10, id, high.clone()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::High));
+            let (call, _) = svc.join(BOB, 2, 20, id, main.into()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+            let (call, _) = svc.join(EVE, 3, 30, id, "offer".into()).await.unwrap();
+            assert_eq!(call.h264(), H264::None);
+            let call = svc.leave(EVE, 30, id).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+        }
+    }
+
+    async fn joined_dm() -> (Arc<CallService>, i64) {
+        let (svc, _, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            svc.join(user, conn as i64, conn, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        (svc, id)
+    }
+
+    async fn ask_p2p(svc: &CallService, id: i64) -> i64 {
+        let call = svc.p2p(ALICE, 10, id, P2pAction::Request).await.unwrap();
+        let p2p = call.p2p.unwrap();
+        assert!(!p2p.accepted);
+        p2p.request_id
+    }
+
+    async fn p2p_code(svc: &CallService, me: i64, conn: u64, id: i64, a: P2pAction) -> String {
+        let err = svc.p2p(me, conn, id, a).await.unwrap_err();
+        err.describe().1.to_string()
+    }
+
+    #[tokio::test]
+    async fn p2p_needs_the_other_person_to_accept() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let accept = P2pAction::Accept { request_id };
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, accept).await,
+            "p2p_not_allowed"
+        );
+        assert_eq!(
+            p2p_code(&svc, BOB, 21, id, accept).await,
+            "p2p_unavailable",
+            "a login outside the call cannot answer"
+        );
+        let again = svc.p2p(ALICE, 10, id, P2pAction::Request).await.unwrap();
+        assert!(!again.p2p.unwrap().accepted, "asking twice is not consent");
+        let call = svc.p2p(BOB, 20, id, accept).await.unwrap();
+        assert!(call.p2p.unwrap().accepted);
+    }
+
+    #[tokio::test]
+    async fn p2p_asking_each_other_counts_as_agreeing() {
+        let (svc, id) = joined_dm().await;
+        ask_p2p(&svc, id).await;
+        let call = svc.p2p(BOB, 20, id, P2pAction::Request).await.unwrap();
+        assert!(call.p2p.unwrap().accepted);
+    }
+
+    #[tokio::test]
+    async fn p2p_old_answers_do_not_touch_a_newer_request() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let call = svc
+            .p2p(BOB, 20, id, P2pAction::Decline { request_id })
+            .await
+            .unwrap();
+        assert_eq!(call.p2p, None);
+        let newer = ask_p2p(&svc, id).await;
+        assert_ne!(newer, request_id);
+        let accept = P2pAction::Accept { request_id };
+        assert_eq!(p2p_code(&svc, BOB, 20, id, accept).await, "p2p_not_allowed");
+        let call = svc
+            .p2p(BOB, 20, id, P2pAction::Stop { request_id })
+            .await
+            .unwrap();
+        assert_eq!(call.p2p.unwrap().request_id, newer);
+    }
+
+    #[tokio::test]
+    async fn p2p_either_side_can_stop() {
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            let (svc, id) = joined_dm().await;
+            let request_id = ask_p2p(&svc, id).await;
+            svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+                .await
+                .unwrap();
+            let call = svc
+                .p2p(user, conn, id, P2pAction::Stop { request_id })
+                .await
+                .unwrap();
+            assert_eq!(call.p2p, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn p2p_is_for_two_people_already_in_a_direct_call() {
+        let (svc, _, id) = share_play_call().await;
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, P2pAction::Request).await,
+            "p2p_unavailable"
+        );
+        let (svc, _, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        svc.join(ALICE, 10, 10, id, "offer".into()).await.unwrap();
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, P2pAction::Request).await,
+            "p2p_unavailable"
+        );
+    }
+
+    #[tokio::test]
+    async fn p2p_addresses_are_only_relayed_after_both_agreed() {
+        let (svc, events, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            svc.join(user, conn as i64, conn, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        let request_id = ask_p2p(&svc, id).await;
+        let signal = v1::CallP2pSignal {
+            call_id: id as u64,
+            request_id: request_id as u64,
+            attempt: 1,
+            kind: v1::CallSdpKind::Offer as i32,
+            sdp: "v=0".into(),
+        };
+        let code = async |user, conn, signal| {
+            let err = svc.p2p_signal(user, conn, signal).await.unwrap_err();
+            err.describe().1.to_string()
+        };
+        assert_eq!(code(ALICE, 10, signal.clone()).await, "p2p_not_allowed");
+        svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        assert_eq!(code(ALICE, 11, signal.clone()).await, "p2p_unavailable");
+        assert!(svc.p2p_signal(EVE, 30, signal.clone()).await.is_err());
+        let stale = v1::CallP2pSignal {
+            request_id: 1,
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, stale).await, "p2p_not_allowed");
+        let huge = v1::CallP2pSignal {
+            sdp: "x".repeat(MAX_SDP_BYTES + 1),
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, huge).await, "bad_request");
+        assert!(!pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+
+        svc.p2p_signal(ALICE, 10, signal).await.unwrap();
+        assert!(pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+        assert!(!pushes(&events, ALICE).contains(&"p2p_signal".to_string()));
+    }
+
+    #[tokio::test]
+    async fn p2p_consent_ends_when_a_connection_changes() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let mut call = svc
+            .p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        call.settle();
+        assert!(call.p2p.is_some());
+        call.participants[1].peer_id += 100;
+        call.settle();
+        assert_eq!(call.p2p, None);
     }
 }

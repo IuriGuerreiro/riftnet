@@ -50,6 +50,7 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost,app://riftnet
       SMTP_URL: ${SMTP_URL:-}
+      H264: ${H264:-on}
       MAIL_FROM: ${MAIL_FROM:-Riftnet <no-reply@${DOMAIN}>}
       API_PUBLIC_URL: https://api.${DOMAIN}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}

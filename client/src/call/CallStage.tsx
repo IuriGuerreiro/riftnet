@@ -24,12 +24,14 @@ import { useUi } from "@/stores/ui";
 
 import { CallControls } from "./CallControls";
 import { ClipControls, ClipStatus } from "./ClipControls";
+import { ConnectionButton } from "./ConnectionPanel";
 import { FloatingPreview } from "./FloatingPreview";
 import { LaserDots } from "./LaserLayer";
 import { ParticipantTile } from "./ParticipantTile";
+import { PeerButton } from "./PeerToPeer";
 import { ControlButton as ShareControl } from "./SharePlay";
 import { useCallInfo } from "./useCallInfo";
-import { useCallStats } from "./useCallStats";
+import { isWeak, latency, useCallStats } from "./useCallStats";
 import { controlView, useControlInput } from "./useControlInput";
 import { useLaserPointer } from "./useLaserPointer";
 import { useStreamZoom } from "./useStreamZoom";
@@ -230,11 +232,13 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
   const split = callView === "split";
   const [hidePeople, setHidePeople] = useState(false);
   const stats = useCallStats(info?.joined ?? false);
+  const nameFor = useNameFor();
   if (!info) return null;
   const { call, ringing, joined, disconnected } = info;
   const me = myId();
   const hasScreen = remoteScreen !== null || sharing;
-  const weak = stats.weak;
+  const weak = isWeak(stats);
+  const friend = call.participantIds.find((id) => id !== me);
   const chatLabel = split ? "Hide chat" : "Show chat";
   const peopleLabel = hidePeople ? "Show participants" : "Hide participants";
   const count = call.participantIds.length;
@@ -273,7 +277,6 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
         <h2 className="truncate font-display text-sm font-medium">{info.title}</h2>
         <span
           role="status"
-          title={stats.info || undefined}
           className={cn(
             "shrink-0 text-xs tabular-nums text-muted-foreground",
             weak && "text-warning",
@@ -285,9 +288,15 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
               ? disconnected
                 ? "Disconnected"
                 : "Connecting…"
-              : stats.latency}
+              : latency(stats)}
         </span>
         <div className="ml-auto flex items-center gap-1">
+          {!info.group && <PeerButton ws={ws} nameFor={(id) => nameFor(id)} />}
+          {joined && (
+            <ConnectionButton
+              friend={!info.group && friend !== undefined ? nameFor(friend) : undefined}
+            />
+          )}
           {sharing && <ClipControls conversationId={call.conversationId} />}
           {hasScreen && (
             <Button

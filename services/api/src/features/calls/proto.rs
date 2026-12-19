@@ -24,6 +24,12 @@ impl From<&Call> for v1::Call {
                 grant_id: k.grant_id as u64,
                 request_id: k.request_id as u64,
             }),
+            p2p: c.p2p.map(|p| v1::CallP2pState {
+                requester_id: p.requester_id as u64,
+                request_id: p.request_id as u64,
+                accepted: p.accepted,
+            }),
+            h264: c.h264() as i32,
         }
     }
 }

@@ -1,5 +1,7 @@
 import { desktopCapturer } from "electron";
 
+import { loadNative } from "./native.mjs";
+
 export const PICK_EVENT = "display-media://pick";
 export const THUMBS_EVENT = "display-media://thumbnails";
 export const CANCEL_EVENT = "display-media://cancel";
@@ -89,8 +91,13 @@ export function screenPicker() {
     }
     const loopback = request.audioRequested && process.platform === "win32";
     const done = (video) => {
-      if (!video) cb();
-      else cb(loopback ? { video, audio: "loopback" } : { video });
+      if (!video) {
+        cb();
+        return;
+      }
+      if (loadNative()?.keepTimersPrecise() === false)
+        console.warn("Windows may slow screen capture while Riftnet is hidden");
+      cb(loopback ? { video, audio: "loopback" } : { video });
     };
     try {
       const gen = generation;

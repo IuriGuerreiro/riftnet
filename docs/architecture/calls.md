@@ -4,18 +4,18 @@
 
 Calls let people in a 1-on-1 DM or a group DM (up to 5 members) talk and share their screen live.
 
-Today, every call passes through our **media server (SFU)**. Your app sends your voice and screen to the media server once, and the server forwards copies to the other people in the call without re-encoding them. Routing through the server hides IP addresses from other callers and works reliably on both the web app and the Electron desktop app.
+By default, every call passes through our **media server (SFU)**. Your app sends your voice and screen to the media server once, and the server forwards copies to the other people in the call without re-encoding them. Routing through the server hides IP addresses from other callers and works reliably on both the web app and the Electron desktop app. In a 1:1 call, both people can agree to switch to a direct **peer-to-peer** link instead.
 
 What calls can do today:
 
 - **Voice:** 48 kHz Opus audio with DeepFilterNet noise suppression (falling back to RNNoise or a noise gate), open mic, voice activation, or push-to-talk, plus per-person volume, mute, voice leveling, stream ducking, and 5-band EQ on the receiver.
 - **Screen sharing:** Up to 1080p at 60 fps (8 Mbps cap) with optional stereo screen audio, local rolling video clips (15s/30s/60s), viewer zoom (1x to 8x), and a shared laser pointer.
 - **Share Play:** On Windows and Linux X11 desktop builds, a host sharing a whole monitor can approve a viewer to control their keyboard and mouse, with an emergency `Ctrl+Shift+F12` revoke hotkey.
+- **Peer-to-peer:** 1:1 calls can move voice and screen to a direct link once both people agree, with a connection panel and a network test.
 - **Join friend call:** Friends can join an active call directly from your game/stream activity card if they are members of that conversation.
 
 What is not shipped yet:
 
-- Direct peer-to-peer calls (planned for trusted users who want higher quality or lower server cost).
 - 120 fps streams or user-selectable resolution/FPS presets.
 - Camera video calls, server voice channels, call history, and TURN relays for UDP-blocked networks.
 
@@ -43,7 +43,7 @@ What is not shipped yet:
 ### Network (UDP, ICE, STUN/TURN)
 
 - `services/media` binds a reachable UDP address (`MEDIA_IP`, `MEDIA_PORT`, default `7110`) and runs **full ICE** (ICE-lite had packet-drop issues on multi-interface Docker hosts).
-- Clients create `new RTCPeerConnection()` with no STUN or TURN servers configured today because the SFU provides its own candidate directly in the SDP answer.
+- Clients create `new RTCPeerConnection()` with no STUN or TURN servers for the SFU link, because the SFU provides its own candidate directly in the SDP answer. The SFU also answers STUN for peer-to-peer links (see below).
 - Networks that block UDP cannot connect until ICE-TCP or a TURN relay (`coturn`) is added.
 
 ### Call flow
@@ -91,11 +91,15 @@ Client <-> API frames live in `proto/v1/calls.proto` and `proto/v1/envelope.prot
 | 104 | `CallScreenShare {call_id, sharing, controllable, laser}` | request -> `CallResult` |
 | 105 | `CallLeave {call_id}` | request -> `CallResult` |
 | 106 | `CallControl {call_id, action, user_id, request_id}` | request -> `CallResult` (Share Play) |
+| 108 | `CallP2p {call_id, action, request_id}` | request -> `CallResult` (peer-to-peer request/accept/decline/stop) |
+| 109 | `CallP2pSignal {call_id, request_id, attempt, kind, sdp}` | request -> `CallResult`, pushed to the other side (direct link offer/answer) |
 | 120 | `CallResult {call}` | reply |
 | 121 | `CallJoined {call, sdp_answer}` | reply |
 | 130 | `CallIncoming {call}` | push |
 | 131 | `CallUpdated {call}` | push |
 | 133 | `CallEnded {call_id, conversation_id, reason}` | push (`hangup`, `declined`, `missed`) |
+
+`Call` also carries `h264`: see [H.264](#h264).
 
 API <-> media NATS messages live in `proto/v1/media.proto`: `media.join`, `media.leave`, `media.route`, and `media.event`.
 
@@ -115,6 +119,64 @@ Rules enforced in `services/api/src/features/calls/service.rs`:
   - The API instructs the SFU to install a single route (`media.route`) with a monotonic revision. The SFU validates the 8-byte big-endian `grant_id` prefix on viewer packets, tags relayed packets with `(user_id, grant_id)`, enforces 256 bytes max and 200 msg/s (burst 400), and breaks the route on overflow or write failure (`ROUTE_FAILED`).
   - During an active grant, only the host's video is forwarded.
   - On the host (`libs/share-play` via `client/native`), approval requires a local click on a full-monitor Electron share on Windows or Linux X11 and a registered `Ctrl+Shift+F12` revoke hotkey. A 2-second lease is refreshed by 500 ms viewer pings; expiry, queue overflow (256 cap), or transport loss revokes control and releases all held keys.
+
+### H.264
+
+Screen shares use H.264 on the graphics card when they can, and VP8 on the processor otherwise. `Call.h264` says which H.264 everyone in the call can play:
+
+| Value | Who is in the call | Sender may use |
+|---|---|---|
+| `HIGH` | only apps that offer High (e.g. Chrome on Windows with a graphics card) | High or Main |
+| `MAIN` | someone without High (e.g. Chrome on Linux) | Main |
+| `NONE` | someone without both, or `H264=off` | VP8 only |
+
+- The api reads this from each person's `call_join` offer and sends it with every `CallUpdated`. It covers peer-to-peer calls too, as both people joined through the server first.
+- **Never use baseline H.264.** Chrome encodes it on the processor: 9 FPS at 3 Mbps, where the card holds 60.
+- **Off switch:** set `H264=off` on the api and restart it. Use it for a licence problem or a driver bug.
+- The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
+- The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at 1080p60. If not, it sends VP8.
+- **Chrome on Windows ends up on VP8.** Its default encoder there (D3D12) makes moving 3D pictures blocky and delays them by up to 0.5 s. Its name is only known once a stream runs, so the first stream starts with it and leaves within about half a second. Later streams skip it until the app reloads. The desktop app (Electron 39) uses Media Foundation instead, which is fine. Check this again when Electron is updated.
+- It switches format during a stream, without a new offer, when someone joins or leaves who plays less or more.
+- It goes back to VP8 for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
+
+### Peer-to-peer (1:1 calls)
+
+Both people must agree before either learns the other's IP address. Then voice, screen and screen audio move to a direct WebRTC link. The SFU link stays open.
+
+- **State** (api, `Call.p2p`): one request per call, with a fresh `request_id`. Answers must name it, so a late answer can't accept a newer request.
+- **Who:** direct calls with both people joined. Only the connection that is in the call may ask or answer.
+- Asking while the other person's request is open counts as accepting it.
+- Either side can stop it. It also clears when either media peer changes or leaves.
+- **Always allow** is stored on the device, per account and friend (`p2p-trust`). The client then accepts or asks without the pop-up. The api still needs both answers.
+
+**Direct link** (`client/src/call/directLink.ts`):
+
+- The person who asked sends the offer. `CallP2pSignal` (envelope 109) carries offer and answer. The api relays it only to the other participant, and only while the agreement with that `request_id` stands. It is never logged.
+- Addresses are collected before sending, so there is no trickle ICE. Collecting stops 500 ms after the last address once a public one is known, or after 4 s. Stopping at the first public address breaks computers with several adapters: it may belong to one that can't reach the other person. Media sections have a fixed order: voice, screen, screen audio.
+- **STUN:** the media server answers plain binding requests on its own UDP port, so no third party sees users' addresses. There is no TURN. If no direct path works, the call stays on the SFU.
+- **One sender at a time:** `routeMedia` puts our tracks on the live link and clears the other. Both links play on the receiving side, so voice needs no handover. A `link` data channel tells the viewer which video to show.
+- **Fallback:** each side sends a message every 500 ms. After 2.5 s of silence, media goes back to the SFU. The offerer makes a new offer if there is no connection 10 s after the answer, and both stop after 40 s.
+- **Windows Firewall** (`client/electron/firewall.mjs`): some networks, such as phone hotspots, make the other person's packets arrive from an unexpected port. Windows drops those unless a rule allows Riftnet. It shows its own prompt at the first call, but adds block rules right away, so ignoring the prompt leaves Riftnet blocked. When a direct link fails and Windows blocks Riftnet, the desktop app offers **Fix it**. That opens the Windows admin prompt, turns off Riftnet's own UDP block rules and allows incoming UDP for Riftnet only. Then it asks for the direct link again. Uninstalling Riftnet leaves the rule behind.
+- Share Play input and the laser pointer stay on the SFU link, so their checks don't change.
+
+**Network test** (`client/src/call/networkTest.ts`), over the direct link only:
+
+- One side leads. Steps and results go over a `test` data channel, so the api never sees them. If both start together, the side that made the link's offer leads.
+- It stops after 25 s, or as soon as someone shares their screen.
+- **Delay and loss:** 200 small packets over 2 s, echoed by the other side.
+- **Speed:** each side in turn sends up to 50 Mbps for about 2 s. One data channel slows down hard after any loss, so the test opens 4 temporary connections and scores the best 300 ms.
+- WebRTC's own speed estimate isn't used: it was still at about 7 Mbps after 6 s on a fast local link.
+
+**Stream size** (`client/src/call/streamSize.ts`, applied by `streamTuner.ts`), on both the direct link and the SFU link:
+
+- Chrome starts each stream at about 0.5 Mbps. A 1080p picture is too big for that, so it dropped to 2–7 fps for several seconds.
+- A stream starts at about 360p. It goes to about 720p once Chrome measures 2.5 Mbps, and to full size at 5 Mbps. It also grows one step when the picture is easy to encode, and goes to full size when the screen stops changing. It checks four times a second.
+- On a slower link, a busy picture stays small and smooth.
+- It shrinks to 720p or 360p when less than a third of the captured frames get sent for 1.5 s at the lowest quality. It then waits 5 s before growing, doubling up to 20 s if it keeps happening.
+- **H.264 needs its own rules.** A card keeps sending 60 FPS on a slow link and blurs the picture or queues packets instead. So it shrinks after 2.5 s of blur on a link too slow for the current size, or of packets waiting 150 ms or more. Some Intel cards hide the blur, hence the second check.
+- A new card encoder makes its first frames several times too big. At 1080p that froze the picture for 1–2 s, so H.264 always starts at 360p, also when a stream switches to it, and stays 1 s at each size.
+- **Capture speed on Windows 11:** Windows makes the timers of a hidden app less precise. With Riftnet behind a game, capture fell to 32 FPS, with or without encoding. The desktop app turns this off at the first share (`keepTimersPrecise` in `client/native/src/timers.rs`), which gave 54–56 FPS in the same test. Browsers can't do this.
+- Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
 
 ### Audio pipeline details
 
@@ -136,5 +198,5 @@ For a standalone SFU loopback test with `media` running, use `cargo run -p media
 
 1. **UDP-blocked networks:** Users behind strict firewalls need ICE-TCP or TURN (`coturn`).
 2. **Single-process call state:** Scaling beyond one API and one SFU requires moving `CallStore` to Redis and adding SFU selection.
-3. **No end-to-end media encryption:** Because the SFU terminates DTLS-SRTP today, media is encrypted in transit to the server rather than end-to-end (SFrame/Insertable Streams or P2P would change this).
+3. **No end-to-end media encryption:** Because the SFU terminates DTLS-SRTP today, media is encrypted in transit to the server rather than end-to-end (SFrame/Insertable Streams would change this; peer-to-peer links skip the server for media).
 4. **Historical spikes:** Early Tauri/`libwebrtc` native capture spikes (`e632626`) and the initial audio spike (`7e874e8`) live in git history; the shipped desktop client uses Electron/Chromium WebRTC instead.

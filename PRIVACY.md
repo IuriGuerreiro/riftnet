@@ -24,6 +24,10 @@ Portugal. This policy explains what data Riftnet handles and why.
 Calls and screen shares pass through our media server only to reach the other
 people in the call. **We do not record or store them.**
 
+In a direct call, you and the other person can both agree to go peer-to-peer.
+Voice and screen then go straight between you, and the other person can see your
+IP address. If you don't agree, the call stays on our server.
+
 Riftnet uses your microphone and camera only when you join a call or turn them
 on yourself.
 

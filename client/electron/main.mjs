@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
+import { firewallCommands } from "./firewall.mjs";
 import { notificationCommands } from "./notifications.mjs";
 import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
@@ -85,6 +86,7 @@ function registerCommands() {
     ...sharePlay.commands,
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
+    ...firewallCommands(),
     ...picker.commands,
   };
 }

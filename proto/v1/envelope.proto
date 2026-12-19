@@ -83,6 +83,8 @@ message Envelope {
     CallScreenShare call_screen_share = 104;
     CallLeave call_leave = 105;
     CallControl call_control = 106;
+    CallP2p call_p2p = 108;
+    CallP2pSignal call_p2p_signal = 109;
     CallResult call_result = 120;
     CallJoined call_joined = 121;
     CallIncoming call_incoming = 130;

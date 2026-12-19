@@ -22,7 +22,7 @@ import { useConnection } from "@/stores/connection";
 import { CallMixer } from "./CallMixer";
 import { ClipControls, ClipStatus } from "./ClipControls";
 import { useCallInfo } from "./useCallInfo";
-import { useCallStats } from "./useCallStats";
+import { isWeak, useCallStats } from "./useCallStats";
 
 export function SpeakingAvatar({
   userId,
@@ -57,6 +57,8 @@ export function CallCard() {
   const go = useOpenPlace();
   const [mixer, setMixer] = useState(false);
   const stats = useCallStats(info?.joined ?? false);
+  const rtt = stats?.rtt ?? null;
+  const weak = isWeak(stats);
   if (!info) return null;
   const { call, ringing, connecting, joined, someoneElseSharing } = info;
 
@@ -66,7 +68,7 @@ export function CallCard() {
       ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
       : connecting
         ? { bar: "bg-warning", text: "text-warning", label: "Connecting…", Icon: Loader2 }
-        : stats.weak
+        : weak
           ? { bar: "bg-warning", text: "text-warning", label: "Weak connection", Icon: SignalLow }
           : { bar: "bg-success", text: "text-success", label: "Connected", Icon: Signal };
 
@@ -84,7 +86,6 @@ export function CallCard() {
       <button
         type="button"
         onClick={open}
-        title={stats.info || undefined}
         className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <span className="flex items-center gap-1.5">
@@ -96,14 +97,14 @@ export function CallCard() {
             )}
           />
           <span className={cn("truncate text-xs font-semibold", tone.text)}>{tone.label}</span>
-          {stats.rtt !== null && joined && (
+          {rtt !== null && joined && (
             <span
               className={cn(
                 "ml-auto shrink-0 text-[11px] tabular-nums",
-                stats.weak ? "text-warning" : "text-muted-foreground",
+                weak ? "text-warning" : "text-muted-foreground",
               )}
             >
-              {stats.rtt} ms
+              {rtt} ms
             </span>
           )}
         </span>
