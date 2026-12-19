@@ -4,6 +4,7 @@ import { type ActiveSuppressor, needsWorklet, suppressorChain } from "./suppress
 import { flatEq, VoiceEq } from "./voiceEq";
 
 export interface Microphone {
+  lastSpeech?: number;
   track: MediaStreamTrack;
   input: MediaStreamTrack;
   analyser: AnalyserNode | null;

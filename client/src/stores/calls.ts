@@ -634,7 +634,9 @@ export { CallState };
 
 function syncMicrophoneMute() {
   const { muted, deafened } = useCalls.getState();
-  if (mic) mic.track.enabled = microphoneEnabled(muted, deafened);
+  if (!mic) return;
+  mic.track.enabled = microphoneEnabled(muted, deafened);
+  if (!mic.track.enabled) mic.lastSpeech = undefined;
 }
 
 async function answerAudioOffer(
@@ -749,6 +751,16 @@ function updatePlayback() {
         : 0;
     source.playback.configure(volume, prefs.outputId);
   }
+  if (
+    me !== undefined &&
+    current?.participantIds.includes(me) &&
+    mic?.track.enabled &&
+    mic.input.readyState === "live" &&
+    !mic.input.muted &&
+    mic.lastSpeech !== undefined &&
+    now - mic.lastSpeech < 220
+  )
+    active.push(me);
   if (speaking.length !== active.length || active.some((id, index) => speaking[index] !== id))
     useCalls.setState({ speaking: active });
 }
