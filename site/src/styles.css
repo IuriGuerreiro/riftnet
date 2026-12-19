@@ -193,24 +193,15 @@ footer svg {
   overflow: clip;
   background: #080420;
 }
-.hero:before,
-.hero:after {
+.hero:before {
   content: "";
   position: absolute;
   inset: 0;
   z-index: -1;
-}
-.hero:before {
   background:
-    linear-gradient(to bottom, transparent 84%, var(--ink)),
-    linear-gradient(110deg, #150c298c 18%, #150c2912 60%),
-    url(/brand/valley.svg) center bottom / 100% 100% no-repeat;
-}
-.hero:after {
-  background:
-    radial-gradient(ellipse at 68% 46%, #7430fe52, transparent 46%),
-    url(/brand/stars.svg) center top / 860px auto;
-  mask-image: linear-gradient(black 55%, transparent 84%);
+    linear-gradient(transparent 88%, var(--ink)),
+    linear-gradient(110deg, #130d2ea8 14%, #100c2612 65%),
+    url(/brand/blue-hour.webp) center bottom / 100% 100% no-repeat;
 }
 .hero-inner {
   min-height: clamp(700px, 59vw, 920px);
@@ -338,10 +329,8 @@ h1 span {
   border: 1.5px solid #c0a3ffad;
   box-shadow:
     inset 0 2px 3px #ffffff57,
-    0 0.7cqw 0 #4e3083,
-    0 0.9cqw 0 #2c1956,
-    0 4cqw 8cqw #080313a1,
-    0 0 11cqw #7521ff8a;
+    0 0.7cqw 0 #38295b,
+    0 4cqw 8cqw #080313a1;
 }
 .game,
 .zoom,
@@ -357,17 +346,6 @@ h1 span {
 .frame img,
 .zoom img {
   width: 100%;
-}
-.streaks {
-  display: none;
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  stroke: #fff9dc;
-  stroke-width: 3;
-  stroke-dasharray: 100 530;
-  opacity: 0;
 }
 .stats {
   position: absolute;
@@ -509,43 +487,11 @@ h1 span {
 }
 .loopi {
   position: absolute;
-  width: 40%;
-  right: -6%;
-  bottom: -10%;
+  width: 36%;
+  right: -5%;
+  bottom: -9%;
   transform: rotate(5deg);
 }
-.spark {
-  position: absolute;
-  height: auto;
-  aspect-ratio: 5/6;
-  color: var(--lavender);
-  filter: drop-shadow(0 0 10px #b58affaa);
-}
-.s1 {
-  width: 6%;
-  left: 2%;
-  top: 3%;
-  transform: rotate(-12deg);
-}
-.s2 {
-  width: 2.6%;
-  left: 9%;
-  top: 1%;
-  color: var(--pink);
-}
-.s3 {
-  width: 5.5%;
-  left: 23%;
-  bottom: -8%;
-  color: var(--pink);
-  transform: rotate(10deg);
-}
-.s4 {
-  width: 4%;
-  right: -6%;
-  top: 25%;
-}
-
 h2 {
   font-size: clamp(42px, 4.2vw, 68px);
   letter-spacing: -0.026em;
@@ -638,8 +584,8 @@ details[open] {
 }
 .examples {
   background:
-    linear-gradient(130deg, #55309699, #26135344),
-    url(/brand/valley.svg) 75% bottom / cover;
+    linear-gradient(130deg, #39285473, #21173522),
+    url(/brand/blue-hour.webp) 75% bottom / cover;
   aspect-ratio: 1.36;
   border-radius: 32px;
   box-shadow: inset 0 0 0 1px var(--line);
@@ -666,13 +612,13 @@ details[open] {
 }
 .zoom img {
   transform: scale(2);
-  transform-origin: 73% 50%;
+  transform-origin: 69% 50%;
 }
 .laser {
   pointer-events: none;
   position: absolute;
-  top: 58%;
-  left: 64.5%;
+  top: 50%;
+  left: 56%;
   transform: translate(-50%, -50%);
   width: 14px;
   height: 14px;
@@ -780,8 +726,8 @@ details[open] {
   overflow: hidden;
   padding: clamp(40px, 5vw, 80px);
   background:
-    linear-gradient(110deg, #3b1883 12%, #6827dbad 60%, #a867ff29),
-    url(/brand/valley.svg) center bottom / cover;
+    linear-gradient(110deg, #241940 12%, #281d4799 60%, #17102a11),
+    url(/brand/blue-hour.webp) center bottom / cover;
   border-radius: 32px;
 }
 .source div {
@@ -949,12 +895,7 @@ footer .brand {
     background:
       linear-gradient(transparent 88%, var(--ink)),
       linear-gradient(#110a26 45%, #16082933 68%, transparent),
-      url(/brand/valley.svg) center bottom / 180% 71% no-repeat;
-  }
-  .hero:after {
-    background:
-      radial-gradient(ellipse at 60% 65%, #7430fe59, transparent 46%),
-      url(/brand/stars.svg) left top/700px auto;
+      url(/brand/blue-hour.webp) center bottom / 180% 71% no-repeat;
   }
   .hero-copy {
     text-align: center;
@@ -1085,8 +1026,8 @@ footer .brand {
     max-width: none;
   }
   .source img {
-    bottom: 14px;
-    width: min(106px, 100% - 236px);
+    bottom: 10px;
+    width: min(95px, 100% - 236px);
   }
   footer {
     flex-wrap: wrap;
@@ -1103,19 +1044,12 @@ footer .brand {
   }
 }
 @media (prefers-reduced-motion: no-preference) {
-  .streaks {
-    display: block;
-    animation: rush 0.85s ease-in 5;
+  .game img {
+    animation: track-car 4.5s ease-out;
   }
-  @keyframes rush {
+  @keyframes track-car {
     from {
-      stroke-dashoffset: 100;
-    }
-    40% {
-      opacity: 0.8;
-    }
-    to {
-      stroke-dashoffset: -365;
+      transform: scale(1.13) translateX(4%);
     }
   }
   .loopi {
@@ -1125,13 +1059,6 @@ footer .brand {
   .reaction {
     animation: arrive 0.5s 0.35s cubic-bezier(0.3, 1.52, 0.46, 1) both;
     transform-origin: bottom left;
-  }
-  .spark {
-    animation: glint 1.6s ease-in-out alternate 3;
-  }
-  .s2,
-  .s3 {
-    animation-delay: -0.75s;
   }
   .loopi:hover {
     transform: translateY(-4%) rotate(-4deg);
@@ -1146,12 +1073,6 @@ footer .brand {
       opacity: 1;
       scale: 1;
       translate: 0;
-    }
-  }
-  @keyframes glint {
-    to {
-      scale: 0.7;
-      opacity: 0.6;
     }
   }
 }
