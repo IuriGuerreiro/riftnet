@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
 import { firewallCommands } from "./firewall.mjs";
+import { applyGraphicsPreference, graphicsCommands } from "./graphics.mjs";
 import { notificationCommands } from "./notifications.mjs";
 import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
@@ -42,6 +43,25 @@ protocol.registerSchemesAsPrivileged([
     },
   },
 ]);
+
+if (process.platform === "win32") {
+  applyGraphicsPreference();
+  const features = (key, names) => {
+    const current = app.commandLine.getSwitchValue(key);
+    app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
+  };
+  features("enable-features", [
+    "AllowWgcScreenCapturer",
+    "MediaFoundationVideoEncodeAccelerator",
+    "MediaFoundationD3DVideoProcessing",
+    "MediaFoundationSharedImageEncode",
+  ]);
+  features("disable-features", [
+    "D3D12VideoEncodeAccelerator",
+    "D3D12VideoDecoder",
+    "ForceSoftwareForLowResolutions",
+  ]);
+}
 
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
@@ -87,6 +107,7 @@ function registerCommands() {
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
     ...firewallCommands(),
+    ...graphicsCommands(),
     ...picker.commands,
   };
 }
@@ -95,7 +116,7 @@ ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
   if (!isAppUrl(event.senderFrame?.url)) throw new Error("Untrusted sender");
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!fn) throw new Error(`Unknown command: ${String(cmd)}`);
-  return fn(args ?? {});
+  return fn(args ?? {}, event.senderFrame);
 });
 
 function setupMedia() {

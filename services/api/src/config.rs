@@ -103,6 +103,13 @@ impl Config {
 }
 
 impl Config {
+    #[cfg(debug_assertions)]
+    pub(crate) fn dev_seed_password(&self) -> Option<String> {
+        std::env::var("DEV_SEED_PASSWORD")
+            .ok()
+            .filter(|password| self.env == "development" && !password.is_empty())
+    }
+
     pub fn is_production(&self) -> bool {
         self.env == "production"
     }

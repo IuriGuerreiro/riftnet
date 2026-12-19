@@ -5,11 +5,11 @@ Riftnet is an open-source chat, voice, and screen-sharing app for gamers, squads
 ## What it does today
 
 - **Chat and communities:** 1-on-1 direct messages, group DMs (up to 5 people), and hub-hosted community servers with text channels. DMs and groups support Markdown, replies, edits, deletes, emoji reactions, file attachments (up to 100 MiB per file), and media embeds (YouTube, TikTok, Instagram, Bilibili, X, Streamable).
-- **Voice calls and screen sharing:** Calls in 1-on-1 and group DMs route through our Rust media server (SFU). You can talk with built-in DeepFilterNet noise suppression, adjust per-person volume and a 5-band EQ, and share your screen at up to 1080p and 60 fps with optional screen audio.
+- **Voice calls and screen sharing:** Calls in 1-on-1 and group DMs route through our Rust media server (SFU). You can talk with built-in DeepFilterNet noise suppression, adjust per-person volume and a 5-band EQ, and share your screen at up to 1440p with optional screen audio and an experimental 120 fps setting.
 - **Coaching and squad tools:** Viewers can zoom into a shared screen (1x to 8x) and point with a live laser dot. Hosts can save rolling 15, 30, or 60 second video clips of their own shared screen. On Windows and Linux X11 desktop builds, a host can also grant a viewer temporary keyboard and mouse control through Share Play.
 - **Safety and presence:** Online, idle, do not disturb, and invisible presence states, manual game activity labels, per-chat mutes, desktop notifications, user blocking, and abuse reporting.
 
-**Long-term goals (not shipped yet):** peer-to-peer calls, 120 fps streams, camera video calls, server voice channels, end-to-end encrypted DMs, unlimited peer-to-peer file transfers, and self-hosted federated nodes.
+**Long-term goals (not shipped yet):** camera video calls, server voice channels, end-to-end encrypted DMs, unlimited peer-to-peer file transfers, and self-hosted federated nodes.
 
 See the [feature map](docs/features/README.md) for what ships today, the [project idea](docs/product/README.md) for long-term plans, and the [documentation index](docs/README.md) for the full guide.
 
@@ -71,6 +71,18 @@ scripts/smoke-auth.sh
 ```
 
 `pnpm mock` starts a retained WebSocket fixture server on port 7101, but it does not implement the HTTP login endpoints required by the current client.
+
+### Reusable development accounts
+
+Set `DEV_SEED_PASSWORD` once in your local `.env` and start the API with `cargo run -p api`.
+Choose a unique test password with 8–128 characters, including uppercase, lowercase, a digit and a symbol.
+Sign in with `maya@example.test`, `leo@example.test` or `nora@example.test` using that password.
+Each account starts with two direct chats and three messages per chat.
+
+Seeding runs only in debug builds with `APP_ENV=development` (the local default).
+Use a dedicated development database and Scylla keyspace. Restarts keep existing chat history.
+If credentials or usernames conflict, startup stops without resetting them.
+Unset the variable to disable seeding. The accounts and messages remain available.
 
 ## Desktop app
 

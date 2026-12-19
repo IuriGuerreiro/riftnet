@@ -7,7 +7,7 @@ You can start a voice call in any 1-on-1 DM or group DM (up to 5 people). By def
 What is supported today:
 
 - **Voice calls:** Clear 48 kHz Opus voice with built-in noise suppression, open mic, voice activation, or push-to-talk.
-- **Screen sharing:** Share a window or monitor at up to 1080p and 60 fps (up to 8 Mbps), with optional stereo screen audio.
+- **Screen sharing:** Share a window or monitor at up to 1440p (up to 28 Mbps), with optional stereo screen audio.
 - **Coaching tools:** Viewers can zoom into a shared screen (1x to 8x) and draw a live laser dot when the host enables pointers. Hosts on Windows or Linux X11 desktop builds can also grant temporary remote control through [Share Play](desktop.md#share-play).
 - **Local clips:** While sharing your screen, you can keep a rolling 15, 30, or 60 second video buffer on your device and post a clip to chat.
 - **Per-person audio mixer:** Adjust each person's volume (0% to 200%), mute them locally, turn on automatic speaker leveling, duck stream audio while people talk, or tune a 5-band EQ per friend.
@@ -18,7 +18,24 @@ Current limits:
 
 - Calls work in DMs and group DMs only. Server voice channels are not built yet.
 - Camera video calls are not implemented yet. Only screen sharing sends video.
-- 120 fps streams, resolution/FPS pickers, call history, and TURN relays are not shipped yet.
+- Call history and TURN relays are not shipped yet.
+
+## Stream quality
+
+Choose **Settings → Voice and audio → Screen sharing → Stream quality** before starting a share. The same setting applies to server and peer-to-peer calls.
+
+| Resolution | 60 FPS | 120 FPS |
+| --- | --- | --- |
+| 1920 × 1080 | 8 Mbps (default) | 16 Mbps |
+| 2560 × 1440 | 14 Mbps | 28 Mbps |
+
+1080p at 60 FPS is the default. In **Screen sharing** you can also pick the graphics card: the Windows app lists your cards and uses the fastest unless you change it (restart needed).
+
+These are upper limits. The 120 FPS setting is experimental. It depends on the graphics card: an Intel Iris Xe laptop kept 1080p at 120 FPS through the server, but not 1440p. The stream starts small and adapts to the connection. Open **Connection** to check the actual frame rate, resolution and GPU use on each device.
+
+The Windows desktop app requires Windows Graphics Capture and hardware H.264 encoding to send. It requires a hardware H.264 decoder to receive. Video stops if the app detects a switch to software processing. Voice stays connected. Rejoin to restore video after a decoder failure.
+
+Other clients can still use software encoding at 1080p60. Higher settings require hardware H.264 encoding and a compatible call.
 
 ## Peer-to-peer request
 
