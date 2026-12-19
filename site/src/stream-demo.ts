@@ -41,6 +41,7 @@ function setView(next: number, at = anchor, target = at) {
   scale = size;
   media.style.transform = `translate(${offset.x * 100}%, ${offset.y * 100}%) scale(${scale})`;
   zoom.value = String(scale);
+  fillTrack(zoom);
   amount.value = `${Number(scale.toFixed(2))}×`;
   zoom.setAttribute("aria-valuetext", amount.value);
   minus.disabled = scale === 1;
@@ -51,6 +52,8 @@ function point(p: Point) {
   laser.hidden = p.x < 0 || p.x > 1 || p.y < 0 || p.y > 1;
   if (laser.hidden) return;
   anchor = p;
+  laser.classList.toggle("flip-x", p.x > 0.75);
+  laser.classList.toggle("flip-y", p.y > 0.7);
   laser.style.left = `${p.x * 100}%`;
   laser.style.top = `${p.y * 100}%`;
 }
@@ -74,8 +77,8 @@ function tool(move: boolean) {
     hint.textContent = move ? "Drag to pan. Pinch to zoom." : "Hold to point. Pinch to zoom.";
   } else {
     hint.textContent = move
-      ? "Drag or use the arrow keys to pan. Double-click to reset."
-      : "Hold to point. Scroll to zoom. Double-click to toggle 2×.";
+      ? "Drag to pan. Double-click to reset."
+      : "Hold to point. Scroll to zoom. Double-click for 2×.";
   }
 }
 
@@ -164,6 +167,11 @@ frame.addEventListener("dblclick", (event) => {
   else setView(2, position(event));
 });
 frame.addEventListener("keydown", (event) => {
+  if (event.key === " " && !playback.hidden) {
+    event.preventDefault();
+    if (!event.repeat) play.click();
+    return;
+  }
   const dx = Number(event.key === "ArrowRight") - Number(event.key === "ArrowLeft");
   const dy = Number(event.key === "ArrowDown") - Number(event.key === "ArrowUp");
   if (!(dx || dy) || pointers.size) return;
@@ -196,63 +204,134 @@ const seek = get("seek", "input");
 const playback = get("playback", "div");
 const error = get("clip-error", "p");
 
-function useSample() {
-  video.pause();
-  if (video.hasAttribute("src")) {
-    URL.revokeObjectURL(video.src);
-    video.removeAttribute("src");
-    video.load();
-  }
-  clip.value = "";
-  image.hidden = false;
-  video.hidden = playback.hidden = true;
-  error.hidden = true;
-  reset();
+const sample = get("sample", "button");
+const elapsed = get("elapsed", "span");
+const duration = get("duration", "span");
+const viewer = get("viewer", "div");
+const expand = get("expand", "button");
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+let localUrl: string | undefined;
+
+function fillTrack(input: HTMLInputElement) {
+  const progress =
+    (input.valueAsNumber - Number(input.min)) / (Number(input.max) - Number(input.min));
+  input.style.setProperty("--fill", `${100 * progress}%`);
+}
+
+function time(seconds: number) {
+  return `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+}
+
+function syncProgress() {
+  seek.value = String(video.currentTime);
+  elapsed.textContent = time(video.currentTime);
+  seek.setAttribute("aria-valuetext", elapsed.textContent);
+  fillTrack(seek);
+}
+
+function syncPlay() {
+  play.setAttribute("aria-label", video.paused ? "Play video" : "Pause video");
 }
 
 function start() {
-  void video.play().catch(() => play.setAttribute("aria-label", "Play video"));
+  void video.play().catch(syncPlay);
+}
+
+function clearVideo() {
+  video.pause();
+  syncPlay();
+  video.removeAttribute("src");
+  video.load();
+  if (localUrl) URL.revokeObjectURL(localUrl);
+  localUrl = undefined;
+  clip.value = "";
+  reset();
+}
+
+function loadVideo(file?: File) {
+  clearVideo();
+  error.hidden = true;
+  sample.hidden = !file;
+  image.hidden = true;
+  video.hidden = playback.hidden = false;
+  if (file) video.removeAttribute("poster");
+  else video.poster = "/brand/mountain-drive.webp";
+  seek.disabled = true;
+  seek.max = "1";
+  duration.textContent = "0:00";
+  syncProgress();
+  if (file) localUrl = URL.createObjectURL(file);
+  video.src = localUrl ?? "/brand/mountain-drive.mp4";
+  video.setAttribute(
+    "aria-label",
+    file ? "Local video preview" : "A car on a winding mountain road",
+  );
+  if (file || !reducedMotion.matches) start();
 }
 
 get("choose", "button").addEventListener("click", () => clip.click());
-get("sample", "button").addEventListener("click", useSample);
+sample.addEventListener("click", () => loadVideo());
 clip.addEventListener("change", () => {
   const file = clip.files?.[0];
-  if (!file) return;
-  useSample();
-  video.src = URL.createObjectURL(file);
-  image.hidden = true;
-  video.hidden = playback.hidden = false;
-  start();
+  if (file) loadVideo(file);
 });
 video.addEventListener("error", () => {
-  if (!video.error) return;
-  useSample();
+  if (!video.error || !demo.open) return;
+  if (localUrl) {
+    loadVideo();
+    error.textContent = "Couldn’t play that file. Try another video.";
+  } else {
+    image.hidden = false;
+    video.hidden = playback.hidden = true;
+    error.textContent =
+      "The sample video is unavailable. Try the tools on this image or open your own video.";
+  }
   error.hidden = false;
 });
-video.addEventListener("loadedmetadata", () => {
+video.addEventListener("durationchange", () => {
+  if (!Number.isFinite(video.duration) || !video.duration) return;
+  seek.disabled = false;
   seek.max = String(video.duration);
+  duration.textContent = time(Math.round(video.duration));
 });
-video.addEventListener("timeupdate", () => {
-  seek.value = String(video.currentTime);
-});
+video.addEventListener("timeupdate", syncProgress);
 seek.addEventListener("input", () => {
   video.currentTime = seek.valueAsNumber;
+  syncProgress();
 });
-video.addEventListener("play", () => play.setAttribute("aria-label", "Pause video"));
-video.addEventListener("pause", () => play.setAttribute("aria-label", "Play video"));
+video.addEventListener("play", syncPlay);
+video.addEventListener("pause", syncPlay);
 play.addEventListener("click", () => {
   if (video.paused) start();
   else video.pause();
 });
 
+expand.hidden = !document.fullscreenEnabled;
+expand.addEventListener("click", () => {
+  const change =
+    document.fullscreenElement === viewer ? document.exitFullscreen() : viewer.requestFullscreen();
+  void change.catch(() => {
+    error.textContent = "Fullscreen is unavailable in this browser.";
+    error.hidden = false;
+  });
+});
+document.addEventListener("fullscreenchange", () => {
+  const fullscreen = document.fullscreenElement === viewer;
+  expand.title = fullscreen ? "Exit fullscreen" : "Enter fullscreen";
+  expand.setAttribute("aria-label", expand.title);
+  release();
+});
+
 for (const trigger of document.querySelectorAll("[data-demo]")) {
   trigger.addEventListener("click", () => {
-    reset();
     demo.showModal();
+    loadVideo();
   });
 }
-demo.addEventListener("close", useSample);
+demo.addEventListener("close", () => {
+  if (document.fullscreenElement === viewer) void document.exitFullscreen();
+  clearVideo();
+});
 demo.addEventListener("click", (event) => {
   if (event.target !== demo) return;
   const box = demo.getBoundingClientRect();
