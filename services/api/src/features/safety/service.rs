@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use common::snowflake::Snowflake;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{MAX_NOTE_CHARS, NewReport};
 use super::repository::{BlockRepo, PgReportRepo};
@@ -16,6 +15,7 @@ use crate::features::messages::repository::MessageRepo;
 use crate::features::presence::service::PresenceService;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
+use crate::notify;
 
 #[derive(Debug, Clone)]
 pub struct ReportInput {
@@ -155,9 +155,8 @@ impl SafetyService {
     ) -> Result<(), ApiError> {
         let bad = || ApiError::bad_request("message_not_found", "message not found");
         self.conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(bad)?;
         self.messages
             .get(conversation_id, message_id)
@@ -182,19 +181,10 @@ impl SafetyService {
 
     // INVARIANT: only the blocker's sockets. Telling the other side would reveal the block.
     async fn push(&self, me: i64, about: &User, blocked: bool) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::BlockUpdated(v1::BlockUpdated {
-                user: Some(about.into()),
-                blocked,
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[me], envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "block push failed");
-        }
+        let payload = Payload::BlockUpdated(v1::BlockUpdated {
+            user: Some(about.into()),
+            blocked,
+        });
+        notify!(self.events, &[me], payload, "block push failed");
     }
 }

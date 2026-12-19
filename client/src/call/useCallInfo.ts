@@ -1,13 +1,13 @@
 import { useNameFor } from "@/features/session/useRealtime";
 import { otherMember } from "@/features/sidebar/conversation";
-import { CallState, useCalls } from "@/stores/calls";
+import { CallState, myId, peerConnection, useCalls } from "@/stores/calls";
 import { isGroup, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 
 export function useCallInfo() {
-  const current = useCalls((s) => s.current);
-  const joined = useCalls((s) => s.joined);
+  const { current, joined, sharing, speaking, muted, deafened, leave } = useCalls();
   const me = useConnection((s) => s.user);
+  const ws = useConnection((s) => s.ws);
   const nameFor = useNameFor();
   const conversation = useChat((s) =>
     current ? s.conversations.find((c) => c.id === current.conversationId) : undefined,
@@ -18,13 +18,23 @@ export function useCallInfo() {
     : isGroup(conversation)
       ? conversation.name
       : nameFor(otherMember(conversation, me?.id)?.id);
+  const state = peerConnection()?.connectionState;
+  const disconnected = state === "disconnected" || state === "failed";
   const ringing = current.state === CallState.RINGING;
+  const self = myId();
+  const someoneElseSharing = current.sharingUserIds.some((id) => id !== self);
   return {
     call: current,
     title,
     group: conversation ? isGroup(conversation) : false,
     ringing,
-    connecting: !ringing && !joined,
+    disconnected,
+    connecting: !ringing && !joined && !disconnected,
     joined,
+    someoneElseSharing,
+    canShare: !!ws && (sharing || (joined && !someoneElseSharing)),
+    isSpeaking: (id: bigint) =>
+      !ringing && speaking.includes(id) && !(id === self && (muted || deafened)),
+    hangUp: () => ws && void leave(ws),
   };
 }

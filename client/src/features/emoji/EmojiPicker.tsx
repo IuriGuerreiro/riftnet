@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { type ReactNode, useMemo, useRef, useState } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import {
@@ -158,11 +159,9 @@ export function EmojiPicker({ onPick }: { onPick: (unicode: string) => void }) {
           { id: "recent" as const, Icon: Clock, label: "Recent" },
           ...GROUPS.map((g) => ({ id: g.id, Icon: GROUP_ICON[g.id] ?? Smile, label: g.label })),
         ].map(({ id, Icon, label }) => (
-          <button
+          <IconButton
             key={id}
-            type="button"
-            title={label}
-            aria-label={label}
+            label={label}
             onClick={() => jump(id)}
             className={cn(
               "grid size-8 flex-1 place-items-center rounded-md transition-colors",
@@ -172,7 +171,7 @@ export function EmojiPicker({ onPick }: { onPick: (unicode: string) => void }) {
             )}
           >
             <Icon className="size-4" />
-          </button>
+          </IconButton>
         ))}
       </div>
 

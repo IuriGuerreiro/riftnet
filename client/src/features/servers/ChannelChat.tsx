@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Hash } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
 
@@ -13,6 +13,7 @@ import { useAuth } from "../../stores/auth";
 import { useConnection } from "../../stores/connection";
 import { groupMessages } from "../chat/groupMessages";
 import { DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
+import { isNearBottom } from "../chat/nearBottom";
 import { Composer } from "../composer/Composer";
 import { BlockedMessage } from "../safety/BlockedMessage";
 
@@ -34,13 +35,18 @@ export function ChannelChat({
     connection: ws,
     messages: new Map<bigint, ChannelMessage>(),
   }));
-  const receive = (message: ChannelMessage) =>
-    setLive((current) => ({
-      connection: ws,
-      messages: new Map(current.connection === ws ? current.messages : []).set(message.id, message),
-    }));
+  const receive = useCallback(
+    (message: ChannelMessage) =>
+      setLive((current) => {
+        const messages = new Map(current.connection === ws ? current.messages : []);
+        messages.set(message.id, message);
+        return { connection: ws, messages };
+      }),
+    [ws],
+  );
   const [nonce, setNonce] = useState(newNonce);
   const bottom = useRef<HTMLDivElement>(null);
+  const pinned = useRef(true);
   const history = useInfiniteQuery({
     queryKey: ["channel-history", userId, serverId, id],
     enabled: ws !== null,
@@ -55,18 +61,10 @@ export function ChannelChat({
   const { refetch } = history;
   useEffect(() => {
     if (!ws) return;
-    const unsubscribe = onChannelMessage(ws, channelId, (message) =>
-      setLive((current) => ({
-        connection: ws,
-        messages: new Map(current.connection === ws ? current.messages : []).set(
-          message.id,
-          message,
-        ),
-      })),
-    );
+    const unsubscribe = onChannelMessage(ws, channelId, receive);
     void refetch({ cancelRefetch: false });
     return unsubscribe;
-  }, [ws, channelId, refetch]);
+  }, [ws, channelId, receive, refetch]);
 
   const send = useMutation({
     mutationFn: async (text: string) => {
@@ -90,10 +88,12 @@ export function ChannelChat({
   }
   const ordered = [...messages.values()].sort((a, b) => (a.id > b.id ? -1 : 1));
   const newest = ordered[0]?.id;
+  const newestIsMine = ordered[0]?.authorId.toString() === userId;
   ordered.reverse();
   useEffect(() => {
-    if (newest !== undefined) bottom.current?.scrollIntoView({ block: "nearest" });
-  }, [newest]);
+    if (newest === undefined) return;
+    if (pinned.current || newestIsMine) bottom.current?.scrollIntoView({ block: "nearest" });
+  }, [newest, newestIsMine]);
   const rows = groupMessages(ordered);
 
   if (unavailable)
@@ -105,7 +105,13 @@ export function ChannelChat({
 
   return (
     <>
-      <div aria-label="Channel messages" className="min-h-0 flex-1 overflow-y-auto pb-4">
+      <div
+        aria-label="Channel messages"
+        onScroll={(e) => {
+          pinned.current = isNearBottom(e.currentTarget);
+        }}
+        className="min-h-0 flex-1 overflow-y-auto pb-4"
+      >
         <div className="flex min-h-full flex-col justify-end">
           {!ws && <p className="px-4 pt-4 text-sm text-fg-subtle">Connecting…</p>}
           {ws && history.isPending && (

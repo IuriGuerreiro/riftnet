@@ -1,16 +1,17 @@
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::{FromRequestParts, Path, State};
 use axum::http::{StatusCode, header, request::Parts};
 use axum::response::IntoResponse;
 
-use super::dto::{BotResponse, IssuedKeyResponse, KeyResponse, NameInput};
+use super::models::{Bot, KeyMetadata};
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
 
-const MINUTE: Duration = Duration::from_secs(60);
+#[derive(serde::Deserialize)]
+pub struct NameInput {
+    pub name: String,
+}
 
 pub struct BotOwner(i64);
 
@@ -30,27 +31,17 @@ pub async fn create_bot(
     BotOwner(owner): BotOwner,
     State(state): State<AppState>,
     Json(body): Json<NameInput>,
-) -> Result<(StatusCode, Json<BotResponse>), ApiError> {
-    state
-        .limiter
-        .check(&format!("bot_create:user:{owner}"), 10, MINUTE)?;
+) -> Result<(StatusCode, Json<Bot>), ApiError> {
+    state.limiter.per_minute("bot_create:user", owner, 10)?;
     let bot = state.bots.create(owner, &body.name).await?;
-    Ok((StatusCode::CREATED, Json(BotResponse::from(bot))))
+    Ok((StatusCode::CREATED, Json(bot)))
 }
 
 pub async fn list_bots(
     BotOwner(owner): BotOwner,
     State(state): State<AppState>,
-) -> Result<Json<Vec<BotResponse>>, ApiError> {
-    Ok(Json(
-        state
-            .bots
-            .list(owner)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-    ))
+) -> Result<Json<Vec<Bot>>, ApiError> {
+    Ok(Json(state.bots.list(owner).await?))
 }
 
 pub async fn issue_key(
@@ -59,14 +50,12 @@ pub async fn issue_key(
     Path(bot_id): Path<i64>,
     Json(body): Json<NameInput>,
 ) -> Result<impl IntoResponse, ApiError> {
-    state
-        .limiter
-        .check(&format!("bot_key_issue:user:{owner}"), 10, MINUTE)?;
+    state.limiter.per_minute("bot_key_issue:user", owner, 10)?;
     let issued = state.bots.issue_key(owner, bot_id, &body.name).await?;
     Ok((
         StatusCode::CREATED,
         [(header::CACHE_CONTROL, "no-store")],
-        Json(IssuedKeyResponse::from(issued)),
+        Json(issued),
     ))
 }
 
@@ -74,16 +63,8 @@ pub async fn list_keys(
     BotOwner(owner): BotOwner,
     State(state): State<AppState>,
     Path(bot_id): Path<i64>,
-) -> Result<Json<Vec<KeyResponse>>, ApiError> {
-    Ok(Json(
-        state
-            .bots
-            .list_keys(owner, bot_id)
-            .await?
-            .into_iter()
-            .map(Into::into)
-            .collect(),
-    ))
+) -> Result<Json<Vec<KeyMetadata>>, ApiError> {
+    Ok(Json(state.bots.list_keys(owner, bot_id).await?))
 }
 
 pub async fn revoke_key(
@@ -105,8 +86,5 @@ pub async fn bot_me(
         .and_then(|value| value.strip_prefix("Bearer "))
         .ok_or(ApiError::Unauthorized("missing_token"))?;
     let bot = state.bots.authenticate(token).await?;
-    Ok((
-        [(header::CACHE_CONTROL, "no-store")],
-        Json(BotResponse::from(bot)),
-    ))
+    Ok(([(header::CACHE_CONTROL, "no-store")], Json(bot)))
 }

@@ -1,18 +1,20 @@
 # Feature map
 
-This map describes features in the current web client and API. Each page shows where to start, what to try, and what you should observe. The journeys describe expected behavior. Live status for the web journeys below is **pending**. The separate [auth API smoke](auth.md#api-smoke) passed against a fresh local stack.
+This map lists what ships today in the Riftnet web app, Electron desktop app, and backend API. Each page starts with a plain-English summary of what the feature does and its current limits, followed by verification steps and technical references.
 
-| Feature | What to check |
+| Feature | What it covers |
 | --- | --- |
-| [Accounts and sessions](auth.md) | Register, choose a username, sign in, and log out. |
-| [Messaging and group DMs](messaging.md) | Exchange messages, edit or delete a message, and create a group. |
-| [Friends and presence](friends.md) | Accept a friend request and see a friend's status change. |
-| [Profiles](profiles.md) | Save profile changes and see them from another account. |
-| [Attachments](attachments.md) | Send an image and open it from the recipient's message history. |
-| [Calls and screen sharing](calls.md) | Accept a call, hear audio both ways, and view a shared screen. |
-| [Blocking and reporting](safety.md) | Block someone, see DMs stop both ways, then unblock. |
-| [Notifications](notifications.md) | Get a system popup in the background, click through, and see a muted chat stay quiet. |
+| [Accounts and sessions](auth.md) | Email registration, username setup, sign-in, password reset, email verification codes, and device sessions. |
+| [Messaging and group DMs](messaging.md) | 1-on-1 DMs, group DMs (3 to 5 people), Markdown, replies, edits, deletes, emoji reactions, and media embeds. |
+| [Community servers and text channels](servers.md) | Hub-hosted servers, text channels, invite links, member lists, and owner bans. |
+| [Calls and screen sharing](calls.md) | Voice calls, 1080p60 screen sharing, noise suppression, per-friend EQ, voice leveling, clips, zoom, and laser pointer. |
+| [Electron desktop](desktop.md) | App-owned screen/window picker, global push-to-talk, Share Play remote control, native notifications, and auto-updates. |
+| [Attachments](attachments.md) | Chunked file uploads up to 100 MiB, inline image/video previews, and 7-day retention. |
+| [Friends and presence](friends.md) | Friend requests, online/idle/DND/invisible status, manual game activity, and joining friend calls. |
+| [Profiles](profiles.md) | Display name, bio, pronouns, custom status, avatar, banner, and card accent color. |
+| [Notifications](notifications.md) | Desktop popups, in-app toasts, per-chat mutes, category toggles, and privacy modes. |
+| [Blocking and reporting](safety.md) | Blocking users across DMs/calls/groups and submitting account or message reports. |
 
-For planned work, see the [project idea and MVP plan](../product/README.md).
+These guides describe expected behavior of the shipped app, not a live test report. For planned features (such as peer-to-peer calls, 120 fps streams, camera video, or federated nodes), see [Project idea](../product/README.md).
 
-For local setup, evidence, and cleanup, use the [verification skill](../../.agents/skills/verify-adept/SKILL.md).
+For local stack setup and verification evidence rules, see the [verification skill](../../.agents/skills/verify-adept/SKILL.md).

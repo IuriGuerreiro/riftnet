@@ -29,6 +29,10 @@ impl ApiError {
         }
     }
 
+    pub fn conversation_not_found() -> Self {
+        Self::bad_request("conversation_not_found", "conversation not found")
+    }
+
     pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
         Self::Conflict {
             code,

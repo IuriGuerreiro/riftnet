@@ -345,6 +345,23 @@ impl Peer {
         }
     }
 
+    fn record_rtp(&mut self, egress: bool, mid: Mid, bytes: u64, packets: u64, loss: Option<f32>) {
+        let kind = self.kind(mid);
+        let (totals, [bytes_name, packets_name, loss_name]) = if egress {
+            let names = [m::RTP_BYTES_OUT, m::RTP_PACKETS_OUT, m::EGRESS_LOSS_PERCENT];
+            (&mut self.tx_totals, names)
+        } else {
+            let names = [m::RTP_BYTES_IN, m::RTP_PACKETS_IN, m::INGRESS_LOSS_PERCENT];
+            (&mut self.rx_totals, names)
+        };
+        let (bytes, packets) = delta(totals, mid, bytes, packets);
+        metrics::counter!(bytes_name, "kind" => kind).increment(bytes);
+        metrics::counter!(packets_name, "kind" => kind).increment(packets);
+        if let Some(loss) = loss {
+            metrics::histogram!(loss_name, "kind" => kind).record(f64::from(loss) * 100.0);
+        }
+    }
+
     fn end(&mut self, reason: &'static str) {
         self.end_reason.get_or_insert(reason);
         self.rtc.disconnect();
@@ -354,6 +371,11 @@ impl Peer {
 fn delta(totals: &mut HashMap<Mid, (u64, u64)>, mid: Mid, bytes: u64, packets: u64) -> (u64, u64) {
     let last = totals.insert(mid, (bytes, packets)).unwrap_or((0, 0));
     (bytes.saturating_sub(last.0), packets.saturating_sub(last.1))
+}
+
+fn ordered_reliable(rtc: &mut Rtc, id: ChannelId) -> Option<bool> {
+    let config = rtc.channel(id)?.config()?.clone();
+    Some(config.ordered && matches!(config.reliability, Reliability::Reliable))
 }
 
 fn jitter_ms(kind: &str, units: u32) -> f64 {
@@ -589,27 +611,11 @@ fn run(
                             keyframes.push((p.id, p.room, r.kind));
                         }
                         Event::MediaIngressStats(st) => {
-                            let kind = p.kind(st.mid);
-                            let (bytes, packets) =
-                                delta(&mut p.rx_totals, st.mid, st.bytes, st.packets);
-                            metrics::counter!(m::RTP_BYTES_IN, "kind" => kind).increment(bytes);
-                            metrics::counter!(m::RTP_PACKETS_IN, "kind" => kind).increment(packets);
-                            if let Some(loss) = st.loss {
-                                metrics::histogram!(m::INGRESS_LOSS_PERCENT, "kind" => kind)
-                                    .record(f64::from(loss) * 100.0);
-                            }
+                            p.record_rtp(false, st.mid, st.bytes, st.packets, st.loss);
                         }
                         Event::MediaEgressStats(st) => {
+                            p.record_rtp(true, st.mid, st.bytes, st.packets, st.loss);
                             let kind = p.kind(st.mid);
-                            let (bytes, packets) =
-                                delta(&mut p.tx_totals, st.mid, st.bytes, st.packets);
-                            metrics::counter!(m::RTP_BYTES_OUT, "kind" => kind).increment(bytes);
-                            metrics::counter!(m::RTP_PACKETS_OUT, "kind" => kind)
-                                .increment(packets);
-                            if let Some(loss) = st.loss {
-                                metrics::histogram!(m::EGRESS_LOSS_PERCENT, "kind" => kind)
-                                    .record(f64::from(loss) * 100.0);
-                            }
                             if let Some(remote) = &st.remote {
                                 metrics::histogram!(m::EGRESS_JITTER_MS, "kind" => kind)
                                     .record(jitter_ms(kind, remote.jitter));
@@ -623,13 +629,7 @@ fn run(
                         }
                         Event::ChannelOpen(id, label) => {
                             if label == AUDIO_SIGNAL {
-                                let valid = p
-                                    .rtc
-                                    .channel(id)
-                                    .and_then(|c| c.config().cloned())
-                                    .is_some_and(|c| {
-                                        c.ordered && matches!(c.reliability, Reliability::Reliable)
-                                    });
+                                let valid = ordered_reliable(&mut p.rtc, id) == Some(true);
                                 if !valid || p.negotiated_audio.channel.replace(id).is_some() {
                                     p.end("invalid_audio_channel");
                                 }
@@ -644,15 +644,8 @@ fn run(
                             if !is_relayed(&label) {
                                 continue;
                             }
-                            let valid = p
-                                .rtc
-                                .channel(id)
-                                .and_then(|c| c.config().cloned())
-                                .is_some_and(|c| {
-                                    label != RELIABLE
-                                        || (c.ordered
-                                            && matches!(c.reliability, Reliability::Reliable))
-                                });
+                            let valid = ordered_reliable(&mut p.rtc, id)
+                                .is_some_and(|reliable| label != RELIABLE || reliable);
                             if !valid || p.channels.contains_key(&label) {
                                 p.end("invalid_input_channel");
                                 continue;
@@ -871,12 +864,10 @@ fn run(
                 metrics::counter!(m::PEER_SESSIONS_ENDED, "reason" => reason).increment(1);
                 if !peers.iter().any(|o| o.room == p.room) {
                     routes.remove(&p.room);
-                }
-                if !peers.iter().any(|o| o.room == p.room)
-                    && let Some(started) = rooms.remove(&p.room)
-                {
-                    metrics::histogram!(m::CALL_DURATION_S, "reason" => reason)
-                        .record(started.elapsed().as_secs_f64());
+                    if let Some(started) = rooms.remove(&p.room) {
+                        metrics::histogram!(m::CALL_DURATION_S, "reason" => reason)
+                            .record(started.elapsed().as_secs_f64());
+                    }
                 }
             }
             record_membership(&peers, &rooms);

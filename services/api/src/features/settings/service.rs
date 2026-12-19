@@ -53,9 +53,8 @@ impl SettingsService {
 
     async fn require_member(&self, user_id: i64, id: i64) -> Result<(), ApiError> {
         self.conversations
-            .get(id)
+            .get_for_member(id, user_id)
             .await?
-            .filter(|c| c.member_ids.contains(&user_id))
             .ok_or(ApiError::NotFound)?;
         Ok(())
     }

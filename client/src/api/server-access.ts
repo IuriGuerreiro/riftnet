@@ -4,6 +4,8 @@ import { ApiError } from "./http";
 import { listServers } from "./servers";
 import { type WsClient, WsError } from "./ws";
 
+const serverLists = ["server-channels", "server-members", "server-bans"];
+
 export function isServerUnavailable(error: unknown) {
   return (
     (error instanceof ApiError && error.status === 404) ||
@@ -22,12 +24,10 @@ export function forgetServer(
     ["servers", userId],
     (current) => current?.filter((server) => server.id !== serverId),
   );
-  for (const feature of ["server-channels", "server-members", "server-bans"]) {
+  for (const feature of [...serverLists, "channel-history"]) {
     void queryClient.cancelQueries({ queryKey: [feature, userId, serverId] });
     queryClient.removeQueries({ queryKey: [feature, userId, serverId] });
   }
-  void queryClient.cancelQueries({ queryKey: ["channel-history", userId, serverId] });
-  queryClient.removeQueries({ queryKey: ["channel-history", userId, serverId] });
 }
 
 export function onServerRemoved(ws: WsClient, receive: (serverId: string) => void) {
@@ -63,8 +63,6 @@ export async function refreshServerAccess(queryClient: QueryClient, userId: stri
   });
   reconcileServerAccess(queryClient, userId, servers);
   await Promise.all(
-    ["server-channels", "server-members", "server-bans"].map((feature) =>
-      queryClient.invalidateQueries({ queryKey: [feature, userId] }),
-    ),
+    serverLists.map((feature) => queryClient.invalidateQueries({ queryKey: [feature, userId] })),
   );
 }

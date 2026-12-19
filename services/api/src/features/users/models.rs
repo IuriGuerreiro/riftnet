@@ -1,6 +1,3 @@
-use chrono::{DateTime, Utc};
-
-#[allow(dead_code)]
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct User {
     pub id: i64,
@@ -12,7 +9,6 @@ pub struct User {
     pub banner_hash: Option<Vec<u8>>,
     pub accent_color: Option<i32>,
     pub pronouns: Option<String>,
-    pub created_at: DateTime<Utc>,
 }
 
 impl User {

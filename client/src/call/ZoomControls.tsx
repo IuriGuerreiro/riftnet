@@ -1,5 +1,6 @@
 import { RotateCcw, ZoomIn, ZoomOut } from "lucide-react";
 
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { MAX_SCALE, MIN_SCALE } from "./streamZoom";
@@ -36,42 +37,33 @@ export function ZoomControls({
         className,
       )}
     >
-      <button
-        type="button"
-        aria-label="Zoom out"
-        title="Zoom out"
-        disabled={!zoomed}
-        onClick={onZoomOut}
-        className={btn}
-      >
+      <IconButton label="Zoom out" disabled={!zoomed} onClick={onZoomOut} className={btn}>
         <ZoomOut className="size-4" />
-      </button>
+      </IconButton>
       <span
         aria-live="polite"
         className="w-10 text-center text-xs font-medium text-white tabular-nums"
       >
         {Math.round(scale * 100)}%
       </span>
-      <button
-        type="button"
-        aria-label="Zoom in"
+      <IconButton
+        label="Zoom in"
         title="Zoom in (scroll or pinch on the stream)"
         disabled={scale >= MAX_SCALE}
         onClick={onZoomIn}
         className={btn}
       >
         <ZoomIn className="size-4" />
-      </button>
-      <button
-        type="button"
-        aria-label="Reset zoom"
+      </IconButton>
+      <IconButton
+        label="Reset zoom"
         title="Reset zoom (double-click the stream)"
         disabled={!zoomed}
         onClick={onReset}
         className={btn}
       >
         <RotateCcw className="size-4" />
-      </button>
+      </IconButton>
     </div>
   );
 }

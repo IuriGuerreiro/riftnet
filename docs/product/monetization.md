@@ -1,39 +1,28 @@
 # Monetization (brainstorm)
 
-Nothing here is decided. Base tiers and costs: [tiers-and-costs.md](tiers-and-costs.md).
+## In plain terms
 
-## On the table
+Nothing on this page is decided or shipped. It collects early revenue ideas to keep Riftnet sustainable without paywalling basic chat or DM screen sharing. See [tiers-and-costs.md](tiers-and-costs.md) for rough cost numbers.
 
-- Personal subscription and server boosts.
-- Later: cosmetics, managed hosting, plugin/bot marketplace (commission), LFG/coaches (commission).
+## Ideas on the table
 
-## Idea: HQ audio bots (e.g. music bots)
+- Personal subscriptions and community server boosts (for hosted server bandwidth and permanent file storage).
+- Later possibilities: profile cosmetics, managed node hosting, plugin/bot marketplace commission, and coaching/LFG commission.
 
-Bots that play audio in a voice channel can pay for higher quality. **We charge for audio quality and infrastructure, never for the music.**
+## Idea: high-quality audio bots
 
-| Bot tier | Audio                 | Price idea            |
-| -------- | --------------------- | --------------------- |
-| Free     | 64 kbps mono          | €0                    |
-| HQ       | 128–256 kbps stereo   | €X / instance / month |
-| Studio   | up to 510 kbps stereo | €Y / instance / month |
+Bots that stream audio into voice channels could pay for higher audio bitrate and server bandwidth. We would charge strictly for audio quality and infrastructure, never for music content.
 
-- **Instance** = one copy of the bot playing in one channel at a time.
-- Self-host: no limits, as always.
+| Bot tier | Audio quality | Pricing idea |
+| --- | --- | --- |
+| Free | 64 kbps mono | EUR 0 |
+| HQ | 128 to 256 kbps stereo | EUR X / instance / month |
+| Studio | Up to 510 kbps stereo | EUR Y / instance / month |
 
-### Cost check
+Self-hosted community nodes would have no artificial caps. At 256 kbps (~115 MB/hour per listener), 10 listeners for 8 hours/day over 30 days uses ~280 GB (~EUR 0.30 on Hetzner bandwidth).
 
-- 256 kbps ≈ 115 MB/h per listener.
-- 10 listeners × 8h/day × 30 days ≈ 280 GB ≈ **~€0.30** of Hetzner bandwidth. Almost all margin.
+## Open questions and risks
 
-### Open questions
-
-- Who pays: server owner, bot dev or user?
-- Price per instance, per server or per listener?
-- Revenue share with bot devs (gives them a reason to promote us)?
-- Generalise to any media bot (radio, TTS, streams)?
-- Does the bot run as a WASM plugin in the node, or as a separate process?
-
-### Risks
-
-- Bot devs are responsible for their music sources. Big music bots (Groovy, Rythm) were shut down over YouTube. Our terms must make that clear.
-- Don't make it feel like we put formerly free things behind a paywall.
+- Who pays (server owner, bot developer, or user), and whether to share revenue with bot developers.
+- Legal responsibility for audio sources stays with bot operators, clearly stated in terms of service.
+- Avoid putting anything previously offered for free behind a paywall.
