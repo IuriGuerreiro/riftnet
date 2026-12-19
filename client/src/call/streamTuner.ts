@@ -1,5 +1,5 @@
 import { qualities, type Quality } from "./streamQuality";
-import { progress, scaleFor, SizePicker } from "./streamSize";
+import { type Progress, progress, scaleFor, SizePicker } from "./streamSize";
 import { badEncoder, cardProfiles, CardWatch, pickCodec, type Profile } from "./videoCodec";
 
 export interface HardwareShare {
@@ -10,6 +10,9 @@ export interface HardwareShare {
 }
 
 const CHECK_MS = 250;
+const SLOW_ENCODE_S = 0.1;
+const OVERLOAD_MS = 3_000;
+const KEEP_BOTH = "maintain-framerate-and-resolution" as RTCDegradationPreference;
 
 // WARN: Chrome guesses a low speed for new streams. Starting at full size drops most frames.
 export class StreamTuner {
@@ -22,6 +25,7 @@ export class StreamTuner {
   private card: ReadonlySet<Profile> = new Set();
   private checked = false;
   private cardFailed = false;
+  private overloaded = false;
   private hardware?: HardwareShare;
   private applying: Promise<void> | null = null;
   private stale = false;
@@ -44,6 +48,7 @@ export class StreamTuner {
     if (this.sender === sender && this.track === track) return this.applying;
     const previousSize = this.track === track ? this.picker.size : 0;
     if (this.track !== track) this.cardFailed = false;
+    this.overloaded = false;
     this.stop();
     this.sender = sender;
     this.track = track;
@@ -64,6 +69,8 @@ export class StreamTuner {
   private follow(sender: RTCRtpSender, track: MediaStreamTrack) {
     const watch = new CardWatch();
     let reading = false;
+    let before: Progress | null = null;
+    let slowSince: number | null = null;
     const timer = window.setInterval(async () => {
       if (reading) return;
       reading = true;
@@ -82,6 +89,15 @@ export class StreamTuner {
         return;
       }
       if (bad) this.card = new Set();
+      const frames = before ? now.encoded - before.encoded : 0;
+      if (before && frames > 0) {
+        const slow = (now.encodeTime - before.encodeTime) / frames >= SLOW_ENCODE_S;
+        slowSince = slow ? (slowSince ?? now.at) : null;
+      }
+      before = now;
+      const overloaded =
+        !this.overloaded && slowSince !== null && now.at - slowSince >= OVERLOAD_MS;
+      if (overloaded) this.overloaded = true;
       const source = now.source;
       const resized =
         this.hardware &&
@@ -90,7 +106,8 @@ export class StreamTuner {
           source.height !== this.hardware.source.height);
       if (resized && this.hardware) this.hardware.source = source;
       const { size } = this.picker;
-      if (this.picker.next(now) !== size || broken || bad || resized) void this.apply();
+      if (this.picker.next(now) !== size || broken || bad || resized || overloaded)
+        void this.apply();
     }, CHECK_MS);
     this.timer = timer;
   }
@@ -135,7 +152,8 @@ export class StreamTuner {
       );
       if (codec) encoding.codec = codec;
       params.encodings = [encoding, ...params.encodings.slice(1)];
-      params.degradationPreference = hardware ? "maintain-resolution" : "maintain-framerate";
+      const keep = this.overloaded ? "maintain-resolution" : KEEP_BOTH;
+      params.degradationPreference = hardware ? keep : "maintain-framerate";
       await sender.setParameters(params).catch((e: unknown) => {
         console.warn("setParameters", e);
         if (this.sender !== sender || this.track !== track) return;

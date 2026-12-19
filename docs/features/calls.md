@@ -29,7 +29,7 @@ Choose **Settings → Voice and audio → Screen sharing → Stream quality** be
 | 1920 × 1080 | 8 Mbps (default) | 16 Mbps |
 | 2560 × 1440 | 14 Mbps | 28 Mbps |
 
-These are upper limits. The 120 FPS setting is experimental. Windows window capture can stay below 60 FPS even with a 144 Hz source and hardware encoding. The stream starts small and adapts to the connection. Open **Connection** to check the actual frame rate, resolution and GPU use on each device.
+These are upper limits. The 120 FPS setting is experimental. It depends on the graphics card: an Intel Iris Xe laptop kept 1080p at 120 FPS through the server, but not 1440p. The stream starts small and adapts to the connection. Open **Connection** to check the actual frame rate, resolution and GPU use on each device.
 
 The Windows desktop app requires Windows Graphics Capture and hardware H.264 encoding to send. It requires a hardware H.264 decoder to receive. Video stops if the app detects a switch to software processing. Voice stays connected. Rejoin to restore video after a decoder failure.
 

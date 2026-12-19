@@ -9,7 +9,7 @@ use napi::threadsafe_function::{ThreadsafeFunction, ThreadsafeFunctionCallMode};
 use napi_derive::napi;
 use windows::Foundation::{TimeSpan, TypedEventHandler};
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -28,6 +28,7 @@ use windows::Win32::System::WinRT::Direct3D11::{
     CreateDirect3D11DeviceFromDXGIDevice, IDirect3DDxgiInterfaceAccess,
 };
 use windows::Win32::System::WinRT::Graphics::Capture::IGraphicsCaptureItemInterop;
+use windows::Win32::UI::WindowsAndMessaging::IsWindow;
 use windows::core::{Interface, PCWSTR, factory};
 
 const MAX_SLOTS: usize = 8;
@@ -139,7 +140,9 @@ struct Capture {
     pool: Direct3D11CaptureFramePool,
     session: GraphicsCaptureSession,
     size: SizeInt32,
-    latest: Option<ID3D11Texture2D>,
+    latest: Option<Direct3D11CaptureFrame>,
+    _item: GraphicsCaptureItem,
+    window: Option<HWND>,
     slots: Vec<Slot>,
     period: Duration,
 }
@@ -147,6 +150,7 @@ struct Capture {
 impl Drop for Capture {
     fn drop(&mut self) {
         let _ = self.session.Close();
+        self.latest = None;
         let _ = self.pool.Close();
         let _ = unsafe { CloseHandle(self.fence_event) };
     }
@@ -185,11 +189,14 @@ fn create_device(vendor_id: u32, device_id: u32) -> windows::core::Result<ID3D11
     device.ok_or_else(windows::core::Error::from_win32)
 }
 
+fn window_handle(id: &str) -> HWND {
+    HWND(id.parse::<isize>().unwrap_or(0) as *mut _)
+}
+
 fn capture_item(target: &CaptureTarget) -> windows::core::Result<GraphicsCaptureItem> {
     let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
     if let Some(window) = &target.window {
-        let hwnd: isize = window.parse().unwrap_or(0);
-        return unsafe { interop.CreateForWindow(HWND(hwnd as *mut _)) };
+        return unsafe { interop.CreateForWindow(window_handle(window)) };
     }
     let rect = target.monitor.as_ref().map_or(RECT::default(), |r| RECT {
         left: r.x,
@@ -248,6 +255,8 @@ impl Capture {
             session,
             size,
             latest: None,
+            window: target.window.as_ref().map(|w| window_handle(w)),
+            _item: item,
             slots: Vec::new(),
             period: Duration::from_secs(1) / target.fps.clamp(1, 240),
         })
@@ -281,6 +290,15 @@ impl Capture {
                 Ok(Msg::Stop) | Err(RecvTimeoutError::Disconnected) => return Ok(()),
                 Err(RecvTimeoutError::Timeout) => {}
             }
+            if self
+                .window
+                .is_some_and(|w| !unsafe { IsWindow(Some(w)) }.as_bool())
+            {
+                return Err(windows::core::Error::new(
+                    windows::core::HRESULT(-1),
+                    "the captured window closed",
+                ));
+            }
             let now = Instant::now();
             let ready = dirty && now + self.period / 8 >= due;
             if self.latest.is_none() || !(ready || now - sent >= IDLE_RESEND) {
@@ -296,10 +314,16 @@ impl Capture {
         }
     }
 
-    fn texture(&self, shared: bool) -> windows::core::Result<ID3D11Texture2D> {
+    fn even_size(&self) -> (u32, u32) {
+        let even = |v: i32| (v.max(2) & !1) as u32;
+        (even(self.size.Width), even(self.size.Height))
+    }
+
+    fn texture(&self) -> windows::core::Result<ID3D11Texture2D> {
+        let (width, height) = self.even_size();
         let desc = D3D11_TEXTURE2D_DESC {
-            Width: self.size.Width.max(2) as u32,
-            Height: self.size.Height.max(2) as u32,
+            Width: width,
+            Height: height,
             MipLevels: 1,
             ArraySize: 1,
             Format: DXGI_FORMAT_B8G8R8A8_UNORM,
@@ -310,11 +334,8 @@ impl Capture {
             Usage: D3D11_USAGE_DEFAULT,
             BindFlags: (D3D11_BIND_SHADER_RESOURCE.0 | D3D11_BIND_RENDER_TARGET.0) as u32,
             CPUAccessFlags: 0,
-            MiscFlags: if shared {
-                (D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0 | D3D11_RESOURCE_MISC_SHARED.0) as u32
-            } else {
-                0
-            },
+            MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE.0 | D3D11_RESOURCE_MISC_SHARED.0)
+                as u32,
         };
         let mut texture = None;
         unsafe {
@@ -338,6 +359,7 @@ impl Capture {
                 return Ok(false);
             }
             drop(frame);
+            self.latest = None;
             self.pool.Recreate(
                 &self.winrt_device,
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -345,18 +367,10 @@ impl Capture {
                 size,
             )?;
             self.size = size;
-            self.latest = None;
             self.slots.clear();
             return Ok(false);
         }
-        let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
-        let source: ID3D11Texture2D = unsafe { access.GetInterface()? };
-        if self.latest.is_none() {
-            self.latest = Some(self.texture(false)?);
-        }
-        if let Some(latest) = &self.latest {
-            unsafe { self.context.CopyResource(latest, &source) };
-        }
+        self.latest = Some(frame);
         Ok(true)
     }
 
@@ -364,7 +378,7 @@ impl Capture {
         let index = match self.slots.iter().position(|s| !s.busy) {
             Some(i) => i,
             None if self.slots.len() < MAX_SLOTS => {
-                let texture = self.texture(true)?;
+                let texture = self.texture()?;
                 let resource: IDXGIResource1 = texture.cast()?;
                 let handle = unsafe {
                     resource.CreateSharedHandle(
@@ -386,10 +400,22 @@ impl Capture {
         let Some(latest) = &self.latest else {
             return Ok(None);
         };
+        let access: IDirect3DDxgiInterfaceAccess = latest.Surface()?.cast()?;
+        let source: ID3D11Texture2D = unsafe { access.GetInterface()? };
+        let (width, height) = self.even_size();
+        let area = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: width,
+            bottom: height,
+            back: 1,
+        };
         self.fence_value += 1;
         let slot = &mut self.slots[index];
         unsafe {
-            self.context.CopyResource(&slot.texture, latest);
+            self.context
+                .CopySubresourceRegion(&slot.texture, 0, 0, 0, 0, &source, 0, Some(&area));
             self.context.Signal(&self.fence, self.fence_value)?;
             self.fence
                 .SetEventOnCompletion(self.fence_value, self.fence_event)?;
@@ -401,8 +427,8 @@ impl Capture {
             ended: false,
             slot: slot.id,
             handle: (slot.handle.0 as usize).to_le_bytes().to_vec().into(),
-            width: self.size.Width.max(2) as u32,
-            height: self.size.Height.max(2) as u32,
+            width,
+            height,
             timestamp: 0.0,
         }))
     }

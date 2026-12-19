@@ -20,7 +20,7 @@ const modes: [Quality, number, number, number, number, string][] = [
   ["1440p120", 2560, 1440, 120, 28e6, "34"],
 ];
 
-function sender(codecs = [high, main, vp8], hardware = true) {
+function sender(codecs = [high, main, vp8], hardware = true, encodeSeconds = 0.01) {
   let frames = 0;
   const setParameters = vi
     .fn<
@@ -41,6 +41,7 @@ function sender(codecs = [high, main, vp8], hardware = true) {
               codecId: "codec",
               framesEncoded: (frames += 30),
               qpSum: frames * 30,
+              totalEncodeTime: frames * encodeSeconds,
               powerEfficientEncoder: hardware,
             },
           ],
@@ -97,7 +98,7 @@ describe("GPU screen sharing", () => {
         await tuner.begin(route.video, track, { quality, profiles, failed });
         expect(route.setParameters).toHaveBeenLastCalledWith(
           expect.objectContaining({
-            degradationPreference: "maintain-resolution",
+            degradationPreference: "maintain-framerate-and-resolution",
             encodings: [
               {
                 codec: high,
@@ -127,6 +128,23 @@ describe("GPU screen sharing", () => {
     expect(failed).toHaveBeenCalledOnce();
     expect(setParameters).toHaveBeenCalledOnce();
     expect(setParameters.mock.lastCall?.[0].encodings[0]?.codec).toBe(high);
+  });
+
+  it.each([
+    [0.04, "maintain-framerate-and-resolution"],
+    [0.24, "maintain-resolution"],
+  ])("with %s s per encoded frame, uses %s", async (encodeSeconds, preference) => {
+    const tuner = new StreamTuner();
+    tuner.allow(["high"]);
+    const { video, setParameters } = sender([high], true, encodeSeconds);
+    const track = { getSettings: () => ({ width: 2560, height: 1440 }) } as MediaStreamTrack;
+    const profiles = new Set(["high"] as const);
+    await tuner.begin(video, track, { quality: "1440p120", profiles, failed: vi.fn() });
+    await vi.advanceTimersByTimeAsync(4500);
+    expect(setParameters).toHaveBeenLastCalledWith(
+      expect.objectContaining({ degradationPreference: preference }),
+    );
+    tuner.stop();
   });
 
   it("stops a GPU share when the active encoder switches to software", async () => {

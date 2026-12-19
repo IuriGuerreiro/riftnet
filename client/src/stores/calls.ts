@@ -657,7 +657,7 @@ export const useCalls = create<CallsState>((set, get) => {
       screenSize = { width, height };
       const controllable = displaySurface === "monitor" && (await canHost());
       shareControllable = controllable;
-      track.contentHint = qualities[quality].framerate === 120 ? "motion" : "detail";
+      track.contentHint = requireGpu ? "motion" : "detail";
       if (pc === null || videoSender !== sender || screen !== picked) return;
       try {
         await announceShare(ws, true, controllable);

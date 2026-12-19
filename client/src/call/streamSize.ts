@@ -22,6 +22,7 @@ export interface Progress {
   captured: number;
   source?: { width: number; height: number };
   encoded: number;
+  encodeTime: number;
   qp: number;
   maxQp: number;
   packets: number;
@@ -145,6 +146,7 @@ interface Stat {
   width?: number;
   height?: number;
   framesEncoded?: number;
+  totalEncodeTime?: number;
   qpSum?: number;
   packetsSent?: number;
   totalPacketSendDelay?: number;
@@ -160,6 +162,7 @@ export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport):
     at: performance.now(),
     captured: 0,
     encoded: 0,
+    encodeTime: 0,
     qp: 0,
     maxQp: 255,
     packets: 0,
@@ -174,6 +177,7 @@ export function progress(report: ReadonlyMap<string, unknown> | RTCStatsReport):
   report.forEach((s: Stat, id) => {
     if (s.type === "outbound-rtp") {
       now.encoded = s.framesEncoded ?? 0;
+      now.encodeTime = s.totalEncodeTime ?? 0;
       now.qp = s.qpSum ?? 0;
       now.packets = s.packetsSent ?? 0;
       now.sendDelay = s.totalPacketSendDelay ?? 0;
