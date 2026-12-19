@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
 import { firewallCommands } from "./firewall.mjs";
+import { applyGraphicsPreference, graphicsCommands } from "./graphics.mjs";
 import { notificationCommands } from "./notifications.mjs";
 import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
@@ -44,6 +45,7 @@ protocol.registerSchemesAsPrivileged([
 ]);
 
 if (process.platform === "win32") {
+  applyGraphicsPreference();
   const features = (key, names) => {
     const current = app.commandLine.getSwitchValue(key);
     app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
@@ -105,6 +107,7 @@ function registerCommands() {
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
     ...firewallCommands(),
+    ...graphicsCommands(),
     ...picker.commands,
   };
 }
