@@ -22,5 +22,5 @@ Use two accounts with an existing DM and a small test image.
 
 1. Open a DM between both accounts.
 2. Change account A's display name, custom status, or accent color and choose **Save profile**.
-3. Upload an avatar and choose **Save avatar**.
+3. Choose **Change avatar**, select an image, then zoom and drag to adjust the crop. Choose **Save avatar**.
 4. In account B's session, confirm the DM and profile card show the new display name and avatar live. Reload session B and confirm both persist.
