@@ -492,22 +492,23 @@ h1 span {
 .reaction .avatar {
   width: 2em;
 }
+.loopi,
+.source img {
+  filter: drop-shadow(0 10px 12px #14072e88);
+}
 .loopi {
   position: absolute;
-  width: 39%;
-  right: -7%;
-  bottom: -8%;
-  filter: drop-shadow(0 2cqw 2cqw #14072e88);
-  transform: rotate(8deg);
+  width: 40%;
+  right: -6%;
+  bottom: -10%;
+  transform: rotate(5deg);
 }
-.cheer {
+.loopi-accents {
   position: absolute;
-  width: 20%;
+  width: 100%;
   height: auto;
-  right: 2%;
-  top: 8%;
-  stroke-width: 6;
-  color: #ffe4fa;
+  overflow: visible;
+  color: var(--pink);
 }
 .spark {
   position: absolute;
@@ -1013,13 +1014,13 @@ footer .brand {
     width: 100%;
   }
   .source p:not(.eyebrow) {
-    max-width: 75%;
+    max-width: 70%;
   }
   .source img {
-    width: 33%;
+    width: 29%;
     top: auto;
-    right: -3%;
-    bottom: -3%;
+    right: 2%;
+    bottom: 6%;
     transform: rotate(9deg);
   }
   .faq details:first-child summary {
@@ -1074,14 +1075,14 @@ footer .brand {
     font-size: 19px;
   }
   .source {
-    padding: 28px 22px 40px;
+    padding: 28px 22px 48px;
   }
   .source p:not(.eyebrow) {
     max-width: none;
   }
   .source img {
-    bottom: -6%;
-    width: 31%;
+    bottom: 14px;
+    width: min(106px, 100% - 236px);
   }
   footer {
     flex-wrap: wrap;
@@ -1096,13 +1097,11 @@ footer .brand {
   .actions .button {
     padding-inline: 0.68em;
   }
-  .source img {
-    display: none;
-  }
 }
 @media (prefers-reduced-motion: no-preference) {
   .loopi {
     animation: arrive 0.8s cubic-bezier(0.3, 1.52, 0.46, 1) both;
+    transition: transform 0.45s cubic-bezier(0.3, 1.52, 0.46, 1);
   }
   .reaction {
     animation: arrive 0.5s 0.35s cubic-bezier(0.3, 1.52, 0.46, 1) both;
@@ -1115,11 +1114,8 @@ footer .brand {
   .s3 {
     animation-delay: -0.75s;
   }
-  .loopi img {
-    transition: transform 0.45s cubic-bezier(0.3, 1.52, 0.46, 1);
-  }
-  .loopi:hover img {
-    transform: translateY(-4%) rotate(-9deg);
+  .loopi:hover {
+    transform: translateY(-4%) rotate(-4deg);
   }
   @keyframes arrive {
     from {
