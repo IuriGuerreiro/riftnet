@@ -1,13 +1,14 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
 import { Ban, Hash, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
-import { joinServer, listServerMembers } from "../../api/servers";
+import { joinServer, useServerMembers } from "../../api/servers";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
@@ -55,12 +56,12 @@ function JoinInvite({ token }: { token: string }) {
       <p className="text-sm text-fg-muted">Join to start chatting in its channels.</p>
       <ErrorText error={join.error} />
       <div className="flex flex-col gap-2">
-        <Button block disabled={join.isPending} onClick={() => join.mutate()}>
+        <Button className="w-full" disabled={join.isPending} onClick={() => join.mutate()}>
           {join.isPending ? "Joining…" : "Accept invite"}
         </Button>
         <Button
           variant="ghost"
-          block
+          className="w-full"
           disabled={join.isPending}
           onClick={() => void navigate({ search: {}, replace: true })}
         >
@@ -96,7 +97,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
         <p role="status" className="text-fg">
           This server is no longer available.
         </p>
-        <Button block onClick={() => void navigate({ search: {}, replace: true })}>
+        <Button className="w-full" onClick={() => void navigate({ search: {}, replace: true })}>
           Back to direct messages
         </Button>
       </CenteredCard>
@@ -116,10 +117,8 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             </h1>
             {server && <p className="truncate text-xs text-muted-foreground">{server.name}</p>}
           </div>
-          <button
-            type="button"
-            aria-label={membersOpen ? "Hide members" : "Show members"}
-            title={membersOpen ? "Hide members" : "Show members"}
+          <IconButton
+            label={membersOpen ? "Hide members" : "Show members"}
             aria-pressed={membersOpen}
             onClick={toggleMembers}
             className={cn(
@@ -130,7 +129,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             )}
           >
             <Users className="size-[18px]" />
-          </button>
+          </IconButton>
         </header>
         {selected && !channels.isError ? (
           <ChannelChat
@@ -172,19 +171,11 @@ function ServerMemberList({
   isOwner: boolean;
   onUnavailable: () => void;
 }) {
-  const userId = useAuth((state) => state.user?.id);
   const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
-  const members = useInfiniteQuery({
-    queryKey: ["server-members", userId, serverId],
-    queryFn: ({ pageParam }) => listServerMembers(serverId, pageParam),
-    initialPageParam: "0",
-    getNextPageParam: (page) => page.next_after_id ?? undefined,
-    retry: false,
-  });
+  const members = useServerMembers(serverId, "members");
   useEffect(() => {
     if (isServerUnavailable(members.error)) onUnavailable();
   }, [members.error, onUnavailable]);
-  const list = members.data?.pages.flatMap((page) => page.members) ?? [];
 
   if (members.isPending || members.isError)
     return (
@@ -211,18 +202,17 @@ function ServerMemberList({
   return (
     <>
       <PeoplePanel
-        people={list.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
+        people={members.data.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
         rowExtra={(p) =>
           isOwner && !p.owner ? (
-            <button
-              type="button"
-              aria-label={`Ban ${p.name}`}
+            <IconButton
+              label={`Ban ${p.name}`}
               title="Ban"
               onClick={() => setBanning({ id: p.id, name: p.name })}
               className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/person:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100"
             >
               <Ban className="size-3.5" />
-            </button>
+            </IconButton>
           ) : null
         }
         footer={

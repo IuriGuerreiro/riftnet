@@ -40,6 +40,10 @@ export const changePasswordSchema = z
   });
 export type ChangePasswordForm = z.infer<typeof changePasswordSchema>;
 
+export const setPasswordSchema = z
+  .object({ current: z.literal(""), next: newPassword, confirm: z.string() })
+  .refine((v) => v.next === v.confirm, { path: ["confirm"], message: "Passwords don't match" });
+
 export const codeSchema = z
   .string()
   .trim()

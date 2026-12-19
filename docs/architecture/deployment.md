@@ -1,5 +1,16 @@
 # Deployment (prod)
 
+## In plain terms
+
+Production runs across two machines plus Cloudflare:
+
+- **Main server (at home):** Runs the web app, API, databases (Postgres, ScyllaDB, Redis), NATS, and MinIO inside Docker. It opens no public ports; traffic enters through a Cloudflare Tunnel.
+- **Media VPS:** Runs the Rust voice/screen-share server (`services/media`) with one public UDP port, connected privately to the main server's NATS over Tailscale.
+- **Marketing site (`riftnet.app`):** Static site deployed automatically on Cloudflare Workers.
+- **Desktop installers:** Built by GitHub Actions for Windows (NSIS and Microsoft Store MSIX) and Linux (AppImage), signed with an Ed25519 key for auto-updates.
+
+## Machine layout
+
 Two machines:
 
 | Machine | Runs | Compose project |

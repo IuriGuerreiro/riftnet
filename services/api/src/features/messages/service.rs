@@ -1,11 +1,9 @@
-use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use common::snowflake::Snowflake;
-use protocol::Message as _;
 use protocol::v1::{
-    Envelope, MessageCreated, MessageDeleted, MessageUpdated, ReactionUpdated, envelope::Payload,
+    MessageCreated, MessageDeleted, MessageUpdated, ReactionUpdated, envelope::Payload,
 };
 
 use super::models::{
@@ -15,11 +13,13 @@ use super::models::{
 use super::repository::{MessageRepo, ReactionRepo};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::common::window::Windows;
 use crate::features::attachments::service::AttachmentLinker;
 use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 #[derive(Debug, Default)]
 pub struct SyncResult {
@@ -36,7 +36,7 @@ pub const REACTION_WINDOW: Duration = Duration::from_secs(10);
 pub struct MessageService {
     repo: Arc<dyn MessageRepo>,
     reactions: Arc<dyn ReactionRepo>,
-    reaction_rate: Mutex<HashMap<i64, (Instant, u32)>>,
+    reaction_rate: Windows<i64>,
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
@@ -57,7 +57,7 @@ impl MessageService {
         Self {
             repo,
             reactions,
-            reaction_rate: Mutex::new(HashMap::new()),
+            reaction_rate: Windows::default(),
             conversations,
             blocks,
             events,
@@ -135,7 +135,12 @@ impl MessageService {
         let push = Payload::MessageCreated(MessageCreated {
             message: Some((&message).into()),
         });
-        self.push(&conversation.member_ids, push).await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok(message)
     }
 
@@ -153,9 +158,7 @@ impl MessageService {
             .repo
             .history(conversation_id, before_id, limit, conversation.id)
             .await?;
-        self.sign_previews(&mut messages).await;
-        self.fill_reactions(me, conversation_id, &mut messages)
-            .await?;
+        self.present(me, conversation_id, &mut messages).await?;
         Ok(messages)
     }
 
@@ -185,9 +188,7 @@ impl MessageService {
         if messages.len() > MAX_SYNC || changes.len() > MAX_SYNC {
             messages.truncate(MAX_SYNC);
             messages.sort_by_key(|m| m.seq);
-            self.sign_previews(&mut messages).await;
-            self.fill_reactions(me, conversation_id, &mut messages)
-                .await?;
+            self.present(me, conversation_id, &mut messages).await?;
             return Ok(SyncResult {
                 messages,
                 complete: false,
@@ -224,11 +225,8 @@ impl MessageService {
         if let Some(last) = changes.last() {
             result.last_seq = result.last_seq.max(last.seq);
         }
-        self.sign_previews(&mut messages).await;
-        self.sign_previews(&mut result.edited).await;
-        self.fill_reactions(me, conversation_id, &mut messages)
-            .await?;
-        self.fill_reactions(me, conversation_id, &mut result.edited)
+        self.present(me, conversation_id, &mut messages).await?;
+        self.present(me, conversation_id, &mut result.edited)
             .await?;
         result.messages = messages;
         Ok(result)
@@ -265,7 +263,12 @@ impl MessageService {
             message: Some((&message).into()),
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok((message, seq))
     }
 
@@ -297,7 +300,12 @@ impl MessageService {
             message_id: message_id as u64,
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok(Some(seq))
     }
 
@@ -382,7 +390,12 @@ impl MessageService {
             count,
             seq: seq as u64,
         });
-        self.push(&conversation.member_ids, push).await;
+        notify!(
+            self.events,
+            &conversation.member_ids,
+            push,
+            "live delivery failed"
+        );
         Ok((now_counts, seq))
     }
 
@@ -407,12 +420,13 @@ impl MessageService {
             .collect())
     }
 
-    async fn fill_reactions(
+    async fn present(
         &self,
         me: i64,
         conversation_id: i64,
         messages: &mut [Message],
     ) -> Result<(), ApiError> {
+        self.sign_previews(messages).await;
         let ids: Vec<i64> = messages.iter().map(|m| m.id).collect();
         let rows = self.reactions.for_messages(conversation_id, &ids).await?;
         for m in messages.iter_mut() {
@@ -422,16 +436,7 @@ impl MessageService {
     }
 
     fn reaction_allowed(&self, me: i64, now: Instant) -> bool {
-        let mut rate = self.reaction_rate.lock().expect("reaction mutex poisoned");
-        if rate.len() > 10_000 {
-            rate.retain(|_, (start, _)| now.saturating_duration_since(*start) < REACTION_WINDOW);
-        }
-        let entry = rate.entry(me).or_insert((now, 0));
-        if now.saturating_duration_since(entry.0) >= REACTION_WINDOW {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        entry.1 <= REACTION_LIMIT
+        self.reaction_rate.hit(me, now, REACTION_WINDOW) <= REACTION_LIMIT
     }
 
     async fn sign_previews(&self, messages: &mut [Message]) {
@@ -444,20 +449,6 @@ impl MessageService {
         }
     }
 
-    async fn push(&self, member_ids: &[i64], payload: Payload) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(payload),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(member_ids, envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "live delivery failed");
-        }
-    }
-
     // WARN: same error for missing and not-a-member, so we never reveal which conversations exist.
     async fn member_conversation(
         &self,
@@ -465,12 +456,9 @@ impl MessageService {
         conversation_id: i64,
     ) -> Result<ConversationRecord, ApiError> {
         self.conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })
+            .ok_or_else(ApiError::conversation_not_found)
     }
 
     async fn writable_conversation(
@@ -507,6 +495,8 @@ fn not_your_message() -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
@@ -515,7 +505,7 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
-    use crate::features::conversations::models::Kind;
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::messages::models::{MessageChange, ReactionRow};
 
     const ALICE: i64 = 1;
@@ -541,57 +531,6 @@ mod tests {
         }
         async fn release(&self, _: i64, _: i64, _: i64) -> Result<(), ApiError> {
             Ok(())
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeConversations {
-        last_seq: Mutex<i64>,
-    }
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id,
-                kind: Kind::Dm,
-                last_seq: *self.last_seq.lock().unwrap(),
-                name: String::new(),
-                member_ids: vec![ALICE, BOB],
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            let mut seq = self.last_seq.lock().unwrap();
-            *seq += 1;
-            Ok(*seq)
         }
     }
 
@@ -805,7 +744,7 @@ mod tests {
     fn setup() -> Setup {
         let repo = Arc::new(FakeMessages::default());
         let events = Arc::new(FakeEvents::default());
-        let conversations = Arc::new(FakeConversations::default());
+        let conversations = Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB]));
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let svc = MessageService::new(
             repo.clone(),

@@ -8,22 +8,10 @@ import type { Session, User } from "./types";
 
 const device = () => ({ name: platform.deviceName, platform: platform.kind });
 
-export function useLogin() {
+export function useCredentials(mode: "login" | "register") {
   return useMutation({
     mutationFn: (c: Credentials) =>
-      http<Session>("/auth/login", {
-        method: "POST",
-        auth: false,
-        body: { ...c, device: device() },
-      }),
-    onSuccess: (s) => useAuth.getState().setSession(s),
-  });
-}
-
-export function useRegister() {
-  return useMutation({
-    mutationFn: (c: Credentials) =>
-      http<Session>("/auth/register", {
+      http<Session>(`/auth/${mode}`, {
         method: "POST",
         auth: false,
         body: { ...c, device: device() },
@@ -59,6 +47,7 @@ export interface Account {
   email: string | null;
   email_verified: boolean;
   has_password: boolean;
+  providers: string[];
 }
 
 export function useAccount() {
@@ -129,7 +118,10 @@ export function useChangePassword() {
         method: "POST",
         body: { current_password: v.current, new_password: v.next },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: sessionsKey }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: sessionsKey });
+      await qc.invalidateQueries({ queryKey: accountKey });
+    },
   });
 }
 

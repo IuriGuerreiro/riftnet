@@ -1,10 +1,9 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use super::repository::ServerRepo;
+use super::repository::PgServerRepo;
 use crate::features::messages::repository::ChannelMessageRepo;
 use common::snowflake::{Snowflake, timestamp_ms};
-use protocol::Message as _;
 use protocol::v1::{self, envelope::Payload};
 
 use crate::common::error::ApiError;
@@ -14,7 +13,7 @@ use crate::features::messages::models::{MAX_CONTENT_BYTES, MAX_NONCE_LEN, Messag
 const PAGE_SIZE: usize = 50;
 
 pub struct ChannelMessageService {
-    servers: Arc<dyn ServerRepo>,
+    servers: Arc<PgServerRepo>,
     repo: Arc<dyn ChannelMessageRepo>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
@@ -22,7 +21,7 @@ pub struct ChannelMessageService {
 
 impl ChannelMessageService {
     pub fn new(
-        servers: Arc<dyn ServerRepo>,
+        servers: Arc<PgServerRepo>,
         repo: Arc<dyn ChannelMessageRepo>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
@@ -147,13 +146,8 @@ impl ChannelMessageService {
 
     async fn publish(&self, server_id: i64, message: &v1::ChannelMessage) -> anyhow::Result<()> {
         let members = self.servers.member_ids(server_id).await?;
-        let envelope = v1::Envelope {
-            id: 0,
-            payload: Some(Payload::ChannelMessage(message.clone())),
-        };
-        self.events
-            .publish_to_users(&members, envelope.encode_to_vec().into())
-            .await
+        let payload = Payload::ChannelMessage(message.clone());
+        self.events.push(&members, payload).await
     }
 }
 

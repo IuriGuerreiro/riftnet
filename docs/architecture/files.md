@@ -1,21 +1,42 @@
-# Files (draft)
+# File sharing and attachments
 
-## Decided
+## In plain terms
 
-- Files are split into **chunks**, each hashed with **BLAKE3** (detects corruption and duplicates).
-- Order of attempts: **P2P** → **relay/cache for 24h** (MinIO / Cloudflare R2).
-- A self-hosted node is a **permanent seeder** (keeps everything).
-- Premium = permanent retention.
-- **Relay rules (draft):** files up to a hard cap (~1 GB, TBD) are uploaded to the relay and cached for **1 day to 1 week** (TBD). After that the file is **P2P only**: sender and receiver must both be online. Bigger files are P2P only from the start.
-- Full design (transport, manifest, permissions, resume, abuse) happens **after voice + screen share**.
+When you attach a file to a DM or group DM today, your app splits it into 8 MiB chunks, uploads them to our S3-compatible object storage (MinIO in dev and production), and links the completed file to your message. Images and videos show inline previews, and files expire automatically after 7 days.
 
-## Open questions
+Longer term, we plan to add direct peer-to-peer transfers so large files (like game VODs and replays) can move straight between users without hitting server storage caps. Peer-to-peer file transfer is not shipped yet.
 
-- Chunk size.
-- Who may download (permission checks at the relay).
-- Malware / illegal content scanning on the relay.
-- What happens when the file expires and nobody has it.
+## Shipped attachment pipeline (today)
 
-## Risks
+Code: `services/api/src/features/attachments/`. Storage: S3-compatible bucket via `aws-sdk-s3` (`S3FileStore`).
 
-- "No limits" attracts abuse (piracy hosting). The relay needs per-tier limits.
+### Limits and retention
+
+- **Default max file size:** 100 MiB (`ATTACHMENT_MAX_BYTES = 104857600`).
+- **Chunk size:** 8 MiB (`CHUNK_SIZE`), each chunk verified with a BLAKE3 hash header.
+- **Attachments per message:** Up to 10.
+- **Retention:** 7 days by default (`ATTACHMENT_TTL_HOURS = 168`). A background cleanup task runs every hour to remove expired attachments from Postgres and object storage.
+- **Scope:** DMs and group DMs only (not community server channels). Profile avatars and banners use the same bucket under separate prefixes and never expire (see [profiles.md](profiles.md)).
+
+### HTTP flow
+
+1. `POST /attachments`: Checks conversation membership, blocks, and size limits, then creates a pending upload record.
+2. `PUT /attachments/{id}/chunks/{idx}`: Uploads each 8 MiB chunk with its BLAKE3 hash.
+3. `POST /attachments/{id}/complete`: Finalizes the upload so the attachment ID can be referenced in a `SendMessage` frame.
+4. `GET /attachments/{id}`: Returns a short-lived presigned download URL after verifying conversation access.
+5. `GET /attachments/{id}/preview`: Returns a presigned inline preview URL (valid up to 1 hour) for supported image and video types.
+
+## Future design: peer-to-peer + relay (not shipped)
+
+Planned after core voice and screen sharing mature:
+
+- Split files into BLAKE3-hashed chunks for integrity checking and deduplication.
+- Try direct **P2P transfer** first; fall back to a temporary **relay cache** (MinIO / Cloudflare R2, 1 to 7 days up to a relay cap) when the recipient is offline.
+- Files larger than the relay cap transfer P2P-only while both sides are online.
+- Self-hosted community nodes can act as permanent seeders; paid tiers could offer permanent retention on hosted storage.
+
+Open questions for the future design:
+
+- Final chunk size and resume protocol for multi-gigabyte P2P transfers.
+- Abuse and malware/illegal-content controls on relay-cached files.
+- UX when a relay copy expires and no seeder is online.
