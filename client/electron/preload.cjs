@@ -11,6 +11,7 @@ const EVENTS = new Set([
 ]);
 
 contextBridge.exposeInMainWorld("riftnet", {
+  windows: process.platform === "win32",
   invoke: (cmd, args) =>
     ipcRenderer.invoke("riftnet:invoke", cmd, args).catch((e) => {
       const message = e instanceof Error ? e.message : String(e);

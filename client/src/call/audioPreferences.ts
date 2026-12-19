@@ -2,6 +2,8 @@ import { z } from "zod";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { qualityNames } from "./streamQuality";
+
 const percent = z.number().min(0).max(100);
 export const clipLengths = [15, 30, 60] as const;
 export const pushKeys = ["F6", "F7", "F8", "F9", "F10"] as const;
@@ -20,6 +22,7 @@ const schema = z.object({
   sensitivity: percent.catch(45),
   pushKey: z.enum(pushKeys).catch("F8"),
   releaseDelay: z.number().min(0).max(1000).catch(150),
+  shareQuality: z.enum(qualityNames).catch("1080p60"),
   shareAudio: z.boolean().catch(false),
   clipSeconds: z.literal(clipLengths).catch(30),
   streamVolume: percent.catch(100),

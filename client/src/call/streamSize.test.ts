@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import type { Quality } from "./streamQuality";
 import { type Progress, progress, scaleFor, SizePicker } from "./streamSize";
 
 describe("scaleFor", () => {
@@ -8,6 +9,24 @@ describe("scaleFor", () => {
       3, 1.5, 1,
     ]);
     expect(scaleFor({ width: 3840, height: 2160 }, 0)).toBe(6);
+  });
+
+  it.each([
+    [1280, 720],
+    [1366, 768],
+    [1600, 900],
+    [1440, 900],
+    [1280, 1022],
+    [2560, 1440],
+  ])("keeps %ix%i on hardware across scaling steps", (width, height) => {
+    for (const step of [0, 1, 2, 3]) {
+      const factor = scaleFor({ width, height }, step);
+      for (const dimension of [width, height]) {
+        expect(Math.floor(dimension / factor) % 2).toBe(0);
+        expect(Math.round(dimension / factor) % 2).toBe(0);
+      }
+      expect(height / factor).toBeGreaterThanOrEqual(360);
+    }
   });
 
   it("leaves small windows alone and guesses big when unsure", () => {
@@ -24,8 +43,8 @@ interface Link {
   bitrate: number;
 }
 
-function stream({ h264 = false } = {}) {
-  const picker = new SizePicker();
+function stream({ h264 = false } = {}, quality: Quality = "1080p60") {
+  const picker = new SizePicker(quality);
   const now: Progress = {
     ...progress(new Map()),
     at: 0,
@@ -105,6 +124,15 @@ describe("SizePicker", () => {
 });
 
 describe("SizePicker with H.264", () => {
+  it("steps through 1080p before 1440p as 120 FPS bandwidth improves", () => {
+    const run = stream({ h264: true }, "1440p120");
+    const motion = { fps: 120, captured: 120, qp: 30 };
+    expect(run(2, { ...motion, bitrate: 5e6 })).toEqual([0, 1]);
+    expect(run(2, { ...motion, bitrate: 10e6 })).toEqual([2]);
+    expect(run(2, { ...motion, bitrate: 18e6 })).toEqual([3]);
+    expect(scaleFor({ width: 2560, height: 1440 }, 2)).toBeCloseTo(4 / 3);
+  });
+
   it("settles for a second before each step up", () => {
     const run = stream({ h264: true });
     expect(run(0.75, { bitrate: 3e6, qp: 30 })).toEqual([0]);

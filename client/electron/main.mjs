@@ -43,6 +43,24 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+if (process.platform === "win32") {
+  const features = (key, names) => {
+    const current = app.commandLine.getSwitchValue(key);
+    app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
+  };
+  features("enable-features", [
+    "AllowWgcScreenCapturer",
+    "MediaFoundationVideoEncodeAccelerator",
+    "MediaFoundationD3DVideoProcessing",
+    "MediaFoundationSharedImageEncode",
+  ]);
+  features("disable-features", [
+    "D3D12VideoEncodeAccelerator",
+    "D3D12VideoDecoder",
+    "ForceSoftwareForLowResolutions",
+  ]);
+}
+
 if (process.platform === "linux") {
   app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
 }

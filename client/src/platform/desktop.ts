@@ -1,4 +1,5 @@
 interface RiftnetBridge {
+  windows?: boolean;
   invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
   on(event: string, cb: (payload: unknown) => void): () => void;
 }
@@ -13,6 +14,7 @@ function bridge(): RiftnetBridge | undefined {
   return typeof window === "undefined" ? undefined : window.riftnet;
 }
 
+export const windowsDesktop = bridge()?.windows === true;
 export const isDesktop = bridge() !== undefined;
 
 export function invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown> {

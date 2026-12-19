@@ -33,5 +33,6 @@ export function voiceShortcutSet(
   key: string | null,
   onKey: (err: Error | null, event: [key: string, pressed: boolean]) => void,
 ): void;
-export function keepTimersPrecise(): boolean;
+export function windowsCaptureSupported(): boolean;
+export function setCaptureTiming(active: boolean): boolean;
 export function corePing(): Buffer;

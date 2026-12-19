@@ -26,9 +26,10 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
-import { StreamTuner } from "../call/streamTuner";
+import { captureConstraints, captureSize, qualities } from "../call/streamQuality";
+import { type HardwareShare, StreamTuner } from "../call/streamTuner";
 import { suppressionNotice } from "../call/suppression";
-import type { Profile } from "../call/videoCodec";
+import { cardProfiles, configureDecoder, type Profile, watchDecoder } from "../call/videoCodec";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
@@ -41,7 +42,7 @@ import {
 } from "../gen/v1/calls_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
 import { platform } from "../platform";
-import { invoke, listen } from "../platform/desktop";
+import { invoke, listen, windowsDesktop } from "../platform/desktop";
 
 interface CallsState {
   current: Call | null;
@@ -97,6 +98,8 @@ let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
 let onAir: MediaStream | null = null;
+let hardwareShare: HardwareShare | undefined;
+let routeGeneration = 0;
 const streamTuner = new StreamTuner();
 const PLAYABLE: Partial<Record<CallH264, Profile[]>> = {
   [CallH264.NONE]: [],
@@ -266,6 +269,14 @@ const idleMedia = {
   speaking: [],
 };
 
+function releaseScreen() {
+  if (screen && windowsDesktop)
+    void invoke("display_media_timing", { active: false }).catch(() => {});
+  for (const t of screen?.getTracks() ?? []) t.stop();
+  hardwareShare = undefined;
+  screen = onAir = null;
+}
+
 function hangUp(error?: string) {
   useClips.getState().reset();
   disarm();
@@ -278,11 +289,12 @@ function hangUp(error?: string) {
   stopShortcutEvents = undefined;
   resetPushToTalk();
   closeDirect();
+  routeGeneration++;
   streamTuner.stop();
   pc?.close();
   mic?.close();
-  for (const t of screen?.getTracks() ?? []) t.stop();
-  pc = mic = micSender = screen = screenIn = onAir = null;
+  releaseScreen();
+  pc = mic = micSender = screenIn = null;
   stun = undefined;
   videoSender = screenAudioSender = null;
   legacyVoice.close();
@@ -319,7 +331,8 @@ export const useCalls = create<CallsState>((set, get) => {
     const latest = useAudioSettings.getState();
     if (captureChanged(prefs, latest)) refreshMicrophone();
     else mic.setVolume(latest.inputVolume);
-    videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
+    const video = pc.addTransceiver("video", { direction: "sendrecv" });
+    videoSender = video.sender;
     inputCh = pc.createDataChannel(RELIABLE, { ordered: true });
     moveCh = pc.createDataChannel(LATEST, { ordered: false, maxRetransmits: 0 });
     for (const ch of [inputCh, moveCh]) {
@@ -359,6 +372,8 @@ export const useCalls = create<CallsState>((set, get) => {
       if (state === "disconnected") set({ joined: false });
       if (state === "failed") set({ error: "Audio connection failed", joined: false });
     };
+    if (windowsDesktop) await setupVideo(video);
+    if (pc !== connection) return;
     const offer = await pc.createOffer();
     offer.sdp = offer.sdp?.replace(/(a=fmtp:111 [^\r\n]*)/, "$1;usedtx=1;maxaveragebitrate=64000");
     await pc.setLocalDescription(offer);
@@ -391,8 +406,7 @@ export const useCalls = create<CallsState>((set, get) => {
 
   async function stopShare(ws: WsClient) {
     useClips.getState().reset();
-    for (const t of screen?.getTracks() ?? []) t.stop();
-    screen = onAir = null;
+    releaseScreen();
     set({ sharing: false });
     disarm();
     await Promise.allSettled([routeMedia(), announceShare(ws, false)]);
@@ -563,11 +577,14 @@ export const useCalls = create<CallsState>((set, get) => {
         await stopShare(ws);
         return;
       }
+      if (screen) return;
       picking = true;
+      const quality = useAudioSettings.getState().shareQuality;
+      const requireGpu = windowsDesktop || quality !== "1080p60";
       let picked: MediaStream;
       try {
         picked = await navigator.mediaDevices.getDisplayMedia({
-          video: { width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 60 } },
+          video: captureConstraints(quality),
           audio: Boolean(screenAudioSender && useAudioSettings.getState().shareAudio),
         });
       } catch {
@@ -581,6 +598,37 @@ export const useCalls = create<CallsState>((set, get) => {
         return;
       }
       screen = picked;
+      track.onended = () => {
+        if (screen === picked) void stopShare(ws);
+      };
+      if (requireGpu) {
+        const [source, profiles, capture] = await Promise.all([
+          captureSize(track),
+          cardProfiles(quality),
+          windowsDesktop
+            ? invoke("display_media_timing", { active: true }).catch(() => false)
+            : true,
+        ]);
+        if (screen !== picked || videoSender !== sender) return;
+        const failed = () => {
+          if (screen !== picked) return;
+          void stopShare(ws);
+          set({
+            audioError:
+              "Screen sharing stopped. A compatible GPU H.264 encoder and decoder are required.",
+          });
+        };
+        if (!capture || !profiles.size) {
+          releaseScreen();
+          set({
+            audioError: capture
+              ? "Your GPU cannot encode this stream quality in H.264."
+              : "Screen sharing requires Windows Graphics Capture and GPU acceleration.",
+          });
+          return;
+        }
+        hardwareShare = { quality, profiles, source, failed };
+      }
       const audio = picked.getAudioTracks()[0];
       set({
         audioError:
@@ -592,8 +640,7 @@ export const useCalls = create<CallsState>((set, get) => {
       screenSize = { width: settings.width ?? 0, height: settings.height ?? 0 };
       const controllable = settings.displaySurface === "monitor" && (await canHost());
       shareControllable = controllable;
-      track.contentHint = "detail";
-      track.onended = () => void stopShare(ws);
+      track.contentHint = qualities[quality].framerate === 120 ? "motion" : "detail";
       if (pc === null || videoSender !== sender || screen !== picked) return;
       try {
         await announceShare(ws, true, controllable);
@@ -674,6 +721,21 @@ function showScreen(call: Call | null) {
   if (useCalls.getState().remoteScreen !== remoteScreen) useCalls.setState({ remoteScreen });
 }
 
+async function setupVideo(video: RTCRtpTransceiver) {
+  const ready = await configureDecoder(video);
+  if (video.receiver.track.readyState === "ended") return;
+  if (!ready) {
+    useCalls.setState({ audioError: "Receiving screen shares requires a GPU H.264 decoder." });
+    return;
+  }
+  watchDecoder(video, () => {
+    if (directScreen?.getVideoTracks()[0] === video.receiver.track) directScreen = null;
+    if (screenIn?.getVideoTracks()[0] === video.receiver.track) screenIn = null;
+    showScreen(useCalls.getState().current);
+    useCalls.setState({ audioError: "GPU decoding stopped. Rejoin to restore screen sharing." });
+  });
+}
+
 function syncDirect(call: Call | null) {
   const agreed = pc && call?.p2p?.accepted ? call.p2p : undefined;
   if (direct?.requestId === agreed?.requestId) return;
@@ -682,6 +744,7 @@ function syncDirect(call: Call | null) {
   if (call && agreed && friend !== undefined) {
     const { requestId, requesterId } = agreed;
     direct = new DirectLink(requestId, requesterId === me, stun, {
+      configureVideo: windowsDesktop ? setupVideo : undefined,
       signal: async (attempt, kind, sdp) => {
         await liveWs?.request("callP2pSignal", {
           callId: call.id,
@@ -720,6 +783,7 @@ function closeDirect() {
 
 // INVARIANT: only one link carries our media, and each call sets every sender, so the last call wins.
 async function routeMedia() {
+  const generation = ++routeGeneration;
   const server = { voice: micSender, video: videoSender, stream: screenAudioSender };
   const [active, idle] = direct?.live ? [direct.senders, server] : [server, direct?.senders];
   const tracks: Record<Slot, MediaStreamTrack | null | undefined> = {
@@ -727,8 +791,11 @@ async function routeMedia() {
     video: onAir?.getVideoTracks()[0],
     stream: onAir?.getAudioTracks()[0],
   };
-  if (active.video && tracks.video) streamTuner.begin(active.video, tracks.video);
-  else streamTuner.stop();
+  if (active.video && tracks.video) {
+    const ready = streamTuner.begin(active.video, tracks.video, hardwareShare);
+    if (hardwareShare) await ready;
+    if (generation !== routeGeneration) return;
+  } else streamTuner.stop();
   const sent = SLOTS.map(async (slot) => active[slot]?.replaceTrack(tracks[slot] ?? null));
   for (const slot of SLOTS) idle?.[slot]?.replaceTrack(null).catch(() => {});
   await Promise.all(sent);

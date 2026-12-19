@@ -42,7 +42,7 @@ describe("StreamTuner", () => {
     let bitrate = 1e6;
     const { sender, scales } = fakeSender(() => bitrate);
     const start = new StreamTuner();
-    start.begin(sender, track());
+    void start.begin(sender, track());
     await vi.advanceTimersByTimeAsync(3000);
     expect(scales).toEqual([3]);
     bitrate = 3e6;
@@ -57,11 +57,11 @@ describe("StreamTuner", () => {
     const { sender, scales } = fakeSender(() => 5e6);
     const start = new StreamTuner();
     const screen = track();
-    start.begin(sender, screen);
+    void start.begin(sender, screen);
     await vi.advanceTimersByTimeAsync(3000);
-    start.begin(sender, screen);
+    void start.begin(sender, screen);
     expect(scales).toEqual([3, 1]);
-    start.begin(sender, track());
+    void start.begin(sender, track());
     expect(scales).toEqual([3, 1, 3]);
   });
 
@@ -70,8 +70,8 @@ describe("StreamTuner", () => {
     const direct = fakeSender(() => 5e6);
     const start = new StreamTuner();
     const screen = track();
-    start.begin(server.sender, screen);
-    start.begin(direct.sender, screen);
+    void start.begin(server.sender, screen);
+    void start.begin(direct.sender, screen);
     await vi.advanceTimersByTimeAsync(3000);
     expect(server.scales).toEqual([3]);
     expect(direct.scales).toEqual([3, 1]);
@@ -129,7 +129,7 @@ describe("StreamTuner", () => {
     const tuner = new StreamTuner();
     tuner.allow(["high", "main"]);
     await vi.advanceTimersByTimeAsync(0);
-    tuner.begin(sender, track());
+    void tuner.begin(sender, track());
     await vi.advanceTimersByTimeAsync(5000);
     expect(used).toEqual(["video/H264"]);
     tuner.allow([]);
@@ -146,12 +146,12 @@ describe("StreamTuner", () => {
     const tuner = new StreamTuner();
     tuner.allow(["high"]);
     await vi.advanceTimersByTimeAsync(0);
-    tuner.begin(sender, track());
+    void tuner.begin(sender, track());
     await vi.advanceTimersByTimeAsync(600);
     expect(used).toEqual(["video/H264", "video/VP8"]);
     await vi.advanceTimersByTimeAsync(5000);
     expect(scales.at(-1)).toBe(1);
-    tuner.begin(sender, track());
+    void tuner.begin(sender, track());
     await vi.advanceTimersByTimeAsync(5000);
     expect(used).toEqual(["video/H264", "video/VP8"]);
     tuner.stop();
@@ -160,7 +160,7 @@ describe("StreamTuner", () => {
   it("starts small again when a swap starts a new card encoder", async () => {
     const { sender, scales } = cardSender();
     const tuner = new StreamTuner();
-    tuner.begin(sender, track());
+    void tuner.begin(sender, track());
     await vi.advanceTimersByTimeAsync(5000);
     expect(scales).toEqual([3, 1]);
     tuner.allow(["high"]);
@@ -179,7 +179,7 @@ describe("StreamTuner", () => {
       const tuner = new StreamTuner();
       tuner.allow(["high"]);
       await vi.advanceTimersByTimeAsync(0);
-      tuner.begin(sender, track());
+      void tuner.begin(sender, track());
       await vi.advanceTimersByTimeAsync(10_000);
       expect(used.at(-1)).toBe("video/VP8");
       const changes = used.length;

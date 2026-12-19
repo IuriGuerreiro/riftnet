@@ -11,6 +11,7 @@ import {
   useAudioSettings,
 } from "./audioPreferences";
 import { canSelectOutput, captureMicrophone, type Microphone, routeOutput } from "./callAudio";
+import { qualities, qualityNames } from "./streamQuality";
 import { type ActiveSuppressor, suppressionNotice, suppressorNames } from "./suppression";
 
 const selectClass = `${fieldClass} h-9 py-1`;
@@ -244,6 +245,7 @@ export function VoiceSettings() {
     releaseDelay,
     update,
   } = useAudioSettings();
+  const shareQuality = useAudioSettings((state) => state.shareQuality);
   const shareAudio = useAudioSettings((state) => state.shareAudio);
   const clipSeconds = useAudioSettings((state) => state.clipSeconds);
   const joined = useCalls((state) => state.joined);
@@ -464,6 +466,28 @@ export function VoiceSettings() {
       </section>
       <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Screen sharing</h3>
+        <label className="block space-y-1 text-sm">
+          <span>Stream quality</span>
+          <select
+            className={selectClass}
+            value={shareQuality}
+            onChange={(event) => {
+              const quality = qualityNames.find((name) => name === event.currentTarget.value);
+              if (quality) update({ shareQuality: quality });
+            }}
+          >
+            {qualityNames.map((name) => (
+              <option key={name} value={name}>
+                {qualities[name].height}p · {qualities[name].framerate} FPS
+                {qualities[name].framerate === 120 ? " (experimental)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            Applies to your next share. Up to {qualities[shareQuality].bitrate / 1e6} Mbps,
+            depending on your display, graphics card and connection.
+          </span>
+        </label>
         <Toggle
           label="Include screen audio when available"
           checked={shareAudio}

@@ -1,4 +1,4 @@
-import { desktopCapturer } from "electron";
+import { app, desktopCapturer } from "electron";
 
 import { loadNative } from "./native.mjs";
 
@@ -95,8 +95,6 @@ export function screenPicker() {
         cb();
         return;
       }
-      if (loadNative()?.keepTimersPrecise() === false)
-        console.warn("Windows may slow screen capture while Riftnet is hidden");
       cb(loopback ? { video, audio: "loopback" } : { video });
     };
     try {
@@ -150,10 +148,29 @@ export function screenPicker() {
   return {
     handle,
     cancelAll() {
+      if (process.platform === "win32") loadNative()?.setCaptureTiming(false);
       generation++;
       for (const id of [...pending.keys()]) finish(id, null);
     },
     commands: {
+      display_media_timing: ({ active }) => {
+        if (process.platform !== "win32") return false;
+        const native = loadNative();
+        if (!native) return false;
+        if (active) {
+          const gpu = app.getGPUFeatureStatus();
+          if (
+            !native.windowsCaptureSupported() ||
+            gpu.gpu_compositing !== "enabled" ||
+            gpu.video_encode !== "enabled"
+          )
+            return false;
+        }
+        if (!native.setCaptureTiming(Boolean(active))) {
+          console.warn("Windows may slow screen capture while Riftnet is hidden");
+        }
+        return true;
+      },
       display_media_choose: ({ requestId, sourceId }) => {
         const p = pending.get(String(requestId));
         if (!p) return null;
