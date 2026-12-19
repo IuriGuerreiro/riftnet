@@ -1,8 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { invoke } from "@tauri-apps/api/core";
 
 import { pkcePair } from "../lib/pkce";
 import { platform } from "../platform";
+import { invoke } from "../platform/desktop";
 import { useAuth } from "../stores/auth";
 import { http } from "./http";
 import type { Session } from "./types";
@@ -58,7 +58,7 @@ export async function startOAuth(provider: OAuthProvider): Promise<Session | nul
   const { verifier, challenge } = await pkcePair();
   const start = `${platform.httpUrl}/auth/oauth/${provider}/start?code_challenge=${challenge}`;
   if (platform.kind === "desktop") {
-    const query = await invoke<string>("oauth_loopback", { startUrl: start });
+    const query = String(await invoke("oauth_loopback", { startUrl: start }));
     const params = new URLSearchParams(query);
     const code = params.get("code");
     if (!code) throw new Error(oauthErrorMessage(params.get("error") ?? ""));
