@@ -113,7 +113,7 @@ ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
   if (!isAppUrl(event.senderFrame?.url)) throw new Error("Untrusted sender");
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!fn) throw new Error(`Unknown command: ${String(cmd)}`);
-  return fn(args ?? {});
+  return fn(args ?? {}, event.senderFrame);
 });
 
 function setupMedia() {

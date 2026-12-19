@@ -45,7 +45,6 @@ pub fn set_capture_timing(active: bool) -> bool {
         },
         StateMask: 0,
     };
-    // SAFETY: the state outlives the call and has the expected size.
     unsafe {
         SetProcessInformation(
             GetCurrentProcess(),

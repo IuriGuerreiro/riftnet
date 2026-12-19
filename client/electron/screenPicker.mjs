@@ -1,6 +1,7 @@
 import { app, desktopCapturer } from "electron";
 
 import { loadNative } from "./native.mjs";
+import { startCapture, stopCapture } from "./nativeCapture.mjs";
 
 export const PICK_EVENT = "display-media://pick";
 export const THUMBS_EVENT = "display-media://thumbnails";
@@ -51,6 +52,7 @@ export function screenPicker() {
   const pending = new Map();
   let nextId = 0;
   let generation = 0;
+  let chosen = null;
 
   async function sendThumbnails(frame, requestId) {
     const kinds = [
@@ -139,7 +141,8 @@ export function screenPicker() {
       void sendThumbnails(request.frame, requestId);
       const sourceId = await choice;
       const p = sources.find((s) => s.id === sourceId);
-      done(p ?? null);
+      chosen = p ?? null;
+      done(chosen);
     } catch {
       cb();
     }
@@ -150,6 +153,8 @@ export function screenPicker() {
     cancelAll() {
       if (process.platform === "win32") loadNative()?.setCaptureTiming(false);
       generation++;
+      chosen = null;
+      stopCapture();
       for (const id of [...pending.keys()]) finish(id, null);
     },
     commands: {
@@ -170,6 +175,11 @@ export function screenPicker() {
           console.warn("Windows may slow screen capture while Riftnet is hidden");
         }
         return true;
+      },
+      display_media_capture: ({ fps }, frame) => startCapture(chosen, fps, frame),
+      display_media_capture_stop: () => {
+        stopCapture();
+        return null;
       },
       display_media_choose: ({ requestId, sourceId }) => {
         const p = pending.get(String(requestId));

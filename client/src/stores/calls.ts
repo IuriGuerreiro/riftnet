@@ -14,6 +14,7 @@ import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
+import { startNativeCapture, stopNativeCapture } from "../call/nativeCapture";
 import type { NetworkTestState } from "../call/networkTest";
 import {
   decodeTagged,
@@ -270,6 +271,7 @@ const idleMedia = {
 };
 
 function releaseScreen() {
+  stopNativeCapture();
   if (screen && windowsDesktop)
     void invoke("display_media_timing", { active: false }).catch(() => {});
   for (const t of screen?.getTracks() ?? []) t.stop();
@@ -592,15 +594,30 @@ export const useCalls = create<CallsState>((set, get) => {
       } finally {
         picking = false;
       }
-      const track = picked.getVideoTracks()[0];
+      let track = picked.getVideoTracks()[0];
       if (videoSender !== sender || !track) {
         for (const t of picked.getTracks()) t.stop();
         return;
       }
       screen = picked;
-      track.onended = () => {
+      const ended = () => {
         if (screen === picked) void stopShare(ws);
       };
+      track.onended = ended;
+      const { displaySurface } = track.getSettings();
+      let nativeSize: { width: number; height: number } | undefined;
+      if (windowsDesktop) {
+        const native = await startNativeCapture(qualities[quality].framerate, ended);
+        if (screen !== picked || videoSender !== sender) return;
+        if (native) {
+          picked.removeTrack(track);
+          track.onended = null;
+          track.stop();
+          track = native.track;
+          nativeSize = native;
+          picked.addTrack(track);
+        }
+      }
       if (requireGpu) {
         const [source, profiles, capture] = await Promise.all([
           captureSize(track),
@@ -636,9 +653,9 @@ export const useCalls = create<CallsState>((set, get) => {
             ? "This share did not include audio."
             : null,
       });
-      const settings = track.getSettings();
-      screenSize = { width: settings.width ?? 0, height: settings.height ?? 0 };
-      const controllable = settings.displaySurface === "monitor" && (await canHost());
+      const { width = 0, height = 0 } = nativeSize ?? track.getSettings();
+      screenSize = { width, height };
+      const controllable = displaySurface === "monitor" && (await canHost());
       shareControllable = controllable;
       track.contentHint = qualities[quality].framerate === 120 ? "motion" : "detail";
       if (pc === null || videoSender !== sender || screen !== picked) return;
