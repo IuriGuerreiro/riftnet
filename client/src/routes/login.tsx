@@ -6,6 +6,7 @@ import { useForm, useWatch } from "react-hook-form";
 
 import { useLogin, useRegister } from "@/api/auth";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { OAuthButtons } from "@/components/auth/OAuthButtons";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
 import { PasswordRules } from "@/components/form/PasswordRules";
@@ -65,71 +66,76 @@ export function LoginPage() {
         </>
       }
     >
-      <form onSubmit={onSubmit} noValidate className="grid gap-5">
-        {error && (
-          <Alert
-            variant="destructive"
-            className="animate-in fade-in border-destructive/30 bg-destructive/10"
-          >
-            <CircleAlert />
-            <AlertDescription>
-              {error instanceof Error ? error.message : "Something went wrong."}
-            </AlertDescription>
-          </Alert>
-        )}
-        <Field id="email" label="Email" error={errors.email?.message}>
-          <Input
-            id="email"
-            type="email"
-            autoComplete="email"
-            autoFocus
-            placeholder="you@example.com"
-            aria-invalid={!!errors.email}
-            aria-describedby={errors.email ? "email-error" : undefined}
-            className="h-11"
-            {...form.register("email")}
-          />
-        </Field>
-        <Field
-          id="password"
-          label="Password"
-          error={errors.password?.message}
-          aside={
-            mode === "login" && (
-              <Link
-                to="/forgot-password"
-                search={{ invite }}
-                className="text-xs text-brand-text hover:underline"
-              >
-                Forgot password?
-              </Link>
-            )
-          }
-        >
-          <PasswordInput
-            id="password"
-            autoComplete={mode === "login" ? "current-password" : "new-password"}
-            aria-invalid={!!errors.password}
-            aria-describedby={errors.password ? "password-error" : undefined}
-            {...form.register("password")}
-          />
-          {mode === "register" && (
-            <>
-              <PasswordStrength password={password} />
-              <PasswordRules password={password} />
-            </>
+      <>
+        <form onSubmit={onSubmit} noValidate className="grid gap-5">
+          {error && (
+            <Alert
+              variant="destructive"
+              className="animate-in fade-in border-destructive/30 bg-destructive/10"
+            >
+              <CircleAlert />
+              <AlertDescription>
+                {error instanceof Error ? error.message : "Something went wrong."}
+              </AlertDescription>
+            </Alert>
           )}
-        </Field>
-        <SubmitButton pending={action.isPending}>
-          {mode === "login"
-            ? action.isPending
-              ? "Logging in"
-              : "Log in"
-            : action.isPending
-              ? "Creating account"
-              : "Create account"}
-        </SubmitButton>
-      </form>
+          <Field id="email" label="Email" error={errors.email?.message}>
+            <Input
+              id="email"
+              type="email"
+              autoComplete="email"
+              autoFocus
+              placeholder="you@example.com"
+              aria-invalid={!!errors.email}
+              aria-describedby={errors.email ? "email-error" : undefined}
+              className="h-11"
+              {...form.register("email")}
+            />
+          </Field>
+          <Field
+            id="password"
+            label="Password"
+            error={errors.password?.message}
+            aside={
+              mode === "login" && (
+                <Link
+                  to="/forgot-password"
+                  search={{ invite }}
+                  className="text-xs text-brand-text hover:underline"
+                >
+                  Forgot password?
+                </Link>
+              )
+            }
+          >
+            <PasswordInput
+              id="password"
+              autoComplete={mode === "login" ? "current-password" : "new-password"}
+              aria-invalid={!!errors.password}
+              aria-describedby={errors.password ? "password-error" : undefined}
+              {...form.register("password")}
+            />
+            {mode === "register" && (
+              <>
+                <PasswordStrength password={password} />
+                <PasswordRules password={password} />
+              </>
+            )}
+          </Field>
+          <SubmitButton pending={action.isPending}>
+            {mode === "login"
+              ? action.isPending
+                ? "Logging in"
+                : "Log in"
+              : action.isPending
+                ? "Creating account"
+                : "Create account"}
+          </SubmitButton>
+        </form>
+        <div className="mt-5">
+          <OAuthButtons />
+        </div>
+      </>
     </AuthShell>
   );
 }

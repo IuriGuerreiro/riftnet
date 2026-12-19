@@ -14,9 +14,9 @@ Code: `services/api/src/features/auth/`.
 
 | Topic | Implementation today |
 | --- | --- |
-| Identity store | `services/api` + Postgres (`users`, `devices`, `refresh_tokens`, `email_codes`) |
+| Identity store | `services/api` + Postgres (`users`, `devices`, `refresh_tokens`, `email_codes`, `oauth_identities`) |
 | Password hash | Argon2id (`argon2` crate default: 19 MiB, 2 passes, 1 lane); legacy bcrypt hashes upgrade on login |
-| Login methods | Email + password (Google/GitHub OAuth, 2FA, and passkeys are planned, not shipped) |
+| Login methods | Email + password, Google (2FA and passkeys are planned, not shipped) |
 | Access token | Ed25519-signed JWT (`EdDSA`), 15 min TTL, verified statelessly |
 | Refresh token | 32-byte opaque token, 30 day TTL, stored as SHA-256 hash, rotated on use |
 | Username | Unique (`3` to `32` chars, `a-z 0-9 _ .`), chosen after first sign-up |
@@ -49,12 +49,16 @@ flowchart LR
 | `POST` | `/auth/password` | access token | Change password (requires current password; signs out other devices) |
 | `POST` | `/auth/password/forgot` | none | Always returns `204`; emails a 6-digit reset code if the account exists |
 | `POST` | `/auth/password/reset` | none | `{email, code, new_password}` -> resets password, verifies email, signs out all devices |
-| `GET` | `/auth/account` | access token | `{email, email_verified, has_password}` |
+| `GET` | `/auth/account` | access token | `{email, email_verified, has_password, providers}` |
 | `POST` | `/auth/email/verify/send` | access token | Send a new 6-digit verification code (1/min, 5/hour) |
 | `POST` | `/auth/email/verify` | access token | `{code}` -> marks email verified |
 | `GET` | `/auth/sessions` | access token | List active devices (`current` marks this one) |
 | `DELETE` | `/auth/sessions` | access token | Sign out all other devices |
 | `DELETE` | `/auth/sessions/{id}` | access token | Sign out one device (`404` if not yours) |
+| `GET` | `/auth/oauth/providers` | none | Enabled providers, e.g. `["google"]` |
+| `GET` | `/auth/oauth/{provider}/start` | none | `?redirect_uri&code_challenge` -> 302 to the provider |
+| `GET` | `/auth/oauth/{provider}/callback` | none | Provider returns here -> 302 to `redirect_uri?code=` (or `?error=`) |
+| `POST` | `/auth/oauth/exchange` | none | `{code, code_verifier, device}` -> session |
 | `GET` | `/me` | access token | Current user profile |
 | `PUT` | `/me/username` | access token | Claim unique username |
 
@@ -73,6 +77,19 @@ payload: { sub: user_id, did: device_id, iat, exp (+15 min), iss: "api" }
 - Expire after **15 minutes** or **5 wrong attempts**.
 - Sent asynchronously over SMTP (`lettre`). If `SMTP_URL` is unset, development logs the email body to stdout; production logs only that mail is disabled. In local dev, set `SMTP_URL=smtp://127.0.0.1:7108` and read messages in Mailpit at `http://localhost:7109`.
 
+### Google login
+
+1. The app makes a PKCE pair and opens `/auth/oauth/google/start` in the system browser.
+2. The api redirects to Google with its own `state` and PKCE, then handles the callback: it swaps Google's code (client secret) and reads the account id and email.
+3. The api redirects to `redirect_uri?code=<one-time login code>`. The app swaps it at `POST /auth/oauth/exchange` with its verifier.
+
+- **redirect_uri:** `http://127.0.0.1:<port>/callback` for desktop (Electron main listens for one request, RFC 8252, `client/electron/oauth.mjs`), or `<origin>/auth/callback` for an http(s) origin in `CORS_ORIGINS`.
+- States live 10 min, login codes 2 min; both stored hashed, single use. A leaked login code is useless without the app's verifier.
+- **Accounts:** a known `(provider, subject)` logs in. Otherwise Google's email must be verified. A new email creates an account (verified, no password). An existing email links only if our copy is verified too, else `account_exists`: this blocks someone who pre-registered a victim's email.
+- Accounts without a password can set one in Settings -> Account, or via forgot password.
+- **Setup:** Google Cloud OAuth client (Web application), redirect URI `<API_PUBLIC_URL>/auth/oauth/google/callback` (prod: `https://api.riftnet.app/auth/oauth/google/callback`). Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; unset hides the button. No JavaScript origins needed.
+- GitHub login was dropped on purpose. Apple login is not planned for now.
+
 ### Security rules
 
 - Never log passwords or tokens (verified by tests and `skip_all` on tracing spans).
@@ -86,7 +103,7 @@ Until December 2026, Zitadel managed accounts. Migration `0014_local_passwords` 
 
 ### Planned (not shipped)
 
-- Google and GitHub OAuth sign-in (system browser + PKCE + deep link).
+- Linking or unlinking Google from Settings while logged in.
 - 2FA (TOTP) and passkeys.
 - Email address change and self-service account deletion.
 - OS keychain token storage on desktop.
