@@ -95,10 +95,24 @@ pub enum WatchError {
     NotJoined,
     NothingPlaying,
     BadVideo,
+    LiveSeek,
     ScreenShared,
 }
 
 pub fn valid_video_id(id: &str) -> bool {
+    if let Some(channel) = id
+        .strip_prefix("twitch:")
+        .or_else(|| id.strip_prefix("kick:"))
+    {
+        let kick = id.starts_with("kick:");
+        return (1..=if kick { 32 } else { 25 }).contains(&channel.len())
+            && channel.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || (kick && b == b'-')
+            });
+    }
+    if let Some(vod) = id.strip_prefix("twitch-vod:") {
+        return (1..=20).contains(&vod.len()) && vod.bytes().all(|b| b.is_ascii_digit());
+    }
     id.len() == 11
         && id
             .bytes()
@@ -300,6 +314,7 @@ impl Call {
                 if !valid_video_id(&video_id) {
                     return Err(WatchError::BadVideo);
                 }
+                let live = video_id.starts_with("twitch:") || video_id.starts_with("kick:");
                 if self.participants.iter().any(|p| p.sharing_screen) {
                     return Err(WatchError::ScreenShared);
                 }
@@ -307,7 +322,11 @@ impl Call {
                     id,
                     video_id,
                     playing: true,
-                    position_ms: position_ms.min(MAX_WATCH_POSITION_MS),
+                    position_ms: if live {
+                        0
+                    } else {
+                        position_ms.min(MAX_WATCH_POSITION_MS)
+                    },
                     updated_at_ms: now_ms,
                     started_by: me,
                     actor_id: me,
@@ -320,13 +339,21 @@ impl Call {
             WatchAction::Seek { position_ms } => (WatchKind::Seek, position_ms),
         };
         let w = self.watch.as_mut().ok_or(WatchError::NothingPlaying)?;
+        let live = w.video_id.starts_with("twitch:") || w.video_id.starts_with("kick:");
+        if live && kind == WatchKind::Seek {
+            return Err(WatchError::LiveSeek);
+        }
         match kind {
             WatchKind::Play => w.playing = true,
             WatchKind::Pause => w.playing = false,
             _ => {}
         }
         w.id = id;
-        w.position_ms = position_ms.min(MAX_WATCH_POSITION_MS);
+        w.position_ms = if live {
+            0
+        } else {
+            position_ms.min(MAX_WATCH_POSITION_MS)
+        };
         w.updated_at_ms = now_ms;
         w.actor_id = me;
         w.last_action = kind;
@@ -519,6 +546,44 @@ mod tests {
             Err(WatchError::BadVideo)
         );
         assert_eq!(c.watch, None);
+    }
+
+    #[test]
+    fn streams_allow_shared_pause_but_only_recordings_allow_seek() {
+        for bad in [
+            "kick:",
+            "kick:../foo",
+            "twitch:abc?x",
+            "twitch-vod:abc",
+            "twitch:foo-bar",
+            "twitch:abcdefghijklmnopqrstuvwxyz",
+        ] {
+            assert!(!valid_video_id(bad));
+        }
+        for source in ["kick:a-b", "twitch:abc_123", "twitch-vod:123"] {
+            let mut c = watch_call();
+            let mut apply = |action| {
+                c.apply_watch(HOST, HOST_CONN, action, 1, 1000)?;
+                Ok(c.watch.clone().unwrap())
+            };
+            let live = source != "twitch-vod:123";
+            let w = apply(WatchAction::Load {
+                video_id: source.into(),
+                position_ms: 5000,
+            })
+            .unwrap();
+            assert_eq!(w.position_ms, if live { 0 } else { 5000 });
+            let paused = apply(WatchAction::Pause { position_ms: 6000 }).unwrap();
+            assert!(!paused.playing);
+            assert_eq!(paused.position_ms, if live { 0 } else { 6000 });
+            let seek = apply(WatchAction::Seek { position_ms: 3000 });
+            if live {
+                assert_eq!(seek, Err(WatchError::LiveSeek));
+            } else {
+                assert_eq!(seek.unwrap().position_ms, 3000);
+            }
+            assert!(apply(WatchAction::Play { position_ms: 0 }).unwrap().playing);
+        }
     }
 
     #[test]

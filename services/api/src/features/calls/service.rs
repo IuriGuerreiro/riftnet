@@ -587,9 +587,10 @@ fn watch_error(e: WatchError) -> ApiError {
         WatchError::NothingPlaying => {
             ApiError::bad_request("watch_not_active", "nothing is playing")
         }
-        WatchError::BadVideo => {
-            ApiError::bad_request("watch_bad_video", "that isn't a valid YouTube video")
+        WatchError::LiveSeek => {
+            ApiError::bad_request("watch_live_seek", "Live streams cannot seek")
         }
+        WatchError::BadVideo => ApiError::bad_request("watch_bad_video", "Invalid video or stream"),
         WatchError::ScreenShared => ApiError::conflict(
             "watch_unavailable",
             "Stop the screen share before watching together",

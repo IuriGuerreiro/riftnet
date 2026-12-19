@@ -102,12 +102,14 @@ While sharing your screen, click **Clips** in the call header or the minimized c
 - Nothing leaves your machine until you click the scissors icon, preview the clip, and choose **Share to call chat** (or **Discard**).
 - Stopping the share or leaving the call clears the buffer and any unsent clip.
 
-## Watch together (YouTube)
+## Watch together (YouTube, Twitch, and Kick)
 
-During a call, choose **Watch together** (the clapperboard) and paste a YouTube link. Everyone in the call watches the same video, in sync, in the place where a shared screen would show.
+During a call, choose **Watch together** (the clapperboard) and paste a YouTube, Twitch, or Kick link. Everyone in the call watches the same video, in sync, in the place where a shared screen would show.
 
 - Anyone in the call can play, pause, seek, switch the video, or **Stop for everyone**. A short notice says who did it, like "Ana paused".
-- Each person streams from YouTube themselves. Riftnet only syncs the state (`CallWatch` → `Call.watch`), and the server stores only the 11-character video id.
+- Each person streams directly from the provider. Riftnet syncs playback state (`CallWatch` → `Call.watch`) and stores a provider-prefixed identifier.
+- Twitch channels sync play and pause. Twitch VODs also support seeking. Live streams cannot seek.
+- Kick channels use Kick’s official iframe embed. Kick does not document a playback-control API, so Kick playback controls remain local to each viewer.
 - The volume slider on the video only changes your own volume.
 - You can't share your screen and watch together at the same time.
 - Players more than 1.5 s off are moved back in sync. Ads and buffering are per person, so you catch up afterwards.

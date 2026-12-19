@@ -28,7 +28,8 @@ import {
   RESYNC_COOLDOWN_MS,
   targetMs,
 } from "./watchSync";
-import { formatTime, parseYouTube, playerErrorText, type YTPlayer, YTState } from "./youtube";
+import { formatTime, playerErrorText, type YTPlayer, YTState } from "./youtube";
+import { parseWatchLink } from "./watchSource";
 
 const TICK_MS = 500;
 const ECHO_WAIT_MS = 2500;
@@ -513,9 +514,9 @@ export function WatchButton({ disabled }: { disabled: boolean }) {
   const submit = async (e: SyntheticEvent) => {
     e.preventDefault();
     if (!ws) return;
-    const link = parseYouTube(url);
+    const link = parseWatchLink(url);
     if (!link) {
-      setError("That doesn't look like a YouTube link.");
+      setError("Paste a YouTube, Twitch, or Kick link.");
       return;
     }
     setBusy(true);
@@ -562,7 +563,7 @@ export function WatchButton({ disabled }: { disabled: boolean }) {
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">
           <p className="text-sm font-semibold">{watching ? "Change video" : "Watch together"}</p>
           <p className="text-xs text-muted-foreground">
-            Paste a YouTube link. Everyone in the call watches in sync, and anyone can pause.
+            Paste a YouTube, Twitch, or Kick link. Everyone watches in sync. Live streams sync play and pause.
           </p>
           <Input
             autoFocus
@@ -571,9 +572,9 @@ export function WatchButton({ disabled }: { disabled: boolean }) {
               setUrl(e.target.value);
               setError(null);
             }}
-            placeholder="https://youtube.com/watch?v=…"
+            placeholder="https://twitch.tv/channel or kick.com/channel"
             aria-invalid={error !== null}
-            aria-label="YouTube link"
+            aria-label="Video or stream link"
           />
           {error && (
             <p role="alert" className="text-xs text-destructive">

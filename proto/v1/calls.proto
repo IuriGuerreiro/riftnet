@@ -31,7 +31,7 @@ message Call {
   // Peer-to-peer consent (1:1 calls only). Unset = media stays on the server.
   CallP2pState p2p = 11;
   CallH264 h264 = 12;
-  // Watch Together: the YouTube video everyone in the call is watching.
+  // Watch Together: the video or live stream everyone in the call is watching.
   // Unset = nothing playing. Never set while someone shares their screen.
   WatchState watch = 10;
   // Rises with every change to the call. Clients drop updates older than the one they have.
@@ -50,7 +50,7 @@ enum WatchAction {
 message WatchState {
   // New for every action. A client applies play/pause/seek only when it changes.
   uint64 id = 1;
-  // An 11-character YouTube video id, never a raw URL.
+  // YouTube ID, twitch:<channel>, twitch-vod:<digits>, or kick:<channel>. Never a URL.
   string video_id = 2;
   bool playing = 3;
   // Playback position at updated_at_ms. While playing, the live position is

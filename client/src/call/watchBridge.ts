@@ -14,6 +14,9 @@ export interface BridgeEvents {
 export function bridgeUrl(base: string, videoId: string): URL {
   const url = new URL("/watch-embed.html", base);
   url.searchParams.set("v", videoId);
+  if (videoId.startsWith("twitch:")) { url.searchParams.set("provider", "twitch"); url.searchParams.set("channel", videoId.slice(7)); }
+  else if (videoId.startsWith("twitch-vod:")) { url.searchParams.set("provider", "twitch"); url.searchParams.set("video", videoId.slice(11)); }
+  else if (videoId.startsWith("kick:")) { url.searchParams.set("provider", "kick"); url.searchParams.set("channel", videoId.slice(5)); }
   return url;
 }
 
