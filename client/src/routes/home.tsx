@@ -6,6 +6,7 @@ import { IncomingCall } from "@/call/CallPrompts";
 import { CallStage, StreamPip } from "@/call/CallStage";
 import { FirewallHelp, PeerRequest } from "@/call/PeerToPeer";
 import { ControlBanner } from "@/call/SharePlay";
+import { WatchPlayer } from "@/call/WatchTogether";
 import { useFriendActivityWatch } from "@/features/activity/activity";
 import { ChatPane } from "@/features/chat/ChatPane";
 import { NotificationToasts } from "@/features/notifications/NotificationToasts";
@@ -106,6 +107,7 @@ export function HomePage() {
         <FirewallHelp ws={ws} />
       </div>
       {!showStage && <StreamPip />}
+      <WatchPlayer stage={showStage} />
       {settings && (
         <SettingsScreen tab={settings} onTab={setSettings} onClose={() => setSettings(null)} />
       )}

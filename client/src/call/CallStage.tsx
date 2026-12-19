@@ -35,6 +35,7 @@ import { isWeak, latency, useCallStats } from "./useCallStats";
 import { controlView, useControlInput } from "./useControlInput";
 import { useLaserPointer } from "./useLaserPointer";
 import { useStreamZoom } from "./useStreamZoom";
+import { WatchSlot } from "./WatchTogether";
 import { ZoomControls } from "./ZoomControls";
 
 function useHostId() {
@@ -236,7 +237,7 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
   if (!info) return null;
   const { call, ringing, joined, disconnected } = info;
   const me = myId();
-  const hasScreen = remoteScreen !== null || sharing;
+  const hasScreen = remoteScreen !== null || sharing || info.watching;
   const weak = isWeak(stats);
   const friend = call.participantIds.find((id) => id !== me);
   const chatLabel = split ? "Hide chat" : "Show chat";
@@ -343,7 +344,9 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
         {hasScreen ? (
           <div className="flex h-full flex-col gap-2 [@container(height<280px)]:flex-row">
             <div className="min-h-0 min-w-0 flex-1">
-              {remoteScreen ? (
+              {info.watching ? (
+                <WatchSlot />
+              ) : remoteScreen ? (
                 <ScreenTile ws={ws} />
               ) : (
                 <MyShareTile ws={ws} onStop={() => ws && void toggleShare(ws)} />

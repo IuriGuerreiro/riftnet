@@ -7,8 +7,9 @@ use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
     Call, CallState, ControlAction, ControlError, EndReason, P2pAction, P2pError, Participant,
-    RING_TIMEOUT,
+    RING_TIMEOUT, WatchAction, WatchError,
 };
+use super::proto::now_ms;
 use super::store::{AddError, CallStore};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
@@ -68,6 +69,7 @@ impl CallService {
             member_ids: conversation.member_ids.clone(),
             participants: Vec::new(),
             control: None,
+            watch: None,
             p2p: None,
         };
         let call = match self.store.insert_if_none(call) {
@@ -227,9 +229,10 @@ impl CallService {
             .store
             .update(call_id, |c| {
                 if sharing
-                    && c.participants
-                        .iter()
-                        .any(|p| p.sharing_screen && p.connection_id != connection_id)
+                    && (c.watch.is_some()
+                        || c.participants
+                            .iter()
+                            .any(|p| p.sharing_screen && p.connection_id != connection_id))
                 {
                     return;
                 }
@@ -255,10 +258,12 @@ impl CallService {
             .iter()
             .any(|p| p.connection_id == connection_id && p.sharing_screen == sharing)
         {
-            return Err(ApiError::bad_request(
-                "screen_share_unavailable",
-                "Another participant is already sharing their screen",
-            ));
+            let message = if call.watch.is_some() {
+                "Stop watching together before sharing your screen"
+            } else {
+                "Another participant is already sharing their screen"
+            };
+            return Err(ApiError::bad_request("screen_share_unavailable", message));
         }
         self.push_updated(&call).await;
         Ok(call)
@@ -281,6 +286,27 @@ impl CallService {
             })
             .ok_or_else(not_found)?;
         result.map_err(control_error)?;
+        self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.watch", skip_all, fields(user.id = me, call.id = call_id))]
+    pub async fn watch(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        action: WatchAction,
+    ) -> Result<Call, ApiError> {
+        self.member_call(me, call_id, true).await?;
+        let (call, result) = self
+            .store
+            .update(call_id, |c| {
+                let id = self.ids.next_id() as i64;
+                c.apply_watch(me, connection_id, action, id, now_ms())
+            })
+            .ok_or_else(not_found)?;
+        result.map_err(watch_error)?;
         self.push_updated(&call).await;
         Ok(call)
     }
@@ -553,6 +579,25 @@ fn control_error(e: ControlError) -> ApiError {
     }
 }
 
+fn watch_error(e: WatchError) -> ApiError {
+    match e {
+        WatchError::NotJoined => {
+            ApiError::bad_request("not_joined", "this connection is not in the call")
+        }
+        WatchError::NothingPlaying => {
+            ApiError::bad_request("watch_not_active", "nothing is playing")
+        }
+        WatchError::LiveSeek => {
+            ApiError::bad_request("watch_live_seek", "Live streams cannot seek")
+        }
+        WatchError::BadVideo => ApiError::bad_request("watch_bad_video", "Invalid video or stream"),
+        WatchError::ScreenShared => ApiError::conflict(
+            "watch_unavailable",
+            "Stop the screen share before watching together",
+        ),
+    }
+}
+
 fn not_found() -> ApiError {
     ApiError::bad_request("call_not_found", "call not found")
 }
@@ -665,6 +710,7 @@ mod tests {
             member_ids: vec![ALICE, BOB],
             participants: Vec::new(),
             control: None,
+            watch: None,
             p2p: None,
         }
     }
@@ -876,6 +922,53 @@ mod tests {
             svc.screen_share(next, next as u64, call.id, true, false, false)
                 .await
                 .is_ok()
+        );
+    }
+
+    #[tokio::test]
+    async fn watch_together_is_pushed_and_blocks_screen_share() {
+        let (svc, events, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        for user in [ALICE, BOB] {
+            svc.join(user, user, user as u64, call.id, "offer".into())
+                .await
+                .unwrap();
+        }
+        let load = WatchAction::Load {
+            video_id: "dQw4w9WgXcQ".into(),
+            position_ms: 0,
+        };
+        assert!(
+            svc.watch(EVE, 3, call.id, load.clone()).await.is_err(),
+            "outsiders can't start a video"
+        );
+        let before = pushes(&events, BOB).len();
+        let c = svc.watch(ALICE, 1, call.id, load.clone()).await.unwrap();
+        assert!(c.watch.is_some());
+        assert!(
+            pushes(&events, BOB).len() > before,
+            "everyone hears about it"
+        );
+
+        let err = svc
+            .screen_share(BOB, 2, call.id, true, false, false)
+            .await
+            .unwrap_err();
+        assert!(format!("{err:?}").contains("screen_share_unavailable"));
+
+        let c = svc
+            .watch(BOB, 2, call.id, WatchAction::Pause { position_ms: 1_000 })
+            .await
+            .unwrap();
+        assert!(!c.watch.unwrap().playing);
+
+        svc.watch(BOB, 2, call.id, WatchAction::Stop).await.unwrap();
+        svc.screen_share(BOB, 2, call.id, true, false, false)
+            .await
+            .unwrap();
+        assert!(
+            svc.watch(ALICE, 1, call.id, load).await.is_err(),
+            "can't start a video during a screen share"
         );
     }
 
@@ -1269,6 +1362,44 @@ mod tests {
     async fn p2p_code(svc: &CallService, me: i64, conn: u64, id: i64, a: P2pAction) -> String {
         let err = svc.p2p(me, conn, id, a).await.unwrap_err();
         err.describe().1.to_string()
+    }
+
+    #[tokio::test]
+    async fn watch_together_survives_switching_to_p2p_and_back() {
+        let (svc, id) = joined_dm().await;
+        let load = WatchAction::Load {
+            video_id: "dQw4w9WgXcQ".into(),
+            position_ms: 30_000,
+        };
+        let video = svc.watch(ALICE, 10, id, load).await.unwrap().watch.unwrap();
+        let request_id = ask_p2p(&svc, id).await;
+        let direct = svc
+            .p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        assert_eq!(direct.watch.as_ref(), Some(&video));
+
+        let paused = svc
+            .watch(
+                BOB,
+                20,
+                id,
+                WatchAction::Pause {
+                    position_ms: 42_000,
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(paused.p2p, direct.p2p);
+        let relayed = svc
+            .p2p(ALICE, 10, id, P2pAction::Stop { request_id })
+            .await
+            .unwrap();
+        assert_eq!(relayed.p2p, None);
+        let watch = relayed.watch.unwrap();
+        assert_eq!(watch.video_id, video.video_id);
+        assert!(!watch.playing);
+        assert_eq!(watch.position_ms, 42_000);
     }
 
     #[tokio::test]

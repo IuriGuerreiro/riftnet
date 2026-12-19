@@ -60,7 +60,7 @@ export function CallCard() {
   const rtt = stats?.rtt ?? null;
   const weak = isWeak(stats);
   if (!info) return null;
-  const { call, ringing, connecting, joined, someoneElseSharing } = info;
+  const { call, ringing, connecting, joined } = info;
 
   const tone = info.disconnected
     ? { bar: "bg-danger-fill", text: "text-destructive", label: "Disconnected", Icon: SignalLow }
@@ -162,7 +162,7 @@ export function CallCard() {
           type="button"
           aria-pressed={sharing}
           disabled={!info.canShare}
-          title={!sharing && someoneElseSharing ? "Someone else is sharing" : undefined}
+          title={info.shareBlocked}
           onClick={() => ws && void toggleShare(ws)}
           className={cn(
             "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50",
