@@ -19,8 +19,9 @@ use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TY
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC};
 use windows::Win32::Graphics::Dxgi::{
-    CreateDXGIFactory1, DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter,
-    IDXGIDevice, IDXGIFactory1, IDXGIResource1,
+    CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE,
+    DXGI_SHARED_RESOURCE_READ, DXGI_SHARED_RESOURCE_WRITE, IDXGIAdapter, IDXGIAdapter1,
+    IDXGIDevice, IDXGIFactory1, IDXGIFactory6, IDXGIResource1,
 };
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTONEAREST, MonitorFromRect};
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
@@ -65,6 +66,28 @@ enum Msg {
     Release(u32),
     Closed,
     Stop,
+}
+
+#[napi]
+pub fn graphics_cards() -> Vec<String> {
+    let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory6>() }) else {
+        return Vec::new();
+    };
+    (0..)
+        .map_while(|i| unsafe {
+            factory
+                .EnumAdapterByGpuPreference::<IDXGIAdapter>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
+                .ok()
+        })
+        .filter_map(|a| {
+            let desc = unsafe { a.cast::<IDXGIAdapter1>().ok()?.GetDesc1().ok()? };
+            if desc.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 != 0 {
+                return None;
+            }
+            let name = String::from_utf16_lossy(&desc.Description);
+            Some(name.trim_end_matches('\0').to_string())
+        })
+        .collect()
 }
 
 #[napi]

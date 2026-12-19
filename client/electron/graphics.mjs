@@ -3,30 +3,40 @@ import path from "node:path";
 
 import { app } from "electron";
 
+import { loadNative } from "./native.mjs";
+
+const CHOICES = ["fast", "saver", "automatic"];
 const file = () => path.join(app.getPath("userData"), "graphics.json");
 
-function dedicated() {
+function saved() {
   try {
-    return JSON.parse(readFileSync(file(), "utf8")).dedicated !== false;
+    const { card } = JSON.parse(readFileSync(file(), "utf8"));
+    return CHOICES.includes(card) ? card : "fast";
   } catch {
-    return true;
+    return "fast";
   }
 }
 
-// WARN: laptops with two graphics cards otherwise capture and encode on the integrated one.
 export function applyGraphicsPreference() {
-  if (!dedicated()) return;
+  const card = saved();
+  if (card === "saver") app.commandLine.appendSwitch("force_low_power_gpu");
+  if (card !== "fast") return;
   app.commandLine.appendSwitch("force_high_performance_gpu");
   // WARN: without this NVIDIA's encoder refuses to start on two-card laptops, and Chromium encodes on the integrated card.
   process.env.SHIM_MCCOMPAT ??= "0x800000001";
 }
 
 export function graphicsCommands() {
-  const atStart = dedicated();
+  const atStart = saved();
   return {
-    graphics_get: () => ({ dedicated: dedicated(), atStart }),
-    graphics_set: ({ dedicated: value }) => {
-      writeFileSync(file(), JSON.stringify({ dedicated: value === true }));
+    graphics_get: () => ({
+      choice: saved(),
+      atStart,
+      cards: loadNative()?.graphicsCards?.() ?? [],
+    }),
+    graphics_set: ({ choice }) => {
+      if (!CHOICES.includes(choice)) throw new Error("Unknown graphics card choice");
+      writeFileSync(file(), JSON.stringify({ card: choice }));
       return null;
     },
     graphics_restart: () => {

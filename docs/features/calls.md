@@ -29,7 +29,7 @@ Choose **Settings → Voice and audio → Screen sharing → Stream quality** be
 | 1920 × 1080 | 8 Mbps (default) | 16 Mbps |
 | 2560 × 1440 | 14 Mbps | 28 Mbps |
 
-1080p at 60 FPS is the default. In **Screen sharing** you can also pick the graphics card: the Windows app uses the dedicated one unless you change it (restart needed).
+1080p at 60 FPS is the default. In **Screen sharing** you can also pick the graphics card: the Windows app lists your cards and uses the fastest unless you change it (restart needed).
 
 These are upper limits. The 120 FPS setting is experimental. It depends on the graphics card: an Intel Iris Xe laptop kept 1080p at 120 FPS through the server, but not 1440p. The stream starts small and adapts to the connection. Open **Connection** to check the actual frame rate, resolution and GPU use on each device.
 

@@ -5,8 +5,9 @@ import { Button, ErrorText, fieldClass } from "@/components/form";
 import { invoke } from "../platform/desktop";
 
 interface Graphics {
-  dedicated: boolean;
-  atStart: boolean;
+  choice: string;
+  atStart: string;
+  cards: string[];
 }
 
 export function GraphicsCardSetting() {
@@ -22,10 +23,15 @@ export function GraphicsCardSetting() {
 
   if (!graphics) return <ErrorText error={error} />;
 
-  const choose = (dedicated: boolean) => {
+  const [fastest, ...others] = graphics.cards;
+  const saver = others.at(-1);
+  if (!fastest) return null;
+  if (!saver) return <p className="text-sm">Graphics card: {fastest}</p>;
+
+  const choose = (choice: string) => {
     setError(null);
-    invoke("graphics_set", { dedicated }).then(
-      () => setGraphics({ ...graphics, dedicated }),
+    invoke("graphics_set", { choice }).then(
+      () => setGraphics({ ...graphics, choice }),
       () => setError("Could not save the graphics card setting."),
     );
   };
@@ -36,17 +42,16 @@ export function GraphicsCardSetting() {
         <span>Graphics card</span>
         <select
           className={`${fieldClass} h-9 py-1`}
-          value={graphics.dedicated ? "dedicated" : "automatic"}
-          onChange={(event) => choose(event.currentTarget.value === "dedicated")}
+          value={graphics.choice}
+          onChange={(event) => choose(event.currentTarget.value)}
         >
-          <option value="dedicated">Dedicated (best for streaming)</option>
+          <option value="fast">{fastest} (best for streaming)</option>
+          <option value="saver">{saver} (saves power)</option>
           <option value="automatic">Automatic (Windows decides)</option>
         </select>
       </label>
-      <span className="block text-xs text-muted-foreground">
-        Used by the whole app. On a computer with one graphics card, both do the same.
-      </span>
-      {graphics.dedicated !== graphics.atStart && (
+      <span className="block text-xs text-muted-foreground">Used by the whole app.</span>
+      {graphics.choice !== graphics.atStart && (
         <div className="flex items-center gap-2">
           <span role="status" className="text-xs">
             Restart Riftnet to apply. This leaves any call.
