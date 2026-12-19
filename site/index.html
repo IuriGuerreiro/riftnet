@@ -12,7 +12,7 @@
     <link rel="canonical" href="{{SITE_URL}}/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-    <link rel="preload" href="/brand/blue-hour.webp" as="image" />
+    <link rel="preload" href="/brand/twilight.webp" as="image" />
     <meta property="og:type" content="website" />
     <meta property="og:title" content="Riftnet · Talk. Play. Stream." />
     <meta
@@ -151,9 +151,10 @@
               </div>
             </div>
             <div class="reaction"><i class="avatar nova"></i><span>that corner 🔥</span></div>
-            <div class="loopi">
-              <img src="/brand/loopi-plush.webp" width="660" height="671" alt="" />
-            </div>
+            <picture class="loopi">
+              <source media="(prefers-reduced-motion: reduce)" srcset="/brand/loopi.svg#still" />
+              <img src="/brand/loopi.svg" width="300" height="296" alt="" />
+            </picture>
           </div>
         </div>
       </section>
@@ -274,7 +275,10 @@
               <use href="#arrow" /></svg
           ></a>
         </div>
-        <img src="/brand/loopi-plush-wave.webp" loading="lazy" alt="" width="660" height="660" />
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="/brand/loopi.svg#wave-still" />
+          <img src="/brand/loopi.svg#wave" loading="lazy" alt="" width="300" height="296" />
+        </picture>
       </section>
 
       <section class="wrap faq" id="faq" aria-labelledby="faq-title">

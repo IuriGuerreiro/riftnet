@@ -199,9 +199,9 @@ footer svg {
   inset: 0;
   z-index: -1;
   background:
-    linear-gradient(transparent 88%, var(--ink)),
-    linear-gradient(110deg, #130d2ea8 14%, #100c2612 65%),
-    url(/brand/blue-hour.webp) center bottom / 100% 100% no-repeat;
+    linear-gradient(transparent 86%, var(--ink)),
+    linear-gradient(110deg, #120b2c8a 20%, #120b2c0a 70%),
+    url(/brand/twilight.webp) center bottom / 100% 100% no-repeat;
 }
 .hero-inner {
   min-height: clamp(700px, 59vw, 920px);
@@ -585,7 +585,7 @@ details[open] {
 .examples {
   background:
     linear-gradient(130deg, #39285473, #21173522),
-    url(/brand/blue-hour.webp) 75% bottom / cover;
+    url(/brand/twilight.webp) 75% bottom / cover;
   aspect-ratio: 1.36;
   border-radius: 32px;
   box-shadow: inset 0 0 0 1px var(--line);
@@ -726,8 +726,8 @@ details[open] {
   overflow: hidden;
   padding: clamp(40px, 5vw, 80px);
   background:
-    linear-gradient(110deg, #241940 12%, #281d4799 60%, #17102a11),
-    url(/brand/blue-hour.webp) center bottom / cover;
+    linear-gradient(110deg, #241940 12%, #281d47b3 60%, #17102a11),
+    url(/brand/twilight.webp) center bottom / cover;
   border-radius: 32px;
 }
 .source div {
@@ -893,9 +893,9 @@ footer .brand {
   }
   .hero:before {
     background:
-      linear-gradient(transparent 88%, var(--ink)),
-      linear-gradient(#110a26 45%, #16082933 68%, transparent),
-      url(/brand/blue-hour.webp) center bottom / 180% 71% no-repeat;
+      linear-gradient(transparent 86%, var(--ink)),
+      linear-gradient(#180e37 45%, #16082933 68%, transparent),
+      url(/brand/twilight.webp) center bottom / 133% 71% no-repeat;
   }
   .hero-copy {
     text-align: center;
@@ -992,7 +992,7 @@ footer .brand {
     background-size:
       100% 100%,
       100% 100%,
-      184% 57%;
+      132% 57%;
   }
   .actions {
     font-size: clamp(13px, 3.72vw, 16px);
