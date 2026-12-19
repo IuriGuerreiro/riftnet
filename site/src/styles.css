@@ -824,75 +824,13 @@ footer .brand {
   font-size: 24px;
 }
 
-/* Stream tools */
-html:has(dialog[open]) {
-  overflow: hidden;
-}
-dialog {
-  width: min(94vw, 900px, 120vh);
-  padding: clamp(16px, 2.4vw, 36px);
-  background: #19112d;
-  border-radius: 26px;
-  border: 1px solid var(--line);
-  color: var(--paper);
-  font-size: 16px;
-}
-dialog::backdrop {
-  background: #080513dd;
-  backdrop-filter: blur(7px);
-}
-.demo-header,
-.tools {
-  display: flex;
-  align-items: center;
-  gap: 1em;
-}
-.demo-header {
-  justify-content: space-between;
-}
-.demo-header h2 {
-  font-size: clamp(23px, 3vw, 34px);
-}
-dialog button,
 .menu {
   background: #ffffff12;
   border-radius: 100px;
   padding: 10px;
 }
-dialog button:hover,
 .menu:hover {
   background: #ffffff28;
-}
-dialog p {
-  margin: 0.7em 0 1.2em;
-  max-width: 65ch;
-}
-.frame {
-  border-radius: 16px;
-  cursor: crosshair;
-  touch-action: none;
-  user-select: none;
-}
-.frame img {
-  transform: scale(var(--zoom, 1));
-  transform-origin: var(--x, 50%) var(--y, 50%);
-}
-.tools {
-  margin-top: 1.25em;
-  font-weight: 700;
-}
-.tools input {
-  flex: 1;
-  min-width: 0;
-  height: 36px;
-  margin: 0;
-  accent-color: var(--lavender);
-}
-.tools output {
-  width: 2.4em;
-}
-.tools button {
-  padding: 0.6em 1em;
 }
 
 @media (max-width: 1120px) {
@@ -1144,10 +1082,6 @@ dialog p {
   .source img {
     bottom: -6%;
     width: 31%;
-  }
-  .tools {
-    gap: 0.6em;
-    font-size: 15px;
   }
   footer {
     flex-wrap: wrap;

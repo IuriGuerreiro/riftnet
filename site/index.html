@@ -335,41 +335,99 @@
       ></a>
     </footer>
 
-    <dialog aria-labelledby="demo-title" aria-describedby="hint">
+    <dialog id="stream-demo" aria-labelledby="demo-title" aria-describedby="hint">
       <div class="demo-header">
-        <h2 id="demo-title">Stream demo</h2>
+        <h2 id="demo-title">
+          <svg aria-hidden="true"><use href="#screen" /></svg>Stream demo
+        </h2>
+        <input hidden type="file" id="clip" accept="video/*" />
+        <button id="choose" title="Preview a video from your device without uploading it">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path d="M12 16V3m-5 5 5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4" />
+          </svg>
+          Open video
+        </button>
         <form method="dialog">
           <button aria-label="Close demo" autofocus>
             <svg aria-hidden="true"><use href="#close" /></svg>
           </button>
         </form>
       </div>
-      <p id="hint">
-        Tap or drag to place the laser on this sample frame. You can also use the arrow keys. Zoom
-        in to inspect the spot you picked.
-      </p>
       <div
+        id="frame"
         class="frame"
         tabindex="0"
         role="group"
-        aria-label="Laser pointer"
+        aria-label="Stream preview"
         aria-describedby="hint"
       >
-        <img
-          src="/brand/night-race.webp"
-          width="1672"
-          height="941"
-          alt="White race car on a neon city street at sunset"
-          draggable="false"
+        <div id="media" class="media">
+          <img
+            id="still"
+            loading="lazy"
+            src="/brand/castle.webp"
+            width="1672"
+            height="941"
+            alt="A traveler overlooking a castle and waterfalls at sunset"
+            draggable="false"
+          />
+          <video id="video" hidden muted loop playsinline aria-label="Local video preview"></video>
+        </div>
+        <span id="laser" class="laser" hidden></span>
+      </div>
+      <div id="playback" class="playback" hidden>
+        <button id="play" aria-label="Play video">
+          <svg aria-hidden="true" viewBox="0 0 24 24">
+            <path class="play-icon" d="M6 4v16l13-8z" fill="currentColor" />
+            <path class="pause-icon" stroke-width="4" d="M8 5v14m8-14v14" />
+          </svg>
+        </button>
+        <input
+          type="range"
+          id="seek"
+          min="0"
+          max="1"
+          value="0"
+          step="any"
+          aria-label="Video position"
         />
-        <span class="laser"></span>
+        <button id="sample">Use sample</button>
       </div>
       <div class="tools">
-        <label for="zoom">Zoom</label>
-        <input id="zoom" type="range" min="1" max="8" value="1" step=".5" />
-        <output for="zoom">1×</output>
-        <button type="button" id="reset">Reset</button>
+        <div class="modes" role="group" aria-label="Pointer tool">
+          <button id="beam" aria-pressed="true">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <circle cx="12" cy="12" r="3" fill="currentColor" />
+              <path d="M12 2v3m0 14v3M2 12h3m14 0h3M5 5l2 2m10 10 2 2M5 19l2-2M17 7l2-2" /></svg
+            >Laser
+          </button>
+          <button id="pan" aria-pressed="false">
+            <svg aria-hidden="true" viewBox="0 0 24 24">
+              <path
+                d="M5 13V6a2 2 0 0 1 4 0v5-7a2 2 0 0 1 4 0v7-6a2 2 0 0 1 4 0v7-4a2 2 0 0 1 4 0v6a8 8 0 0 1-8 8c-3 0-5-1-7-3l-4-5c-1-2 1-4 3-2l3 3"
+              /></svg
+            >Pan
+          </button>
+        </div>
+        <div class="magnification">
+          <button id="minus" aria-label="Zoom out">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14" /></svg>
+          </button>
+          <input id="zoom" aria-label="Zoom" type="range" min="1" max="8" value="1" step=".01" />
+          <button id="plus" aria-label="Zoom in">
+            <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14" /></svg>
+          </button>
+          <output id="amount" for="zoom">1×</output>
+        </div>
+        <button id="reset" title="Reset zoom">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4v6h6M3 10a9 9 0 1 1 2 9" /></svg
+          >Reset
+        </button>
       </div>
+      <p id="hint">Hold to point. Scroll or pinch to zoom.</p>
+      <p id="clip-error" role="alert" hidden>
+        Couldn’t play this file. Try another video supported by your browser.
+      </p>
     </dialog>
   </body>
 </html>
