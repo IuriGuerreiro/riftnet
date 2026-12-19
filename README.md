@@ -72,6 +72,18 @@ scripts/smoke-auth.sh
 
 `pnpm mock` starts a retained WebSocket fixture server on port 7101, but it does not implement the HTTP login endpoints required by the current client.
 
+### Reusable development accounts
+
+Set `DEV_SEED_PASSWORD` once in your local `.env` and start the API with `cargo run -p api`.
+Choose a unique test password with 8–128 characters, including uppercase, lowercase, a digit and a symbol.
+Sign in with `maya@example.test`, `leo@example.test` or `nora@example.test` using that password.
+Each account starts with two direct chats and three messages per chat.
+
+Seeding runs only in debug builds with `APP_ENV=development` (the local default).
+Use a dedicated development database and Scylla keyspace. Restarts keep existing chat history.
+If credentials or usernames conflict, startup stops without resetting them.
+Unset the variable to disable seeding. The accounts and messages remain available.
+
 ## Desktop app
 
 `pnpm desktop` builds the Rust native addon, then starts Vite and Electron together. To build a local unpacked package, run `pnpm --filter client desktop:build` (output goes to `client/release/`). CI builds Windows (NSIS and MSIX) and Linux (AppImage) releases; see [deployment](docs/architecture/deployment.md#5-release-the-desktop-app).

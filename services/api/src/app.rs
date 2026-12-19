@@ -1,3 +1,6 @@
+#[cfg(debug_assertions)]
+mod dev_seed;
+
 use std::sync::Arc;
 
 use axum::Router;
@@ -198,9 +201,9 @@ pub async fn build(
     ));
 
     let auth = Arc::new(AuthService::new(
-        passwords,
+        passwords.clone(),
         user_repo.clone(),
-        auth_repo,
+        auth_repo.clone(),
         tokens.clone(),
         ids.clone(),
         events.clone(),
@@ -296,6 +299,11 @@ pub async fn build(
         shutdown,
         events,
     };
+
+    #[cfg(debug_assertions)]
+    if let Some(password) = config.dev_seed_password() {
+        dev_seed::seed(&state, &*auth_repo, &passwords, &ids, &password).await?;
+    }
 
     state.presence.spawn_recovery(state.shutdown.clone());
 

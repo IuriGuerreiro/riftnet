@@ -575,7 +575,7 @@ fn validate_email(raw: &str) -> Result<String, ApiError> {
 }
 
 // INVARIANT: same rules as PASSWORD_RULES in client/src/schemas/auth.ts.
-fn validate_password(password: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_password(password: &str) -> Result<(), ApiError> {
     let len = password.chars().count();
     let strong = (8..=128).contains(&len)
         && password.chars().any(|c| c.is_ascii_uppercase())
