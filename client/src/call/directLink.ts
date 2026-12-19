@@ -15,6 +15,7 @@ interface Handlers {
   signal: (attempt: number, kind: SdpKind, sdp: string) => Promise<void>;
   track: (slot: Slot, track: MediaStreamTrack) => void;
   changed: () => void;
+  configureVideo?: (video: RTCRtpTransceiver) => Promise<void>;
   tested: (state: NetworkTestState) => void;
 }
 
@@ -103,6 +104,9 @@ export class DirectLink {
 
   private async describe(pc: RTCPeerConnection, kind: SdpKind) {
     const attempt = this.attempt;
+    const video = pc.getTransceivers().find((t) => t.receiver.track.kind === "video");
+    if (video && this.on.configureVideo) await this.on.configureVideo(video);
+    if (this.pc !== pc) return;
     const made = kind === "offer" ? await pc.createOffer() : await pc.createAnswer();
     if (this.pc !== pc) return;
     await pc.setLocalDescription({ type: kind, sdp: tuneAudio(made.sdp ?? "") });

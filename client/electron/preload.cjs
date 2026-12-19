@@ -1,4 +1,4 @@
-const { contextBridge, ipcRenderer } = require("electron");
+const { contextBridge, ipcRenderer, sharedTexture } = require("electron");
 
 const EVENTS = new Set([
   "voice://push-to-talk",
@@ -7,10 +7,24 @@ const EVENTS = new Set([
   "display-media://pick",
   "display-media://thumbnails",
   "display-media://cancel",
+  "display-media://ended",
   "notifications://click",
 ]);
 
+let onTexture = null;
+sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }) => {
+  try {
+    onTexture?.(importedSharedTexture);
+  } finally {
+    importedSharedTexture.release();
+  }
+});
+
 contextBridge.exposeInMainWorld("riftnet", {
+  windows: process.platform === "win32",
+  onTexture: (cb) => {
+    onTexture = cb;
+  },
   invoke: (cmd, args) =>
     ipcRenderer.invoke("riftnet:invoke", cmd, args).catch((e) => {
       const message = e instanceof Error ? e.message : String(e);

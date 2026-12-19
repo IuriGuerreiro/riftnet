@@ -7,7 +7,7 @@ This map lists what ships today in the Riftnet web app, Electron desktop app, an
 | [Accounts and sessions](auth.md) | Email registration, username setup, sign-in, password reset, email verification codes, and device sessions. |
 | [Messaging and group DMs](messaging.md) | 1-on-1 DMs, group DMs (3 to 5 people), Markdown, replies, edits, deletes, emoji reactions, and media embeds. |
 | [Community servers and text channels](servers.md) | Hub-hosted servers, text channels, invite links, member lists, and owner bans. |
-| [Calls and screen sharing](calls.md) | Voice calls, 1080p60 screen sharing, noise suppression, per-friend EQ, voice leveling, clips, zoom, and laser pointer. |
+| [Calls and screen sharing](calls.md) | Voice calls, 1440p screen sharing with experimental 120 FPS, noise suppression, per-friend EQ, voice leveling, clips, zoom, and laser pointer. |
 | [Electron desktop](desktop.md) | App-owned screen/window picker, global push-to-talk, Share Play remote control, native notifications, and auto-updates. |
 | [Attachments](attachments.md) | Chunked file uploads up to 100 MiB, inline image/video previews, and 7-day retention. |
 | [Friends and presence](friends.md) | Friend requests, online/idle/DND/invisible status, manual game activity, and joining friend calls. |
@@ -15,6 +15,6 @@ This map lists what ships today in the Riftnet web app, Electron desktop app, an
 | [Notifications](notifications.md) | Desktop popups, in-app toasts, per-chat mutes, category toggles, and privacy modes. |
 | [Blocking and reporting](safety.md) | Blocking users across DMs/calls/groups and submitting account or message reports. |
 
-These guides describe expected behavior of the shipped app, not a live test report. For planned features (such as peer-to-peer calls, 120 fps streams, camera video, or federated nodes), see [Project idea](../product/README.md).
+These guides describe expected behavior of the shipped app, not a live test report. For planned features (such as camera video or federated nodes), see [Project idea](../product/README.md).
 
 For local stack setup and verification evidence rules, see the [verification skill](../../.agents/skills/verify-adept/SKILL.md).

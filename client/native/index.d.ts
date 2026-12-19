@@ -33,5 +33,27 @@ export function voiceShortcutSet(
   key: string | null,
   onKey: (err: Error | null, event: [key: string, pressed: boolean]) => void,
 ): void;
-export function keepTimersPrecise(): boolean;
+export function windowsCaptureSupported(): boolean;
+export function setCaptureTiming(active: boolean): boolean;
+export interface CaptureFrame {
+  ended: boolean;
+  slot: number;
+  handle: Buffer;
+  width: number;
+  height: number;
+  timestamp: number;
+}
+export function captureStart(
+  target: {
+    window?: string;
+    monitor?: NativeRect;
+    vendorId: number;
+    deviceId: number;
+    fps: number;
+  },
+  onFrame: (err: Error | null, frame: CaptureFrame) => void,
+): void;
+export function captureRelease(slot: number): void;
+export function captureStop(): void;
+export function graphicsCards(): string[];
 export function corePing(): Buffer;
