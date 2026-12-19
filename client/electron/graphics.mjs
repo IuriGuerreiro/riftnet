@@ -20,7 +20,11 @@ function saved() {
 export function applyGraphicsPreference() {
   const card = saved();
   if (card === "saver") app.commandLine.appendSwitch("force_low_power_gpu");
-  if (card !== "fast") return;
+  if (card !== "fast") {
+    // WARN: a relaunched app inherits this from "fast" and would keep encoding on the NVIDIA card.
+    delete process.env.SHIM_MCCOMPAT;
+    return;
+  }
   app.commandLine.appendSwitch("force_high_performance_gpu");
   // WARN: without this NVIDIA's encoder refuses to start on two-card laptops, and Chromium encodes on the integrated card.
   process.env.SHIM_MCCOMPAT ??= "0x800000001";

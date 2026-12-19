@@ -73,7 +73,8 @@ pub fn graphics_cards() -> Vec<String> {
     let Ok(factory) = (unsafe { CreateDXGIFactory1::<IDXGIFactory6>() }) else {
         return Vec::new();
     };
-    (0..)
+    let mut names: Vec<String> = Vec::new();
+    let cards = (0..)
         .map_while(|i| unsafe {
             factory
                 .EnumAdapterByGpuPreference::<IDXGIAdapter>(i, DXGI_GPU_PREFERENCE_HIGH_PERFORMANCE)
@@ -86,8 +87,13 @@ pub fn graphics_cards() -> Vec<String> {
             }
             let name = String::from_utf16_lossy(&desc.Description);
             Some(name.trim_end_matches('\0').to_string())
-        })
-        .collect()
+        });
+    for name in cards {
+        if !names.contains(&name) {
+            names.push(name);
+        }
+    }
+    names
 }
 
 #[napi]
