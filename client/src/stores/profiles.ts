@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { shallow } from "zustand/shallow";
 
 import type { User as JsonUser } from "../api/types";
 import type { WsClient } from "../api/ws";
@@ -7,19 +8,9 @@ import { useAuth } from "./auth";
 import { useChat } from "./chat";
 import { useFriends } from "./friends";
 
-export interface Profile {
-  id: string;
-  username: string | null;
-  displayName: string | null;
-  bio: string | null;
-  customStatus: string | null;
-  avatarHash: string | null;
-  bannerHash: string | null;
-  accentColor: string | null;
-  pronouns: string | null;
-}
+export type Profile = ReturnType<typeof fromJson>;
 
-export function fromJson(u: JsonUser): Profile {
+export function fromJson(u: JsonUser) {
   return {
     id: u.id,
     username: u.username,
@@ -66,7 +57,7 @@ export const useProfiles = create<ProfilesStore>()((set, get) => ({
 
   put: (profiles) => {
     const byId = get().byId;
-    const changed = profiles.filter((p) => !same(byId[p.id], p));
+    const changed = profiles.filter((p) => !shallow(byId[p.id], p));
     if (changed.length === 0) return;
     const next = { ...byId };
     for (const p of changed) next[p.id] = p;
@@ -86,45 +77,17 @@ export const useProfiles = create<ProfilesStore>()((set, get) => ({
       const pushed = payload.value.user;
       const p = fromProto(pushed);
       get().put([p]);
-      patchSnapshots(pushed);
-      const auth = useAuth.getState();
-      if (auth.user?.id === p.id) {
-        auth.setUser({
-          ...auth.user,
-          username: p.username,
-          display_name: p.displayName,
-          bio: p.bio,
-          custom_status: p.customStatus,
-          avatar_hash: p.avatarHash,
-          banner_hash: p.bannerHash,
-          accent_color: p.accentColor,
-          pronouns: p.pronouns,
-        });
-      }
+      patchSnapshots(pushed, p);
     });
   },
 }));
-
-function same(a: Profile | undefined, b: Profile): boolean {
-  return (
-    !!a &&
-    a.username === b.username &&
-    a.displayName === b.displayName &&
-    a.bio === b.bio &&
-    a.customStatus === b.customStatus &&
-    a.avatarHash === b.avatarHash &&
-    a.bannerHash === b.bannerHash &&
-    a.accentColor === b.accentColor &&
-    a.pronouns === b.pronouns
-  );
-}
 
 export function useProfile(id: string | bigint | undefined): Profile | undefined {
   return useProfiles((s) => (id === undefined ? undefined : s.byId[id.toString()]));
 }
 
-function patchSnapshots(u: ProtoUser) {
-  const id = u.id.toString();
+function patchSnapshots(u: ProtoUser, profile: Profile) {
+  const { id } = profile;
   const chat = useChat.getState();
   if (chat.conversations.some((c) => c.members.some((m) => m.id === u.id))) {
     useChat.setState({
@@ -136,16 +99,16 @@ function patchSnapshots(u: ProtoUser) {
     });
   }
   const { list } = useFriends.getState();
-  const json = {
+  const json: JsonUser = {
     id,
-    username: u.username || null,
-    display_name: u.displayName || null,
-    bio: u.bio || null,
-    custom_status: u.customStatus || null,
-    avatar_hash: u.avatarHash || null,
-    banner_hash: u.bannerHash || null,
-    accent_color: u.accentColor || null,
-    pronouns: u.pronouns || null,
+    username: profile.username,
+    display_name: profile.displayName,
+    bio: profile.bio,
+    custom_status: profile.customStatus,
+    avatar_hash: profile.avatarHash,
+    banner_hash: profile.bannerHash,
+    accent_color: profile.accentColor,
+    pronouns: profile.pronouns,
   };
   const patch = (rows: typeof list.friends) =>
     rows.map((f) => (f.user.id === id ? { ...f, user: json } : f));
@@ -158,6 +121,8 @@ function patchSnapshots(u: ProtoUser) {
       },
     });
   }
+  const auth = useAuth.getState();
+  if (auth.user?.id === id) auth.setUser({ ...auth.user, ...json });
 }
 
 useAuth.subscribe((s, prev) => {

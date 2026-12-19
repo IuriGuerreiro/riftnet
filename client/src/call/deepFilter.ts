@@ -28,10 +28,6 @@ function loadModule() {
   return compiled;
 }
 
-export function preloadDeepFilter() {
-  void loadModule().catch(() => {});
-}
-
 export async function createDeepFilter(
   context: AudioContext,
   strength: number,

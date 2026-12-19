@@ -8,22 +8,10 @@ import type { Session, User } from "./types";
 
 const device = () => ({ name: platform.deviceName, platform: platform.kind });
 
-export function useLogin() {
+export function useCredentials(mode: "login" | "register") {
   return useMutation({
     mutationFn: (c: Credentials) =>
-      http<Session>("/auth/login", {
-        method: "POST",
-        auth: false,
-        body: { ...c, device: device() },
-      }),
-    onSuccess: (s) => useAuth.getState().setSession(s),
-  });
-}
-
-export function useRegister() {
-  return useMutation({
-    mutationFn: (c: Credentials) =>
-      http<Session>("/auth/register", {
+      http<Session>(`/auth/${mode}`, {
         method: "POST",
         auth: false,
         body: { ...c, device: device() },

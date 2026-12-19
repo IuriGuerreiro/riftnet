@@ -1,5 +1,5 @@
 import { Link, useNavigate } from "@tanstack/react-router";
-import { CircleAlert, Loader2 } from "lucide-react";
+import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
 import {
@@ -8,8 +8,8 @@ import {
   oauthErrorMessage,
   storedVerifier,
 } from "@/api/oauth";
+import { AuthError } from "@/components/auth/AuthError";
 import { AuthShell } from "@/components/auth/AuthShell";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 
 export function OAuthCallbackPage() {
   const navigate = useNavigate();
@@ -46,10 +46,7 @@ export function OAuthCallbackPage() {
       }
     >
       {error ? (
-        <Alert variant="destructive" className="border-destructive/30 bg-destructive/10">
-          <CircleAlert />
-          <AlertDescription>{error}</AlertDescription>
-        </Alert>
+        <AuthError error={new Error(error)} />
       ) : (
         <Loader2 className="mx-auto size-6 animate-spin text-muted-foreground" />
       )}

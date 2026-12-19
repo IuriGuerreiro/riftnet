@@ -1,6 +1,6 @@
 import { useInfiniteQuery, useMutation } from "@tanstack/react-query";
 import { Hash } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
 
@@ -35,11 +35,15 @@ export function ChannelChat({
     connection: ws,
     messages: new Map<bigint, ChannelMessage>(),
   }));
-  const receive = (message: ChannelMessage) =>
-    setLive((current) => ({
-      connection: ws,
-      messages: new Map(current.connection === ws ? current.messages : []).set(message.id, message),
-    }));
+  const receive = useCallback(
+    (message: ChannelMessage) =>
+      setLive((current) => {
+        const messages = new Map(current.connection === ws ? current.messages : []);
+        messages.set(message.id, message);
+        return { connection: ws, messages };
+      }),
+    [ws],
+  );
   const [nonce, setNonce] = useState(newNonce);
   const bottom = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
@@ -57,18 +61,10 @@ export function ChannelChat({
   const { refetch } = history;
   useEffect(() => {
     if (!ws) return;
-    const unsubscribe = onChannelMessage(ws, channelId, (message) =>
-      setLive((current) => ({
-        connection: ws,
-        messages: new Map(current.connection === ws ? current.messages : []).set(
-          message.id,
-          message,
-        ),
-      })),
-    );
+    const unsubscribe = onChannelMessage(ws, channelId, receive);
     void refetch({ cancelRefetch: false });
     return unsubscribe;
-  }, [ws, channelId, refetch]);
+  }, [ws, channelId, receive, refetch]);
 
   const send = useMutation({
     mutationFn: async (text: string) => {

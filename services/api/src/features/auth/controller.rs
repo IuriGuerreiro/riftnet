@@ -7,11 +7,11 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use super::dto::{
-    AccountDto, ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest,
-    OAuthCallbackQuery, OAuthExchangeRequest, OAuthStartQuery, ProvidersDto, RefreshRequest,
-    ResetPasswordRequest, RevokedSessions, SessionDto, SessionResponse, VerifyEmailRequest,
+    ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, OAuthCallbackQuery,
+    OAuthExchangeRequest, OAuthStartQuery, ProvidersDto, RefreshRequest, ResetPasswordRequest,
+    RevokedSessions, SessionDto, VerifyEmailRequest,
 };
-use super::models::NewDevice;
+use super::models::Account;
 use super::service::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
@@ -29,26 +29,26 @@ pub async fn register(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     state
         .limiter
-        .check(&format!("register:ip:{}", addr.ip()), 5, MINUTE)?;
+        .check_for("register:ip", addr.ip(), 5, MINUTE)?;
     let session = state
         .auth
-        .register(&req.email, &req.password, device(req.device))
+        .register(&req.email, &req.password, req.device)
         .await?;
-    Ok(Json(session.into()))
+    Ok(Json(session))
 }
 
 pub async fn login(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     let ip = addr.ip();
     let email = rate_key_email(&req.email);
 
-    state.limiter.check(&format!("login:ip:{ip}"), 10, MINUTE)?;
+    state.limiter.check_for("login:ip", ip, 10, MINUTE)?;
     state
         .limiter
         .check(&format!("login:ip-email:{ip}:{email}"), 5, MINUTE)?;
@@ -60,10 +60,10 @@ pub async fn login(
 
     match state
         .auth
-        .login(&req.email, &req.password, device(req.device))
+        .login(&req.email, &req.password, req.device)
         .await
     {
-        Ok(session) => Ok(Json(session.into())),
+        Ok(session) => Ok(Json(session)),
         Err(err) => {
             if matches!(err, ApiError::Unauthorized("invalid_credentials")) {
                 state.limiter.record(&failures_key, FIFTEEN_MINUTES);
@@ -77,11 +77,11 @@ pub async fn refresh(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<RefreshRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     state
         .limiter
-        .check(&format!("refresh:ip:{}", addr.ip()), 30, MINUTE)?;
-    Ok(Json(state.auth.refresh(&req.refresh_token).await?.into()))
+        .check_for("refresh:ip", addr.ip(), 30, MINUTE)?;
+    Ok(Json(state.auth.refresh(&req.refresh_token).await?))
 }
 
 pub async fn logout(auth: AuthUser, State(state): State<AppState>) -> Result<StatusCode, ApiError> {
@@ -96,7 +96,7 @@ pub async fn change_password(
 ) -> Result<StatusCode, ApiError> {
     state
         .limiter
-        .check(&format!("password:user:{}", auth.user_id), 5, MINUTE)?;
+        .check_for("password:user", auth.user_id, 5, MINUTE)?;
     let failures_key = format!("password:failures:{}", auth.user_id);
     state
         .limiter
@@ -123,14 +123,8 @@ pub async fn change_password(
 pub async fn account(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<AccountDto>, ApiError> {
-    let a = state.auth.account(auth.user_id).await?;
-    Ok(Json(AccountDto {
-        email: a.email,
-        email_verified: a.email_verified,
-        has_password: a.has_password,
-        providers: a.providers,
-    }))
+) -> Result<Json<Account>, ApiError> {
+    Ok(Json(state.auth.account(auth.user_id).await?))
 }
 
 pub async fn send_verification(
@@ -140,10 +134,10 @@ pub async fn send_verification(
     let user = auth.user_id;
     state
         .limiter
-        .check(&format!("verify-send:user:{user}"), 1, MINUTE)?;
+        .check_for("verify-send:user", user, 1, MINUTE)?;
     state
         .limiter
-        .check(&format!("verify-send:user-hour:{user}"), 5, HOUR)?;
+        .check_for("verify-send:user-hour", user, 5, HOUR)?;
     state.auth.send_verification(user).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -155,7 +149,7 @@ pub async fn verify_email(
 ) -> Result<StatusCode, ApiError> {
     state
         .limiter
-        .check(&format!("verify:user:{}", auth.user_id), 10, MINUTE)?;
+        .check_for("verify:user", auth.user_id, 10, MINUTE)?;
     state.auth.verify_email(auth.user_id, &req.code).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -166,12 +160,10 @@ pub async fn forgot_password(
     Json(req): Json<ForgotPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
+    state.limiter.check_for("forgot:ip", addr.ip(), 5, MINUTE)?;
     state
         .limiter
-        .check(&format!("forgot:ip:{}", addr.ip()), 5, MINUTE)?;
-    state
-        .limiter
-        .check(&format!("forgot:email:{email}"), 3, FIFTEEN_MINUTES)?;
+        .check_for("forgot:email", email, 3, FIFTEEN_MINUTES)?;
     state.auth.forgot_password(&req.email).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -182,12 +174,10 @@ pub async fn reset_password(
     Json(req): Json<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
+    state.limiter.check_for("reset:ip", addr.ip(), 10, MINUTE)?;
     state
         .limiter
-        .check(&format!("reset:ip:{}", addr.ip()), 10, MINUTE)?;
-    state
-        .limiter
-        .check(&format!("reset:email:{email}"), 10, FIFTEEN_MINUTES)?;
+        .check_for("reset:email", email, 10, FIFTEEN_MINUTES)?;
     state
         .auth
         .reset_password(&req.email, &req.code, &req.new_password)
@@ -301,31 +291,13 @@ pub async fn oauth_exchange(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
     Json(req): Json<OAuthExchangeRequest>,
-) -> Result<Json<SessionResponse>, ApiError> {
+) -> Result<Json<Session>, ApiError> {
     state
         .limiter
         .check(&format!("oauth-exchange:ip:{}", addr.ip()), 20, MINUTE)?;
     let session = state
         .oauth
-        .exchange(&req.code, &req.code_verifier, device(req.device))
+        .exchange(&req.code, &req.code_verifier, req.device)
         .await?;
-    Ok(Json(session.into()))
-}
-
-fn device(d: super::dto::DeviceInfo) -> NewDevice {
-    NewDevice {
-        name: d.name,
-        platform: d.platform,
-    }
-}
-
-impl From<Session> for SessionResponse {
-    fn from(s: Session) -> Self {
-        Self {
-            access_token: s.access_token,
-            access_expires_at: s.access_expires_at,
-            refresh_token: s.refresh_token,
-            user: s.user.into(),
-        }
-    }
+    Ok(Json(session))
 }

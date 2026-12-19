@@ -17,7 +17,7 @@ pub struct Credentials {
     pub password_hash: Option<String>,
 }
 
-#[derive(Debug, Clone, sqlx::FromRow)]
+#[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct Account {
     pub email: Option<String>,
     pub email_verified: bool,
@@ -49,7 +49,7 @@ pub struct DeviceRecord {
     pub last_seen_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct NewDevice {
     pub name: String,
     pub platform: String,

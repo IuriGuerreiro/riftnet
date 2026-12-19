@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import type { Friend } from "@/api/types";
 import { Avatar } from "@/components/Avatar";
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
+import { IconButton } from "@/components/ui/button";
 import { useAddFriend, useUserSearch } from "@/features/friends/useUserSearch";
 import { ActivityLine } from "@/features/profile/ActivityLine";
 import { useActivityOf } from "@/features/profile/helpers";
@@ -72,15 +73,14 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
         </span>
       </button>
       {activity?.joinable && !call && ws && (
-        <button
-          type="button"
-          aria-label={`Join ${name(f)}'s call`}
+        <IconButton
+          label={`Join ${name(f)}'s call`}
           title="Join call"
           onClick={() => void join()}
           className="grid size-7 shrink-0 place-items-center rounded-md text-success hover:bg-success/15"
         >
           <PhoneCall className="size-4" />
-        </button>
+        </IconButton>
       )}
     </div>
   );

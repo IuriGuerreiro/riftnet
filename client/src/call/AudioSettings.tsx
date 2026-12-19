@@ -256,7 +256,6 @@ export function VoiceSettings() {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [running, setRunning] = useState<ActiveSuppressor | null>(null);
-  const gainRef = useRef<GainNode | null>(null);
   const micRef = useRef<Microphone | null>(null);
   const monitorRef = useRef<HTMLAudioElement>(null);
   const conRef = useRef<AudioContext | null>(null);
@@ -280,9 +279,8 @@ export function VoiceSettings() {
           return;
         }
         dispose = mic.close;
-        gainRef.current = mic.gain;
         micRef.current = mic;
-        if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
+        mic.setVolume(useAudioSettings.getState().inputVolume);
         mic.setStrength(useAudioSettings.getState().suppressionStrength);
         const showSuppressor = () => {
           if (cancelled) return;
@@ -318,7 +316,6 @@ export function VoiceSettings() {
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      gainRef.current = null;
       micRef.current = null;
       setRunning(null);
       monitor.srcObject = null;
@@ -327,7 +324,7 @@ export function VoiceSettings() {
   }, [test, inputId, suppression, echoCancellation, autoGainControl, refreshDevices]);
 
   useEffect(() => {
-    if (gainRef.current) gainRef.current.gain.value = inputVolume / 100;
+    micRef.current?.setVolume(inputVolume);
   }, [inputVolume]);
 
   useEffect(() => {

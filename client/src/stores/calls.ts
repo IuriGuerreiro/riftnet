@@ -1,4 +1,3 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
@@ -27,20 +26,8 @@ import {
 import { suppressionNotice } from "../call/suppression";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
 import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
-import {
-  type Call,
-  CallAcceptSchema,
-  CallControlAction,
-  CallControlSchema,
-  CallDeclineSchema,
-  CallJoinSchema,
-  CallLeaveSchema,
-  CallScreenShareSchema,
-  CallStartSchema,
-  CallState,
-} from "../gen/v1/calls_pb";
+import { type Call, CallControlAction, CallState } from "../gen/v1/calls_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import { JoinFriendCallSchema } from "../gen/v1/presence_pb";
 import { platform } from "../platform";
 import { invoke, listen } from "../platform/desktop";
 
@@ -238,7 +225,18 @@ function onRemoteInput(data: unknown, lossy: boolean) {
   }).catch(() => {});
 }
 
-function hangUpMedia() {
+const idleMedia = {
+  current: null,
+  joined: false,
+  sharing: false,
+  remoteScreen: null,
+  deafened: false,
+  audioError: null,
+  audioStatus: null,
+  speaking: [],
+};
+
+function hangUp(error?: string) {
   useClips.getState().reset();
   disarm();
   inputCh = moveCh = null;
@@ -262,7 +260,7 @@ function hangUpMedia() {
   window.clearInterval(audioPollTimer);
   modernAudio = false;
   updateShortcut();
-  useCalls.setState({ deafened: false, audioError: null, audioStatus: null, speaking: [] });
+  useCalls.setState({ ...idleMedia, ...(error === undefined ? { muted: false } : { error }) });
 }
 
 export const useCalls = create<CallsState>((set, get) => {
@@ -287,7 +285,7 @@ export const useCalls = create<CallsState>((set, get) => {
     updateShortcut();
     const latest = useAudioSettings.getState();
     if (captureChanged(prefs, latest)) refreshMicrophone();
-    else if (mic.gain) mic.gain.gain.value = latest.inputVolume / 100;
+    else mic.setVolume(latest.inputVolume);
     videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     inputCh = pc.createDataChannel(RELIABLE, { ordered: true });
     moveCh = pc.createDataChannel(LATEST, { ordered: false, maxRetransmits: 0 });
@@ -332,23 +330,11 @@ export const useCalls = create<CallsState>((set, get) => {
     offer.sdp = offer.sdp?.replace(/(a=fmtp:111 [^\r\n]*)/, "$1;usedtx=1;maxaveragebitrate=64000");
     await pc.setLocalDescription(offer);
 
-    const reply = await ws.request(
+    const sdpOffer = offer.sdp ?? "";
+    const reply =
       target.kind === "friend"
-        ? {
-            case: "joinFriendCall",
-            value: createProto(JoinFriendCallSchema, {
-              friendId: target.id,
-              sdpOffer: offer.sdp ?? "",
-            }),
-          }
-        : {
-            case: "callJoin",
-            value: createProto(CallJoinSchema, {
-              callId: target.call.id,
-              sdpOffer: offer.sdp ?? "",
-            }),
-          },
-    );
+        ? await ws.request("joinFriendCall", { friendId: target.id, sdpOffer })
+        : await ws.request("callJoin", { callId: target.call.id, sdpOffer });
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
@@ -367,14 +353,11 @@ export const useCalls = create<CallsState>((set, get) => {
   async function announceShare(ws: WsClient, sharing: boolean, controllable = false) {
     const call = get().current;
     if (!call) return;
-    await ws.request({
-      case: "callScreenShare",
-      value: createProto(CallScreenShareSchema, {
-        callId: call.id,
-        sharing,
-        controllable,
-        laser: sharing && laserOn,
-      }),
+    await ws.request("callScreenShare", {
+      callId: call.id,
+      sharing,
+      controllable,
+      laser: sharing && laserOn,
     });
   }
 
@@ -396,14 +379,7 @@ export const useCalls = create<CallsState>((set, get) => {
       set({ error: null });
       await fn();
     } catch (e) {
-      hangUpMedia();
-      set({
-        current: null,
-        joined: false,
-        sharing: false,
-        remoteScreen: null,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      hangUp(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -431,10 +407,7 @@ export const useCalls = create<CallsState>((set, get) => {
         break;
       }
       case "callEnded":
-        if (current?.id === p.value.callId) {
-          hangUpMedia();
-          set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        }
+        if (current?.id === p.value.callId) hangUp();
         if (incoming?.id === p.value.callId) set({ incoming: null });
         break;
       default:
@@ -446,10 +419,7 @@ export const useCalls = create<CallsState>((set, get) => {
     const call = get().current;
     if (!call) return;
     try {
-      const reply = await ws.request({
-        case: "callControl",
-        value: createProto(CallControlSchema, { callId: call.id, action, userId, requestId }),
-      });
+      const reply = await ws.request("callControl", { callId: call.id, action, userId, requestId });
       if (reply.case === "callResult" && reply.value.call && get().current?.id === call.id) {
         set({ current: reply.value.call });
         syncHost(reply.value.call, get().sharing);
@@ -461,21 +431,14 @@ export const useCalls = create<CallsState>((set, get) => {
   }
 
   return {
-    current: null,
+    ...idleMedia,
     incoming: null,
-    joined: false,
     muted: false,
-    deafened: false,
-    audioError: null,
-    audioStatus: null,
     shortcutStatus: null,
-    speaking: [],
     toggleDeafen: () => {
       set(({ deafened }) => ({ deafened: !deafened }));
       syncMicrophoneMute();
     },
-    sharing: false,
-    remoteScreen: null,
     error: null,
     hostArmedFor: null,
 
@@ -505,24 +468,12 @@ export const useCalls = create<CallsState>((set, get) => {
         onPush(p, myId);
         chatPush(p);
       };
-      if (get().current) {
-        hangUpMedia();
-        set({
-          current: null,
-          joined: false,
-          sharing: false,
-          remoteScreen: null,
-          error: "Disconnected from the call",
-        });
-      }
+      if (get().current) hangUp("Disconnected from the call");
     },
 
     call: (ws, conversationId) =>
       run(async () => {
-        const reply = await ws.request({
-          case: "callStart",
-          value: createProto(CallStartSchema, { conversationId }),
-        });
+        const reply = await ws.request("callStart", { conversationId });
         if (reply.case !== "callResult" || !reply.value.call)
           throw new Error("Could not start the call");
         set(({ incoming }) => ({
@@ -548,10 +499,7 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null, current: call });
-        await ws.request({
-          case: "callAccept",
-          value: createProto(CallAcceptSchema, { callId: call.id }),
-        });
+        await ws.request("callAccept", { callId: call.id });
         await join(ws, { kind: "call", call });
       }),
 
@@ -560,22 +508,14 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null });
-        await ws.request({
-          case: "callDecline",
-          value: createProto(CallDeclineSchema, { callId: call.id }),
-        });
+        await ws.request("callDecline", { callId: call.id });
       }),
 
     leave: (ws) =>
       run(async () => {
         const call = get().current;
-        hangUpMedia();
-        set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        if (call)
-          await ws.request({
-            case: "callLeave",
-            value: createProto(CallLeaveSchema, { callId: call.id }),
-          });
+        hangUp();
+        if (call) await ws.request("callLeave", { callId: call.id });
       }),
 
     toggleMute: () => {
@@ -603,17 +543,12 @@ export const useCalls = create<CallsState>((set, get) => {
       } finally {
         picking = false;
       }
-      if (videoSender !== sender) {
+      const track = picked.getVideoTracks()[0];
+      if (videoSender !== sender || !track) {
         for (const t of picked.getTracks()) t.stop();
         return;
       }
       screen = picked;
-      const track = picked.getVideoTracks()[0];
-      if (!track) {
-        for (const t of picked.getTracks()) t.stop();
-        screen = null;
-        return;
-      }
       const audio = picked.getAudioTracks()[0];
       set({
         audioError:
@@ -781,10 +716,9 @@ function updatePlayback() {
     current?.participantIds.find((id) => id !== me) ??
     (current?.callerId !== me ? current?.callerId : undefined);
   const voiceVolume = !deafened ? prefs.voiceVolume / 100 : 0;
-  const legacyVolume =
-    current && current.participantIds.length <= 2 && !isParticipantMuted(prefs, peer)
-      ? (voiceVolume * participantVolume(prefs, peer)) / 100
-      : 0;
+  const gain = (id: bigint | undefined) =>
+    isParticipantMuted(prefs, id) ? 0 : (voiceVolume * participantVolume(prefs, id)) / 100;
+  const legacyVolume = current && current.participantIds.length <= 2 ? gain(peer) : 0;
   legacyVoice.configure(legacyVolume, prefs.outputId);
   const { people: eqPeople } = useVoiceEq.getState();
   legacyVoice.setEq(voiceEqFor(eqPeople, peer));
@@ -795,10 +729,7 @@ function updatePlayback() {
   lastPlaybackUpdate = now;
   for (const [id, source] of voices) {
     const present = current?.participantIds.includes(id) ?? false;
-    const volume =
-      present && !isParticipantMuted(prefs, id)
-        ? (voiceVolume * participantVolume(prefs, id)) / 100
-        : 0;
+    const volume = present ? gain(id) : 0;
     const { rms, peak } = source.playback.levels();
     if (present) source.leveler.update(rms, peak, elapsed, volume);
     if (present && rms >= 0.016) source.lastSpeech = now;
@@ -884,7 +815,7 @@ function refreshMicrophone(allowDefault = false) {
       mic?.close();
       mic = next;
       syncMicrophoneMute();
-      if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
+      mic.setVolume(useAudioSettings.getState().inputVolume);
       watchMicrophone(mic, prefs);
     })
     .catch((error: unknown) => {
@@ -903,8 +834,7 @@ useVoiceEq.subscribe(() => updatePlayback());
 
 useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();
-  if (mic?.gain && prefs.inputVolume !== previous.inputVolume)
-    mic.gain.gain.setTargetAtTime(prefs.inputVolume / 100, mic.gain.context.currentTime, 0.015);
+  if (prefs.inputVolume !== previous.inputVolume) mic?.setVolume(prefs.inputVolume, true);
   if (prefs.suppressionStrength !== previous.suppressionStrength)
     mic?.setStrength(prefs.suppressionStrength);
   if (captureChanged(prefs, previous)) refreshMicrophone();

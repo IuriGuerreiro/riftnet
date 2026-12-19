@@ -3,6 +3,7 @@ use sqlx::PgPool;
 
 use super::models::PresencePreference;
 use crate::common::error::RepoError;
+use crate::sql;
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SavedPreference {
@@ -36,22 +37,19 @@ impl PgPreferenceRepository {
 #[async_trait]
 impl PreferenceRepository for PgPreferenceRepository {
     async fn pending(&self) -> Result<Vec<SavedPreference>, RepoError> {
-        Ok(sqlx::query_as("SELECT u.id AS user_id, u.presence_preference AS preference, u.presence_version AS version FROM presence_preference_updates p JOIN users u ON u.id = p.user_id ORDER BY p.user_id LIMIT 100")
-            .fetch_all(&self.pool).await?)
+        let sql = "SELECT u.id AS user_id, u.presence_preference AS preference, u.presence_version AS version FROM presence_preference_updates p JOIN users u ON u.id = p.user_id ORDER BY p.user_id LIMIT 100";
+        sql!(&self.pool, all, sql)
     }
 
     async fn acknowledge(&self, user_id: i64, version: i64) -> Result<(), RepoError> {
-        sqlx::query("DELETE FROM presence_preference_updates WHERE user_id = $1 AND version <= $2")
-            .bind(user_id)
-            .bind(version)
-            .execute(&self.pool)
-            .await?;
+        let sql = "DELETE FROM presence_preference_updates WHERE user_id = $1 AND version <= $2";
+        sql!(&self.pool, exec, sql, user_id, version)?;
         Ok(())
     }
 
     async fn get_many(&self, ids: &[i64]) -> Result<Vec<SavedPreference>, RepoError> {
-        Ok(sqlx::query_as("SELECT id AS user_id, presence_preference AS preference, presence_version AS version FROM users WHERE id = ANY($1)")
-            .bind(ids).fetch_all(&self.pool).await?)
+        let sql = "SELECT id AS user_id, presence_preference AS preference, presence_version AS version FROM users WHERE id = ANY($1)";
+        sql!(&self.pool, all, sql, ids)
     }
 
     async fn set(
@@ -59,7 +57,7 @@ impl PreferenceRepository for PgPreferenceRepository {
         user_id: i64,
         preference: PresencePreference,
     ) -> Result<SavedPreference, RepoError> {
-        Ok(sqlx::query_as("WITH saved AS (UPDATE users SET presence_preference = $2, presence_version = presence_version + 1 WHERE id = $1 RETURNING id AS user_id, presence_preference AS preference, presence_version AS version), queued AS (INSERT INTO presence_preference_updates (user_id, version) SELECT user_id, version FROM saved ON CONFLICT (user_id) DO UPDATE SET version = EXCLUDED.version) SELECT * FROM saved")
-            .bind(user_id).bind(preference).fetch_one(&self.pool).await?)
+        let sql = "WITH saved AS (UPDATE users SET presence_preference = $2, presence_version = presence_version + 1 WHERE id = $1 RETURNING id AS user_id, presence_preference AS preference, presence_version AS version), queued AS (INSERT INTO presence_preference_updates (user_id, version) SELECT user_id, version FROM saved ON CONFLICT (user_id) DO UPDATE SET version = EXCLUDED.version) SELECT * FROM saved";
+        sql!(&self.pool, one, sql, user_id, preference)
     }
 }

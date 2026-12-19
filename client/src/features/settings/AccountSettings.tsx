@@ -15,11 +15,10 @@ import {
 } from "@/api/auth";
 import { ApiError } from "@/api/http";
 import { providerLabel } from "@/api/oauth";
+import { NewPasswordFields } from "@/components/auth/CredentialFields";
 import { Button, ConfirmDialog, ErrorText } from "@/components/form";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
-import { PasswordRules } from "@/components/form/PasswordRules";
-import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { Input } from "@/components/ui/input";
 import { formatStamp } from "@/lib/time";
 import {
@@ -181,26 +180,7 @@ function ChangePassword() {
             />
           </Field>
         )}
-        <Field id="new-password" label="New password" error={errors.next?.message}>
-          <PasswordInput
-            id="new-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.next}
-            aria-describedby={errors.next ? "new-password-error" : undefined}
-            {...form.register("next")}
-          />
-          <PasswordStrength password={next} />
-          {next && <PasswordRules password={next} />}
-        </Field>
-        <Field id="confirm-password" label="Confirm new password" error={errors.confirm?.message}>
-          <PasswordInput
-            id="confirm-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.confirm}
-            aria-describedby={errors.confirm ? "confirm-password-error" : undefined}
-            {...form.register("confirm")}
-          />
-        </Field>
+        <NewPasswordFields register={form.register} errors={errors} next={next} />
         <ErrorText error={shownError} />
         {done && (
           <p role="status" className="text-sm text-success">
@@ -256,7 +236,6 @@ function Devices() {
         open={confirming}
         title="Log out other devices?"
         confirmLabel="Log out"
-        danger
         onClose={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);

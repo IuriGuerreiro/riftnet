@@ -5,6 +5,7 @@ use sqlx::PgPool;
 
 use super::models::NewReport;
 use crate::common::error::RepoError;
+use crate::pg;
 
 #[async_trait]
 pub trait BlockRepo: Send + Sync {
@@ -27,63 +28,51 @@ impl PgBlockRepo {
 
 #[async_trait]
 impl BlockRepo for PgBlockRepo {
-    #[tracing::instrument(name = "db INSERT user_blocks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "user_blocks"))]
     async fn block(&self, blocker: i64, blocked: i64) -> Result<(), RepoError> {
-        sqlx::query(
-            "INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) \
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(blocker)
-        .bind(blocked)
-        .execute(&self.pool)
-        .await?;
+        let sql = "INSERT INTO user_blocks (blocker_id, blocked_id) VALUES ($1, $2) \
+             ON CONFLICT DO NOTHING";
+        pg!(
+            &self.pool,
+            exec,
+            "INSERT user_blocks",
+            sql,
+            blocker,
+            blocked
+        )?;
         Ok(())
     }
 
-    #[tracing::instrument(name = "db DELETE user_blocks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "DELETE", db.collection.name = "user_blocks"))]
     async fn unblock(&self, blocker: i64, blocked: i64) -> Result<bool, RepoError> {
-        let done = sqlx::query("DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2")
-            .bind(blocker)
-            .bind(blocked)
-            .execute(&self.pool)
-            .await?;
+        let sql = "DELETE FROM user_blocks WHERE blocker_id = $1 AND blocked_id = $2";
+        let done = pg!(
+            &self.pool,
+            exec,
+            "DELETE user_blocks",
+            sql,
+            blocker,
+            blocked
+        )?;
         Ok(done.rows_affected() > 0)
     }
 
-    #[tracing::instrument(name = "db SELECT user_blocks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "user_blocks"))]
     async fn list(&self, blocker: i64) -> Result<Vec<i64>, RepoError> {
-        Ok(sqlx::query_scalar(
-            "SELECT blocked_id FROM user_blocks \
-             WHERE blocker_id = $1 ORDER BY created_at DESC",
-        )
-        .bind(blocker)
-        .fetch_all(&self.pool)
-        .await?)
+        let sql = "SELECT blocked_id FROM user_blocks \
+             WHERE blocker_id = $1 ORDER BY created_at DESC";
+        pg!(&self.pool, scalar_all, "SELECT user_blocks", sql, blocker)
     }
 
-    #[tracing::instrument(name = "db SELECT user_blocks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "user_blocks"))]
     async fn between(&self, a: i64, b: i64) -> Result<bool, RepoError> {
-        Ok(sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM user_blocks \
+        let sql = "SELECT EXISTS (SELECT 1 FROM user_blocks \
              WHERE (blocker_id = $1 AND blocked_id = $2) \
-                OR (blocker_id = $2 AND blocked_id = $1))",
-        )
-        .bind(a)
-        .bind(b)
-        .fetch_one(&self.pool)
-        .await?)
+                OR (blocker_id = $2 AND blocked_id = $1))";
+        pg!(&self.pool, scalar, "SELECT user_blocks", sql, a, b)
     }
 
-    #[tracing::instrument(name = "db SELECT user_blocks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "user_blocks"))]
     async fn related(&self, user: i64) -> Result<HashSet<i64>, RepoError> {
-        let ids: Vec<i64> = sqlx::query_scalar(
-            "SELECT blocked_id FROM user_blocks WHERE blocker_id = $1 \
+        let sql = "SELECT blocked_id FROM user_blocks WHERE blocker_id = $1 \
              UNION \
-             SELECT blocker_id FROM user_blocks WHERE blocked_id = $1",
-        )
-        .bind(user)
-        .fetch_all(&self.pool)
-        .await?;
+             SELECT blocker_id FROM user_blocks WHERE blocked_id = $1";
+        let ids: Vec<i64> = pg!(&self.pool, scalar_all, "SELECT user_blocks", sql, user)?;
         Ok(ids.into_iter().collect())
     }
 }
@@ -99,22 +88,23 @@ impl PgReportRepo {
 }
 
 impl PgReportRepo {
-    #[tracing::instrument(name = "db INSERT user_reports", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "user_reports"))]
     pub async fn create(&self, report: &NewReport) -> Result<(), RepoError> {
-        sqlx::query(
-            "INSERT INTO user_reports \
+        let sql = "INSERT INTO user_reports \
              (id, reporter_id, target_id, conversation_id, message_id, reason, note) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7)",
-        )
-        .bind(report.id)
-        .bind(report.reporter_id)
-        .bind(report.target_id)
-        .bind(report.message.map(|m| m.0))
-        .bind(report.message.map(|m| m.1))
-        .bind(&report.reason)
-        .bind(&report.note)
-        .execute(&self.pool)
-        .await?;
+             VALUES ($1, $2, $3, $4, $5, $6, $7)";
+        pg!(
+            &self.pool,
+            exec,
+            "INSERT user_reports",
+            sql,
+            report.id,
+            report.reporter_id,
+            report.target_id,
+            report.message.map(|m| m.0),
+            report.message.map(|m| m.1),
+            &report.reason,
+            &report.note
+        )?;
         Ok(())
     }
 }

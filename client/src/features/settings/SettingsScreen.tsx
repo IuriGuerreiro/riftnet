@@ -16,6 +16,7 @@ import { useLogout } from "@/api/auth";
 import { VoiceSettings } from "@/call/AudioSettings";
 import { Avatar } from "@/components/Avatar";
 import { Wordmark } from "@/components/brand/Wordmark";
+import { IconButton } from "@/components/ui/button";
 import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { useNameFor } from "@/features/session/useRealtime";
 import { DesktopUpdateSettings } from "@/features/updates/DesktopUpdates";
@@ -130,10 +131,8 @@ export function SettingsScreen({
                 <Avatar userId={me?.id} size="xs" />
                 <span className="truncate">{me ? nameFor(me.id) : "You"}</span>
               </button>
-              <button
-                type="button"
-                aria-label="Log out"
-                title="Log out"
+              <IconButton
+                label="Log out"
                 onClick={() => {
                   disconnect();
                   logout.mutate(undefined, { onSettled: () => void navigate({ to: "/login" }) });
@@ -141,7 +140,7 @@ export function SettingsScreen({
                 className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-destructive"
               >
                 <LogOut className="size-4" />
-              </button>
+              </IconButton>
             </div>
           </nav>
           <div className="flex min-w-0 flex-1 flex-col">

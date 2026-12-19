@@ -10,7 +10,7 @@ use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
 use crate::common::user_limits::REPORT;
-use crate::features::users::dto::UserDto;
+use crate::features::users::models::User;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const BLOCKS_PER_MINUTE: u32 = 30;
@@ -18,20 +18,18 @@ const BLOCKS_PER_MINUTE: u32 = 30;
 pub async fn list(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<Vec<UserDto>>, ApiError> {
+) -> Result<Json<Vec<User>>, ApiError> {
     let blocks = state.safety.list_blocks(auth.user_id).await?;
-    Ok(Json(blocks.into_iter().map(Into::into).collect()))
+    Ok(Json(blocks))
 }
 
 pub async fn block(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(user_id): Path<i64>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     limit_blocks(&state, auth.user_id)?;
-    Ok(Json(
-        state.safety.block(auth.user_id, user_id).await?.into(),
-    ))
+    Ok(Json(state.safety.block(auth.user_id, user_id).await?))
 }
 
 pub async fn unblock(

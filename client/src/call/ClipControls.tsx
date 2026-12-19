@@ -2,6 +2,7 @@ import { Clapperboard, Loader2, Scissors } from "lucide-react";
 import { useState } from "react";
 
 import { Button, Modal } from "@/components/form";
+import { IconButton } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import { localScreenTrack, myId } from "@/stores/calls";
 import { useChat } from "@/stores/chat";
@@ -33,10 +34,8 @@ export function ClipControls({ conversationId }: { conversationId: bigint }) {
         {enabled ? "Clips on" : "Clips"}
       </button>
       {enabled && (
-        <button
-          type="button"
-          aria-label="Clip recent moment"
-          title="Clip recent moment"
+        <IconButton
+          label="Clip recent moment"
           disabled={capturing}
           onClick={() => void capture()}
           className="grid size-5 shrink-0 place-items-center rounded text-brand-text hover:bg-brand/25 disabled:opacity-50"
@@ -46,7 +45,7 @@ export function ClipControls({ conversationId }: { conversationId: bigint }) {
           ) : (
             <Scissors className="size-3" />
           )}
-        </button>
+        </IconButton>
       )}
       {preview && <ClipDialog key={preview.url} conversationId={conversationId} />}
     </>

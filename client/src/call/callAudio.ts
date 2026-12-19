@@ -7,7 +7,7 @@ export interface Microphone {
   track: MediaStreamTrack;
   input: MediaStreamTrack;
   analyser: AnalyserNode | null;
-  gain: GainNode | null;
+  setVolume: (volume: number, smooth?: boolean) => void;
   gate: GainNode | null;
   suppressor: ActiveSuppressor;
   onSuppressorChange: (() => void) | null;
@@ -86,7 +86,10 @@ export async function captureMicrophone(
       input,
       track,
       analyser,
-      gain,
+      setVolume: (volume, smooth) => {
+        if (smooth) gain.gain.setTargetAtTime(volume / 100, gain.context.currentTime, 0.015);
+        else gain.gain.value = volume / 100;
+      },
       gate,
       suppressor: chain[0] ?? "none",
       onSuppressorChange: null,
@@ -142,7 +145,7 @@ export async function captureMicrophone(
       track: input,
       input,
       analyser: null,
-      gain: null,
+      setVolume: () => {},
       gate: null,
       suppressor: worklet || prefs.suppression === "standard" ? "browser" : "none",
       onSuppressorChange: null,

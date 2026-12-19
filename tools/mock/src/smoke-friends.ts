@@ -108,10 +108,7 @@ r = await api(ana.token, "GET", "/friends");
 check("ana sees bob in outgoing", r.json.outgoing.length === 1);
 
 r = await api(ana.token, "POST", "/friends/requests", { username: bob.username });
-check(
-  "duplicate → 409 request_already_sent",
-  r.status === 409 && r.json.code === "request_already_sent",
-);
+check("retry returns the pending request", r.status === 200 && r.json.state === "outgoing");
 r = await api(ana.token, "POST", "/friends/requests", { username: ana.username });
 check("self → 400 cannot_friend_self", r.status === 400 && r.json.code === "cannot_friend_self");
 r = await api(ana.token, "POST", "/friends/requests", { username: "nobody_here_404" });
@@ -122,6 +119,10 @@ check("sender can't accept own request → 404", r.status === 404);
 r = await api(bob.token, "POST", `/friends/requests/${ana.id}/accept`);
 check("bob accepts", r.status === 200 && r.json.state === "friend");
 await sleep(300);
+check(
+  "retry sends no duplicate incoming notification",
+  bobSocket.pushes.filter((push) => push.state === FriendState.INCOMING).length === 1,
+);
 check("ana gets a live FRIEND push", anaSocket.pushes.at(-1)?.state === FriendState.FRIEND);
 r = await api(ana.token, "GET", "/friends");
 check(

@@ -38,6 +38,7 @@ export function IncomingCall({
           <PhoneOff /> Decline
         </Button>
         <Button
+          variant="default"
           className="bg-success text-ink hover:bg-success/85"
           onClick={() => {
             void accept(ws);

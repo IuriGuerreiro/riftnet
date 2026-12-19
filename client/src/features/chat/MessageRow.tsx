@@ -11,6 +11,7 @@ import {
 import { Fragment, type ReactNode, useState } from "react";
 
 import { Markdown } from "@/components/Markdown";
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -72,25 +73,12 @@ function MenuRows({ items, kind }: { items: MenuItem[]; kind: "context" | "dropd
   ));
 }
 
-function ToolButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
+function ToolButton({ ...props }: IconButtonProps) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
+    <IconButton
+      {...props}
       className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent"
-    >
-      {children}
-    </button>
+    />
   );
 }
 
@@ -311,14 +299,12 @@ export function MessageRow({
                 onOpenChange={(v) => setPicker(v ? "toolbar" : null)}
                 onPick={add}
               >
-                <button
-                  type="button"
-                  aria-label="Add reaction"
-                  title="Add reaction"
+                <IconButton
+                  label="Add reaction"
                   className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
                 >
                   <SmilePlus className="size-[18px]" />
-                </button>
+                </IconButton>
               </ReactionPicker>
               <ToolButton label="Reply" onClick={() => setReplyingTo(m.id)}>
                 <CornerUpLeft className="size-[18px]" />
@@ -330,14 +316,12 @@ export function MessageRow({
               )}
               <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="More"
-                    title="More"
+                  <IconButton
+                    label="More"
                     className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
                   >
                     <MoreHorizontal className="size-[18px]" />
-                  </button>
+                  </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
                   <MenuRows items={menu} kind="dropdown" />

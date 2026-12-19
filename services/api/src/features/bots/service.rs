@@ -6,23 +6,24 @@ use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
 
 use super::models::{Bot, KeyMetadata};
-use super::repository::BotRepo;
+use super::repository::PgBotRepo;
 use crate::common::error::ApiError;
 
 const KEY_PREFIX: &str = "d2_bot_";
 
 pub struct BotService {
-    repo: Arc<dyn BotRepo>,
+    repo: Arc<PgBotRepo>,
     ids: Arc<Snowflake>,
 }
 
+#[derive(serde::Serialize)]
 pub struct IssuedKey {
     pub key: KeyMetadata,
     pub token: String,
 }
 
 impl BotService {
-    pub fn new(repo: Arc<dyn BotRepo>, ids: Arc<Snowflake>) -> Self {
+    pub fn new(repo: Arc<PgBotRepo>, ids: Arc<Snowflake>) -> Self {
         Self { repo, ids }
     }
 

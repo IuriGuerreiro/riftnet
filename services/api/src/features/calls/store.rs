@@ -1,74 +1,49 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
-use async_trait::async_trait;
-
 use super::models::{Call, CallState, Participant};
 
-pub type Update = Box<dyn FnOnce(&mut Call) + Send>;
-pub type Condition = Box<dyn FnOnce(&Call) -> bool + Send>;
-
 #[derive(Debug, PartialEq, Eq)]
-pub enum AddError {
+pub(super) enum AddError {
     NotFound,
     AlreadyIn,
 }
 
-#[async_trait]
-pub trait CallStore: Send + Sync {
-    async fn get(&self, call_id: i64) -> Option<Call>;
-    async fn insert_if_none(&self, call: Call) -> Result<Call, Call>;
-    async fn update(&self, call_id: i64, change: Update) -> Option<Call>;
-    async fn add_participant(
-        &self,
-        call_id: i64,
-        p: Participant,
-        activate: bool,
-    ) -> Result<Call, AddError>;
-    async fn remove_if(&self, call_id: i64, condition: Condition) -> Option<Call>;
-    async fn withdraw_member(
-        &self,
-        conversation_id: i64,
-        user_id: i64,
-    ) -> Option<(Call, Option<Participant>)>;
-    async fn with_connection(&self, connection_id: u64) -> Vec<Call>;
-    async fn with_user(&self, user_id: i64) -> Vec<Call>;
-    async fn with_member(&self, user_id: i64) -> Vec<Call>;
-    async fn with_peer(&self, peer_id: u64) -> Vec<Call>;
-}
-
 #[derive(Default)]
-pub struct MemoryCallStore {
+pub(super) struct CallStore {
     calls: Mutex<HashMap<i64, Call>>,
 }
 
-#[async_trait]
-impl CallStore for MemoryCallStore {
-    async fn get(&self, call_id: i64) -> Option<Call> {
+impl CallStore {
+    pub fn get(&self, call_id: i64) -> Option<Call> {
         self.calls.lock().unwrap().get(&call_id).cloned()
     }
 
-    async fn insert_if_none(&self, call: Call) -> Result<Call, Call> {
+    pub fn insert_if_none(&self, call: Call) -> Result<Call, i64> {
         let mut calls = self.calls.lock().unwrap();
         if let Some(existing) = calls
             .values()
             .find(|c| c.conversation_id == call.conversation_id)
         {
-            return Err(existing.clone());
+            return Err(existing.id);
         }
         calls.insert(call.id, call.clone());
         Ok(call)
     }
 
-    async fn update(&self, call_id: i64, change: Update) -> Option<Call> {
+    pub fn update<T>(
+        &self,
+        call_id: i64,
+        change: impl FnOnce(&mut Call) -> T,
+    ) -> Option<(Call, T)> {
         let mut calls = self.calls.lock().unwrap();
         let call = calls.get_mut(&call_id)?;
-        change(call);
+        let result = change(call);
         call.revision += 1;
-        Some(call.clone())
+        Some((call.clone(), result))
     }
 
-    async fn add_participant(
+    pub fn add_participant(
         &self,
         call_id: i64,
         p: Participant,
@@ -90,7 +65,7 @@ impl CallStore for MemoryCallStore {
         Ok(call.clone())
     }
 
-    async fn remove_if(&self, call_id: i64, condition: Condition) -> Option<Call> {
+    pub fn remove_if(&self, call_id: i64, condition: impl FnOnce(&Call) -> bool) -> Option<Call> {
         let mut calls = self.calls.lock().unwrap();
         if !condition(calls.get(&call_id)?) {
             return None;
@@ -98,7 +73,7 @@ impl CallStore for MemoryCallStore {
         calls.remove(&call_id)
     }
 
-    async fn withdraw_member(
+    pub fn withdraw_member(
         &self,
         conversation_id: i64,
         user_id: i64,
@@ -118,48 +93,25 @@ impl CallStore for MemoryCallStore {
         Some((call.clone(), participant))
     }
 
-    async fn with_user(&self, user_id: i64) -> Vec<Call> {
-        let mut calls: Vec<_> = self
-            .calls
-            .lock()
-            .unwrap()
-            .values()
-            .filter(|c| c.participants.iter().any(|p| p.user_id == user_id))
-            .cloned()
-            .collect();
-        calls.sort_by_key(|c| std::cmp::Reverse(c.id));
-        calls
-    }
-
-    async fn with_member(&self, user_id: i64) -> Vec<Call> {
+    pub fn participant_calls(&self, matches: impl Fn(&Participant) -> bool) -> Vec<i64> {
         self.calls
             .lock()
             .unwrap()
             .values()
-            .filter(|c| c.member_ids.contains(&user_id))
-            .cloned()
+            .filter(|c| c.participants.iter().any(&matches))
+            .map(|c| c.id)
             .collect()
     }
 
-    async fn with_connection(&self, connection_id: u64) -> Vec<Call> {
-        let calls = self.calls.lock().unwrap();
-        calls
+    pub fn between(&self, a: i64, b: i64) -> Vec<(i64, i64)> {
+        self.calls
+            .lock()
+            .unwrap()
             .values()
             .filter(|c| {
-                c.participants
-                    .iter()
-                    .any(|p| p.connection_id == connection_id)
+                c.member_ids.len() == 2 && c.member_ids.contains(&a) && c.member_ids.contains(&b)
             })
-            .cloned()
-            .collect()
-    }
-
-    async fn with_peer(&self, peer_id: u64) -> Vec<Call> {
-        let calls = self.calls.lock().unwrap();
-        calls
-            .values()
-            .filter(|c| c.participants.iter().any(|p| p.peer_id == peer_id))
-            .cloned()
+            .map(|c| (c.id, c.conversation_id))
             .collect()
     }
 }

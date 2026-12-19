@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Ban, ChevronDown, Hash, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import { useState } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -82,15 +83,13 @@ export function ServerSidebar({
         <SectionLabel
           action={
             owner && (
-              <button
-                type="button"
-                aria-label="Create channel"
-                title="Create channel"
+              <IconButton
+                label="Create channel"
                 onClick={() => setDialog({ kind: "channel" })}
                 className="rounded p-0.5 hover:text-foreground"
               >
                 <Plus className="size-3.5" />
-              </button>
+              </IconButton>
             )
           }
         >
@@ -134,15 +133,14 @@ export function ServerSidebar({
                   <span className="min-w-0 flex-1 truncate">{channel.name}</span>
                 </button>
                 {owner && (
-                  <button
-                    type="button"
-                    aria-label={`Edit #${channel.name}`}
+                  <IconButton
+                    label={`Edit #${channel.name}`}
                     title="Edit channel"
                     onClick={() => setDialog({ kind: "channel", channel })}
                     className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-surface-3 text-muted-foreground opacity-0 group-hover/ch:opacity-100 hover:text-foreground focus-visible:opacity-100"
                   >
                     <Settings className="size-3.5" />
-                  </button>
+                  </IconButton>
                 )}
               </li>
             );

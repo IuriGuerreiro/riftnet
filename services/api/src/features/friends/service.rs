@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGOING};
 use super::repository::FriendRepo;
@@ -14,8 +13,9 @@ use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 use crate::features::users::service::normalize_username;
+use crate::notify;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct FriendEntry {
     pub user: User,
     pub state: FriendState,
@@ -215,20 +215,11 @@ impl FriendService {
     }
 
     async fn push(&self, receiver: i64, about: &User, state: FriendState) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::FriendUpdated(v1::FriendUpdated {
-                user: Some(about.into()),
-                state: v1::FriendState::from(state) as i32,
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[receiver], envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "friend push failed");
-        }
+        let payload = Payload::FriendUpdated(v1::FriendUpdated {
+            user: Some(about.into()),
+            state: v1::FriendState::from(state) as i32,
+        });
+        notify!(self.events, &[receiver], payload, "friend push failed");
     }
 }
 
@@ -253,6 +244,8 @@ impl From<FriendState> for v1::FriendState {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
@@ -260,128 +253,9 @@ mod tests {
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::features::friends::models::ordered_pair;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
     use crate::features::safety::repository::MemoryBlockRepo;
-
-    #[derive(Default)]
-    struct FakeFriendRepo {
-        rows: Mutex<HashMap<(i64, i64), Friendship>>,
-    }
-
-    #[async_trait]
-    impl FriendRepo for FakeFriendRepo {
-        async fn find(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError> {
-            Ok(self.rows.lock().unwrap().get(&ordered_pair(a, b)).cloned())
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            Ok(rows
-                .values()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, user_id: i64) -> Result<i64, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            Ok(rows
-                .values()
-                .filter(|r| r.requester_id == user_id && r.status == FriendshipStatus::Pending)
-                .count() as i64)
-        }
-        async fn create_request(
-            &self,
-            requester: i64,
-            target: i64,
-        ) -> Result<Friendship, RepoError> {
-            let (user_low, user_high) = ordered_pair(requester, target);
-            let mut rows = self.rows.lock().unwrap();
-            if rows.contains_key(&(user_low, user_high)) {
-                return Err(RepoError::Conflict);
-            }
-            let row = Friendship {
-                user_low,
-                user_high,
-                requester_id: requester,
-                status: FriendshipStatus::Pending,
-                created_at: Utc::now(),
-                accepted_at: None,
-            };
-            rows.insert((user_low, user_high), row.clone());
-            Ok(row)
-        }
-        async fn accept(
-            &self,
-            acceptor: i64,
-            requester: i64,
-        ) -> Result<Option<Friendship>, RepoError> {
-            let mut rows = self.rows.lock().unwrap();
-            let Some(row) = rows.get_mut(&ordered_pair(acceptor, requester)) else {
-                return Ok(None);
-            };
-            if row.status != FriendshipStatus::Pending || row.requester_id != requester {
-                return Ok(None);
-            }
-            row.status = FriendshipStatus::Accepted;
-            row.accepted_at = Some(Utc::now());
-            Ok(Some(row.clone()))
-        }
-        async fn delete(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError> {
-            Ok(self.rows.lock().unwrap().remove(&ordered_pair(a, b)))
-        }
-    }
-
-    struct FakeUserRepo {
-        users: Vec<User>,
-    }
-
-    #[async_trait]
-    impl UserRepo for FakeUserRepo {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.users.iter().find(|u| u.id == id).cloned())
-        }
-        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .filter(|u| ids.contains(&u.id))
-                .cloned()
-                .collect())
-        }
-        async fn find_by_username(&self, username: &str) -> Result<Option<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .find(|u| u.username.as_deref() == Some(username))
-                .cloned())
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_profile(
-            &self,
-            _: i64,
-            _: crate::features::users::repository::ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_image(
-            &self,
-            _: i64,
-            _: crate::features::users::image::ProfileImage,
-            _: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            unimplemented!()
-        }
-    }
+    use crate::features::users::repository::tests::FakeUsers;
 
     #[derive(Default)]
     struct FakeEvents {
@@ -407,30 +281,13 @@ mod tests {
     const ANA: i64 = 10;
     const BOB: i64 = 20;
 
-    fn user(id: i64, name: &str) -> User {
-        User {
-            id,
-            username: Some(name.into()),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
     fn setup() -> (FriendService, Arc<FakeEvents>) {
         setup_with_blocks(Arc::new(MemoryBlockRepo::default()))
     }
 
     fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<FakeEvents>) {
         let events = Arc::new(FakeEvents::default());
-        let users = Arc::new(FakeUserRepo {
-            users: vec![user(ANA, "ana"), user(BOB, "bob")],
-        });
+        let users = Arc::new(FakeUsers::new(&[(ANA, "ana"), (BOB, "bob")]));
         let service = FriendService::new(
             Arc::new(FakeFriendRepo::default()),
             users,

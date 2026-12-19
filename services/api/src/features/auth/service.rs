@@ -16,6 +16,7 @@ use crate::common::mailer::{Email, Mailer};
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 
+#[derive(serde::Serialize)]
 pub struct Session {
     pub access_token: String,
     pub access_expires_at: i64,

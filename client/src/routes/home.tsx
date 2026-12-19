@@ -109,7 +109,9 @@ export function HomePage() {
       <ProfileCardHost />
       <NotificationToasts />
       <ReportDialogHost />
-      {creating && <NewConversationDialog kind={creating} onClose={() => setCreating(null)} />}
+      {creating && (
+        <NewConversationDialog key={creating} kind={creating} onClose={() => setCreating(null)} />
+      )}
 
       <ConnectionBanner />
       <TopBar navOpen={nav} onToggleNav={() => setNav(!nav)} onSearch={() => setPalette(true)} />

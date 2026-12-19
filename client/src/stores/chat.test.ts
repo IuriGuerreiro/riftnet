@@ -1,10 +1,18 @@
 import { create } from "@bufbuild/protobuf";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
-import type { WsClient } from "../api/ws";
+import { createEnvelope, type RequestArgs, type WsClient } from "../api/ws";
+import { ConversationSchema, ConversationUpdatedSchema } from "../gen/v1/conversations_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import { HistorySchema, MessageAckSchema, MessageSchema } from "../gen/v1/messages_pb";
+import {
+  HistorySchema,
+  MessageAckSchema,
+  MessageSchema,
+  SyncResultSchema,
+} from "../gen/v1/messages_pb";
 import { type ChatMessage, replyTarget, useChat } from "./chat";
+
+vi.mock("../platform", () => ({ platform: { wsUrl: "ws://localhost" } }));
 
 type Payload = Envelope["payload"];
 
@@ -14,7 +22,8 @@ function fakeWs(answer: (p: Payload) => Payload) {
   const sent: Payload[] = [];
   const ws = {
     onPush: () => {},
-    request: (p: Payload) => {
+    request: (...args: RequestArgs) => {
+      const p = createEnvelope(0n, ...args).payload;
       sent.push(p);
       return Promise.resolve(answer(p));
     },
@@ -133,7 +142,8 @@ describe("failed sends keep their place in time", () => {
     const sent: Payload[] = [];
     const ws = {
       onPush: () => {},
-      request: (p: Payload) => {
+      request: (...args: RequestArgs) => {
+        const p = createEnvelope(0n, ...args).payload;
         sent.push(p);
         if (failNext) return Promise.reject(new Error("rate limited"));
         const seq = next++;
@@ -200,7 +210,8 @@ describe("retryAll", () => {
     const sent: string[] = [];
     const ws = {
       onPush: () => {},
-      request: (p: Payload) => {
+      request: (...args: RequestArgs) => {
+        const p = createEnvelope(0n, ...args).payload;
         const content = p.case === "sendMessage" ? p.value.content : new Uint8Array();
         const text = new TextDecoder().decode(content);
         sent.push(text);
@@ -240,4 +251,87 @@ describe("retryAll", () => {
       ["y", true],
     ]);
   });
+});
+
+describe("conversation history", () => {
+  it("uses history once and resumes from the latest sync cursor, even after an empty update", async () => {
+    const { ws, sent } = fakeWs((p) =>
+      p.case === "getHistory"
+        ? { case: "history", value: create(HistorySchema) }
+        : { case: "syncResult", value: create(SyncResultSchema, { complete: true, lastSeq: 7n }) },
+    );
+    useChat.setState({
+      conversations: [create(ConversationSchema, { id: 7n })],
+      messages: {},
+      lastSeq: {},
+    });
+
+    for (let i = 0; i < 3; i++) await useChat.getState().select(ws, 7n);
+    expect(sent.filter((p) => p.case !== "markRead")).toMatchObject([
+      { case: "getHistory", value: { limit: 50, beforeId: 0n } },
+      { case: "sync", value: { afterSeq: 0n } },
+      { case: "sync", value: { afterSeq: 7n } },
+    ]);
+  });
+
+  it("replaces incomplete history and applies edits and deletes without rolling back a newer cursor", async () => {
+    const { ws } = fakeWs(() => ({
+      case: "syncResult",
+      value: create(SyncResultSchema, {
+        messages: [
+          { id: 2n, seq: 2n },
+          { id: 3n, seq: 3n },
+        ],
+        edited: [{ id: 2n, seq: 2n, content: new TextEncoder().encode("edited") }],
+        deletedIds: [3n],
+        lastSeq: 5n,
+      }),
+    }));
+    useChat.setState({
+      conversations: [create(ConversationSchema, { id: 7n })],
+      messages: { "7": [msg(1n)] },
+      lastSeq: { "7": 9n },
+      deleted: {},
+    });
+
+    await useChat.getState().select(ws, 7n);
+    expect(useChat.getState().messages["7"]).toMatchObject([{ id: 2n, text: "edited" }]);
+    expect(useChat.getState().deleted["7"]).toEqual([3n]);
+    expect(useChat.getState().lastSeq["7"]).toBe(9n);
+  });
+});
+
+it("keeps a message and shows the request error until deletion succeeds", async () => {
+  const { ws } = fakeWs(() => {
+    throw new Error("offline");
+  });
+  const { ws: online } = fakeWs(() => createEnvelope(1n, "deleteMessageAck", { seq: 2n }).payload);
+  useChat.setState({ selected: 7n, messages: { "7": [msg(1n)] }, lastSeq: { "7": 1n } });
+  expect(await useChat.getState().remove(ws, 1n)).toBe(false);
+  expect(useChat.getState().error).toBe("offline");
+  expect(useChat.getState().messages["7"]).toHaveLength(1);
+  expect(await useChat.getState().remove(online, 1n)).toBe(true);
+  expect(useChat.getState().error).toBeNull();
+  expect(useChat.getState().messages["7"]).toEqual([]);
+});
+
+it("preserves private read state without mutating group updates and closes removed chats", async () => {
+  const { ws } = fakeWs(() => ({ case: undefined }));
+  const previous = create(ConversationSchema, { id: 7n, unreadCount: 2, lastReadSeq: 5n });
+  useChat.setState({ selected: 7n, conversations: [previous], lastSeq: {} });
+  await useChat.getState().attach(ws, 1n);
+  const updated = create(ConversationUpdatedSchema, {
+    conversation: { id: 7n, name: "Renamed", members: [{ id: 1n }] },
+  });
+  ws.onPush({ case: "conversationUpdated", value: updated });
+  expect(useChat.getState().conversations).toMatchObject([
+    { name: "Renamed", unreadCount: 2, lastReadSeq: 5n },
+  ]);
+  expect(updated.conversation?.unreadCount).toBe(0);
+  ws.onPush({
+    case: "conversationUpdated",
+    value: create(ConversationUpdatedSchema, { conversation: { id: 7n, members: [] } }),
+  });
+  expect(useChat.getState().conversations).toEqual([]);
+  expect(useChat.getState().selected).toBeNull();
 });

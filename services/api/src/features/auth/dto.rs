@@ -1,18 +1,12 @@
 use serde::{Deserialize, Serialize};
 
-use crate::features::users::dto::UserDto;
-
-#[derive(Deserialize)]
-pub struct DeviceInfo {
-    pub name: String,
-    pub platform: String,
-}
+use super::models::NewDevice;
 
 #[derive(Deserialize)]
 pub struct CredentialsRequest {
     pub email: String,
     pub password: String,
-    pub device: DeviceInfo,
+    pub device: NewDevice,
 }
 
 impl std::fmt::Debug for CredentialsRequest {
@@ -34,14 +28,6 @@ impl std::fmt::Debug for ChangePasswordRequest {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("ChangePasswordRequest { .. }")
     }
-}
-
-#[derive(Serialize)]
-pub struct AccountDto {
-    pub email: Option<String>,
-    pub email_verified: bool,
-    pub has_password: bool,
-    pub providers: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -103,18 +89,10 @@ pub struct OAuthCallbackQuery {
 pub struct OAuthExchangeRequest {
     pub code: String,
     pub code_verifier: String,
-    pub device: DeviceInfo,
+    pub device: NewDevice,
 }
 
 #[derive(Deserialize)]
 pub struct RefreshRequest {
     pub refresh_token: String,
-}
-
-#[derive(Serialize)]
-pub struct SessionResponse {
-    pub access_token: String,
-    pub access_expires_at: i64,
-    pub refresh_token: String,
-    pub user: UserDto,
 }

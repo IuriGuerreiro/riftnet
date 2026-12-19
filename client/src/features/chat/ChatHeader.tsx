@@ -180,23 +180,27 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
 
       {dialog === "rename" && (
         <PromptDialog
-          open
           title="Rename group"
           label="Group name"
           initial={c.name}
           submitLabel="Save"
-          onSubmit={(name) => ws && void renameGroup(ws, name)}
+          onSubmit={(name) => {
+            if (ws) void renameGroup(ws, name);
+            close();
+          }}
           onClose={close}
         />
       )}
       {dialog === "add" && (
         <PromptDialog
-          open
           title="Add member"
           label="Username"
           placeholder="username"
           submitLabel="Add"
-          onSubmit={(username) => ws && void addMember(ws, username)}
+          onSubmit={(username) => {
+            if (ws) void addMember(ws, username);
+            close();
+          }}
           onClose={close}
         />
       )}
@@ -204,8 +208,10 @@ export function ChatHeader({ conversation: c }: { conversation: Conversation }) 
         open={dialog === "leave"}
         title={`Leave ${c.name}`}
         confirmLabel="Leave group"
-        danger
-        onConfirm={() => ws && void leaveGroup(ws)}
+        onConfirm={() => {
+          if (ws) void leaveGroup(ws);
+          close();
+        }}
         onClose={close}
       >
         You won't get messages from this group anymore unless someone adds you back.

@@ -225,8 +225,7 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
 export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) {
   const info = useCallInfo();
   const ws = useConnection((s) => s.ws);
-  const { sharing, speaking, muted, deafened, remoteScreen, toggleShare, error, audioError } =
-    useCalls();
+  const { sharing, muted, deafened, remoteScreen, toggleShare, error, audioError } = useCalls();
   const { callView, setCallView } = useUi();
   const split = callView === "split";
   const [hidePeople, setHidePeople] = useState(false);
@@ -246,7 +245,7 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
       small={hasScreen}
       ringing={ringing && id !== me}
       muted={id === me && (muted || deafened)}
-      speaking={!ringing && speaking.includes(id) && !(id === me && (muted || deafened))}
+      speaking={info.isSpeaking(id)}
       onVoiceSettings={onVoiceSettings}
     />
   ));
