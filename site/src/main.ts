@@ -1,7 +1,6 @@
 import "@fontsource-variable/rubik";
 import "@fontsource-variable/figtree";
 import "./styles.css";
-import "./stream-demo";
 
 function required<T extends Element>(match: T | null) {
   if (!match) throw new Error("Missing required page element");

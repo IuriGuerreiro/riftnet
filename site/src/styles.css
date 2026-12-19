@@ -63,7 +63,6 @@ a {
   text-decoration: none;
 }
 button,
-input,
 summary {
   cursor: pointer;
 }
@@ -117,8 +116,7 @@ nav,
 footer,
 .links,
 .brand,
-.button,
-.actions {
+.button {
   display: flex;
   align-items: center;
 }
@@ -277,15 +275,10 @@ h1 span {
   color: white;
   white-space: nowrap;
 }
-.actions {
-  gap: 14px;
+.primary {
   font-size: clamp(16px, 1.22vw, 18px);
-}
-.actions .button {
   padding: 0 1.48em;
   min-height: 3.35em;
-}
-.primary {
   background: linear-gradient(110deg, #8b45ff, var(--violet));
   box-shadow:
     inset 0 1px 1px #ffffff57,
@@ -300,18 +293,6 @@ h1 span {
 .primary svg {
   stroke-width: 2.5;
 }
-.secondary {
-  background: #21173bbd;
-  border: 1px solid #d5c7ff54;
-  backdrop-filter: blur(12px);
-}
-.secondary svg {
-  width: 1.03em;
-}
-.secondary:hover {
-  background: #38285c;
-}
-
 /* The call illustration scales as one composition. */
 .stage {
   position: relative;
@@ -333,8 +314,7 @@ h1 span {
     0 4cqw 8cqw #080313a1;
 }
 .game,
-.zoom,
-.frame {
+.zoom {
   position: relative;
   overflow: hidden;
 }
@@ -343,7 +323,6 @@ h1 span {
   box-shadow: 0 0 0 1px #0f0823;
 }
 .game img,
-.frame img,
 .zoom img {
   width: 100%;
 }
@@ -550,7 +529,6 @@ details[open] summary:after {
 }
 details[open] summary,
 summary:hover,
-.choices button,
 .faq a {
   color: var(--lavender);
 }
@@ -559,26 +537,13 @@ details[open] summary {
 }
 details p,
 .roadmap p:not(.eyebrow),
-.source p:not(.eyebrow),
-dialog p {
+.source p:not(.eyebrow) {
   color: var(--muted);
   text-wrap: pretty;
 }
 details[open] {
   padding-bottom: 1.6em;
 }
-.choices button {
-  display: flex;
-  align-items: center;
-  gap: 0.5em;
-  margin-top: 1em;
-  font-weight: 720;
-}
-.choices button svg {
-  width: 0.9em;
-  height: 0.9em;
-}
-.choices button:hover,
 .faq a:hover {
   color: var(--pink);
 }
@@ -795,12 +760,6 @@ footer .brand {
     font-size: 18px;
     width: 95%;
   }
-  .actions {
-    gap: 10px;
-  }
-  .actions .button {
-    padding: 0 1.1em;
-  }
   .stage {
     margin-right: 0;
   }
@@ -823,12 +782,6 @@ footer .brand {
   }
 }
 @media (max-width: 940px) {
-  .actions {
-    font-size: 14px;
-  }
-  .actions .button {
-    padding-inline: 1em;
-  }
   .hero-inner {
     min-height: 590px;
     padding-block: 125px 112px;
@@ -900,11 +853,11 @@ footer .brand {
   .hero-copy {
     text-align: center;
   }
-  .beta,
-  .actions {
-    justify-content: center;
+  .primary {
+    margin-inline: auto;
   }
   .beta {
+    justify-content: center;
     font-size: 12px;
     margin: 0 0 20px;
   }
@@ -915,13 +868,6 @@ footer .brand {
     margin: 20px auto 26px;
     font-size: clamp(17px, 3vw, 20px);
     width: 100%;
-  }
-  .actions {
-    font-size: 16px;
-    gap: 12px;
-  }
-  .actions .button {
-    padding-inline: 1.4em;
   }
   .stage {
     max-width: 570px;
@@ -994,14 +940,6 @@ footer .brand {
       100% 100%,
       132% 57%;
   }
-  .actions {
-    font-size: clamp(13px, 3.72vw, 16px);
-    gap: 9px;
-  }
-  .actions .button {
-    padding-inline: 1em;
-    gap: 0.46em;
-  }
   .stage {
     margin-top: 53px;
     width: 96%;
@@ -1036,11 +974,6 @@ footer .brand {
   footer span {
     order: 1;
     width: 100%;
-  }
-}
-@media (max-width: 375px) {
-  .actions .button {
-    padding-inline: 0.68em;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
