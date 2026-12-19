@@ -26,6 +26,7 @@ This page logs the major technical and product choices behind Riftnet so contrib
 | 2026-12-04 | Drop Zitadel; handle accounts and Argon2id password hashing directly in `services/api` | Zitadel added setup friction and extra HTTP hops per login; we already owned tokens and devices | [identity-auth](architecture/identity-auth.md) |
 | 2026-12-05 | Email over SMTP with 6-digit codes for verification and password reset | Provider-agnostic; codes work in the desktop app without deep links | [identity-auth](architecture/identity-auth.md) |
 | 2026-12-06 | Replace Tauri with Electron; keep Rust as a Node addon (`client/native`) for Share Play and push-to-talk | WebKitGTK WebRTC was unreliable on Linux; Chromium gives one WebRTC engine across Windows and Linux | [tech-stack](architecture/tech-stack.md) |
+| 2026-12-18 | Google login (no GitHub, no Apple for now): system browser; desktop catches the redirect on `127.0.0.1` (RFC 8252), web on `/auth/callback`; one-time code + PKCE swap for our tokens. Auto-link only verified-to-verified emails | No deep links or installer changes; standard native-app flow; blocks pre-registration takeover | [identity-auth](architecture/identity-auth.md) |
 
 ## Open questions
 

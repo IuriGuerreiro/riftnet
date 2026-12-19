@@ -68,6 +68,30 @@ pub struct RevokedSessions {
     pub revoked: usize,
 }
 
+#[derive(Serialize)]
+pub struct ProvidersDto {
+    pub providers: Vec<&'static str>,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthStartQuery {
+    pub redirect_uri: String,
+    pub code_challenge: String,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthCallbackQuery {
+    pub state: Option<String>,
+    pub code: Option<String>,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthExchangeRequest {
+    pub code: String,
+    pub code_verifier: String,
+    pub device: NewDevice,
+}
+
 #[derive(Deserialize)]
 pub struct RefreshRequest {
     pub refresh_token: String,

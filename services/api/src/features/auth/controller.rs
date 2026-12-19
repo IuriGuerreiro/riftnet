@@ -2,12 +2,14 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, Path, State};
+use axum::extract::{ConnectInfo, Path, Query, State};
 use axum::http::StatusCode;
+use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use super::dto::{
-    ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, RefreshRequest,
-    ResetPasswordRequest, RevokedSessions, SessionDto, VerifyEmailRequest,
+    ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, OAuthCallbackQuery,
+    OAuthExchangeRequest, OAuthStartQuery, ProvidersDto, RefreshRequest, ResetPasswordRequest,
+    RevokedSessions, SessionDto, VerifyEmailRequest,
 };
 use super::models::Account;
 use super::service::Session;
@@ -222,4 +224,80 @@ pub async fn revoke_other_sessions(
         .revoke_other_sessions(auth.user_id, auth.device_id)
         .await?;
     Ok(Json(RevokedSessions { revoked }))
+}
+
+pub async fn oauth_providers(State(state): State<AppState>) -> Json<ProvidersDto> {
+    Json(ProvidersDto {
+        providers: state.oauth.enabled(),
+    })
+}
+
+pub async fn oauth_start(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Path(provider): Path<String>,
+    Query(q): Query<OAuthStartQuery>,
+) -> Result<Redirect, ApiError> {
+    state
+        .limiter
+        .check(&format!("oauth-start:ip:{}", addr.ip()), 20, MINUTE)?;
+    let url = state
+        .oauth
+        .start(&provider, &q.redirect_uri, &q.code_challenge)
+        .await?;
+    Ok(Redirect::to(&url))
+}
+
+pub async fn oauth_callback(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Path(provider): Path<String>,
+    Query(q): Query<OAuthCallbackQuery>,
+) -> Response {
+    let result = match state
+        .limiter
+        .check(&format!("oauth-callback:ip:{}", addr.ip()), 20, MINUTE)
+    {
+        Ok(()) => {
+            state
+                .oauth
+                .callback(
+                    &provider,
+                    q.state.as_deref().unwrap_or(""),
+                    q.code.as_deref(),
+                )
+                .await
+        }
+        Err(e) => Err(e),
+    };
+    match result {
+        Ok(url) => Redirect::to(&url).into_response(),
+        Err(err) => {
+            let (status, _, _) = err.describe();
+            (
+                status,
+                Html(
+                    "<!doctype html><meta charset=utf-8><title>Riftnet</title>\
+                     <p style=\"font-family:system-ui;margin:3rem\">This login link expired or \
+                     was already used. Go back to Riftnet and try again.</p>",
+                ),
+            )
+                .into_response()
+        }
+    }
+}
+
+pub async fn oauth_exchange(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    Json(req): Json<OAuthExchangeRequest>,
+) -> Result<Json<Session>, ApiError> {
+    state
+        .limiter
+        .check(&format!("oauth-exchange:ip:{}", addr.ip()), 20, MINUTE)?;
+    let session = state
+        .oauth
+        .exchange(&req.code, &req.code_verifier, req.device)
+        .await?;
+    Ok(Json(session))
 }

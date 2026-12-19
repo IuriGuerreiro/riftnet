@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
 import { notificationCommands } from "./notifications.mjs";
+import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
@@ -68,6 +69,7 @@ let commands = {};
 let sharePlay = null;
 let voiceShortcut = null;
 let notifications = null;
+let oauth = null;
 const picker = screenPicker();
 
 function registerCommands() {
@@ -76,8 +78,10 @@ function registerCommands() {
   });
   voiceShortcut = voiceShortcutCommands(emit);
   notifications = notificationCommands(emit);
+  oauth = oauthCommands((url) => shell.openExternal(url));
   commands = {
     ...notifications.commands,
+    ...oauth.commands,
     ...sharePlay.commands,
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
@@ -148,6 +152,7 @@ function createWindow() {
     sharePlay?.release();
     voiceShortcut?.release();
     notifications?.release();
+    oauth?.release();
     picker.cancelAll();
   };
   win.webContents.on("did-start-navigation", (details) => {
