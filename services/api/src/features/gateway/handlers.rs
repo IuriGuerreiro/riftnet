@@ -3,7 +3,7 @@ use protocol::v1::{self, envelope::Payload};
 use super::connection::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
-use crate::common::user_limits::{GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE};
+use crate::common::user_limits::{CALL_WATCH, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE};
 use crate::features::conversations::models::Conversation;
 use crate::features::presence::service::update as presence_update;
 
@@ -208,6 +208,10 @@ pub async fn dispatch(
                 .await,
         ),
         Payload::CallControl(req) => call_control(state, session, req).await,
+        Payload::CallWatch(req) => {
+            state.user_limits.hit(CALL_WATCH, me).await?;
+            call_watch(state, session, req).await
+        }
         Payload::CallP2p(req) => call_p2p(state, session, req).await,
         Payload::CallP2pSignal(req) => {
             state.user_limits.hit(P2P_SIGNAL, session.user_id).await?;
@@ -290,6 +294,40 @@ async fn call_control(
         state
             .calls
             .control(
+                session.user_id,
+                session.connection_id,
+                req.call_id as i64,
+                action,
+            )
+            .await,
+    )
+}
+
+async fn call_watch(
+    state: &AppState,
+    session: &Session,
+    req: v1::CallWatch,
+) -> Result<Payload, ApiError> {
+    use crate::features::calls::models::WatchAction;
+    use v1::WatchAction as A;
+    let position_ms = req.position_ms;
+    let action = match A::try_from(req.action).unwrap_or(A::Unspecified) {
+        A::Load => WatchAction::Load {
+            video_id: req.video_id,
+            position_ms,
+        },
+        A::Play => WatchAction::Play { position_ms },
+        A::Pause => WatchAction::Pause { position_ms },
+        A::Seek => WatchAction::Seek { position_ms },
+        A::Stop => WatchAction::Stop,
+        A::Unspecified => {
+            return Err(ApiError::bad_request("bad_request", "unknown watch action"));
+        }
+    };
+    call_result(
+        state
+            .calls
+            .watch(
                 session.user_id,
                 session.connection_id,
                 req.call_id as i64,

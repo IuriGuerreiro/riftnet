@@ -119,6 +119,22 @@ While sharing your screen, click **Clips** in the call header or the minimized c
 - Nothing leaves your machine until you click the scissors icon, preview the clip, and choose **Share to call chat** (or **Discard**).
 - Stopping the share or leaving the call clears the buffer and any unsent clip.
 
+## Watch together (YouTube, Twitch, and Kick)
+
+During a call, choose **Watch together** (the clapperboard) and paste a YouTube, Twitch, or Kick link. Everyone in the call watches the same video, in sync, in the place where a shared screen would show.
+
+- Anyone in the call can play, pause, seek, switch the video, or **Stop for everyone**. A short notice says who did it, like "Ana paused".
+- Each person streams directly from the provider. Riftnet syncs playback state (`CallWatch` → `Call.watch`) and stores a provider-prefixed identifier.
+- Twitch channels sync play and pause. Twitch VODs also support seeking. Live streams cannot seek.
+- Kick channels use Kick’s official iframe embed. Kick does not document a playback-control API, so Kick playback controls remain local to each viewer.
+- The volume slider on the video only changes your own volume.
+- You can't share your screen and watch together at the same time.
+- Players more than 1.5 s off are moved back in sync. Ads and buffering are per person, so you catch up afterwards.
+- The player keeps playing in a small window when you leave the call view. Hiding that window keeps the sound.
+- The YouTube player runs inside `watch-embed.html` on the web app's origin (`platform.webUrl`), and the app controls it with `postMessage`. YouTube rejects embeds without an http(s) referrer (error 153), and the desktop app loads from `app://riftnet`. The bridge ships with the web app, so its message format must stay compatible with older desktop builds.
+
+To check it, join a call from two sessions, start a video, then pause, seek, and switch videos from each side.
+
 ## Pointing and zooming on a shared screen
 
 - **Zoom (local to you):** Zoom from 1x to 8x using the mouse wheel, trackpad/touch pinch, or zoom buttons. Double-click to zoom in or reset.

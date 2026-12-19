@@ -23,6 +23,14 @@ export function useCallInfo() {
   const ringing = current.state === CallState.RINGING;
   const self = myId();
   const someoneElseSharing = current.sharingUserIds.some((id) => id !== self);
+  const watching = current.watch !== undefined;
+  const shareBlocked = sharing
+    ? undefined
+    : someoneElseSharing
+      ? "Someone else is sharing"
+      : watching
+        ? "Stop watching together to share your screen"
+        : undefined;
   return {
     call: current,
     title,
@@ -31,8 +39,10 @@ export function useCallInfo() {
     disconnected,
     connecting: !ringing && !joined && !disconnected,
     joined,
-    someoneElseSharing,
-    canShare: !!ws && (sharing || (joined && !someoneElseSharing)),
+    watching,
+    shareBlocked,
+    canShare: !!ws && (sharing || (joined && shareBlocked === undefined)),
+    canWatch: !!ws && joined && current.sharingUserIds.length === 0,
     isSpeaking: (id: bigint) =>
       !ringing && speaking.includes(id) && !(id === self && (muted || deafened)),
     hangUp: () => ws && void leave(ws),

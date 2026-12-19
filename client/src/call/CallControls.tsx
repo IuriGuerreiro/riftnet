@@ -21,6 +21,7 @@ import { useConnection } from "@/stores/connection";
 import { QuickAudioSettings } from "./AudioSettings";
 import { CallMixer } from "./CallMixer";
 import { useCallInfo } from "./useCallInfo";
+import { WatchButton } from "./WatchTogether";
 
 function AudioButton({ input, onVoiceSettings }: { input: boolean; onVoiceSettings: () => void }) {
   const [open, setOpen] = useState(false);
@@ -88,8 +89,7 @@ export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void 
   const { sharing, toggleShare } = useCalls();
   const [mixer, setMixer] = useState(false);
   if (!info) return null;
-  const busy = !sharing && info.someoneElseSharing;
-  const shareLabel = sharing ? "Stop sharing" : busy ? "Someone else is sharing" : "Share screen";
+  const shareLabel = sharing ? "Stop sharing" : (info.shareBlocked ?? "Share screen");
   const leaveLabel = info.ringing ? "Cancel call" : "Leave call";
   return (
     <div className="flex shrink-0 items-center justify-center gap-2 px-1 py-3 max-sm:gap-1 max-sm:py-2">
@@ -107,6 +107,7 @@ export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void 
       >
         {sharing ? <Square className="fill-current" /> : <MonitorUp className="size-[18px]" />}
       </Button>
+      <WatchButton disabled={!info.canWatch} />
       <Button
         size="icon-lg"
         variant="secondary"
