@@ -21,7 +21,7 @@
       85% { transform: rotate(3deg) }
     }
     @keyframes steer {
-      30% { transform: rotate(-6deg) }
+      30% { transform: rotate(-4deg) }
       70% { transform: rotate(5deg) }
     }
     @keyframes wave { to { transform: rotate(18deg) } }
@@ -45,19 +45,21 @@
       <path fill="#fffaff" d="M72 120q30-50 92-41-53 0-92 41"/>
       <path fill="#f3a5e6" d="M246 155c15 60-19 108-78 116 58-19 78-59 78-116"/>
     </g>
+    <g id="eye">
+      <ellipse fill="#271546" rx="10" ry="13"/>
+      <path fill="#8452c9" d="M-7 4q7 5 14-1C6 13-6 13-7 4Z"/>
+      <circle cx="-3" cy="-5" r="4" fill="white"/>
+      <circle cx="4" cy="3" r="1.8" fill="white"/>
+    </g>
     <g id="face">
       <g fill="#ff83bb">
         <ellipse cx="-49" cy="14" rx="14" ry="8"/>
         <ellipse cx="49" cy="14" rx="14" ry="8"/>
       </g>
       <path d="M-52 11l-4 6m12-6-4 6m94-6-4 6m12-6-4 6" stroke="#ed509e" stroke-width="2.5" stroke-linecap="round"/>
-      <g class="eyes" fill="#251343">
-        <ellipse cx="-33" rx="8" ry="11"/>
-        <ellipse cx="33" rx="8" ry="11"/>
-        <g fill="white">
-          <circle cx="-35" cy="-4" r="3"/>
-          <circle cx="31" cy="-4" r="3"/>
-        </g>
+      <g class="eyes">
+        <use href="#eye" x="-33"/>
+        <use href="#eye" x="33"/>
       </g>
     </g>
   </defs>
@@ -74,7 +76,7 @@
         <path fill="#e2d1ff" d="M230 153c10-37 33-62 50-49-22-1-36 33-50 49"/>
       </g>
       <use href="#face" transform="translate(153 159)"/>
-      <path class="line" fill="none" d="M137 166q14 19 30 0"/>
+      <path class="line" fill="none" d="M137 167q15 22 31 0"/>
     </g>
   </g>
 
@@ -88,28 +90,36 @@
       <path d="M19 150c-9 5-14 40 1 43" fill="#ff91c9"/>
     </g>
     <use href="#body"/>
-    <g transform="translate(125 152) rotate(3)">
+    <g transform="translate(127 145) rotate(8)">
       <use href="#face"/>
-      <path class="line" fill="#552257" d="M-16 7Q0 11 16 7C15 36-16 36-16 7Z"/>
-      <path fill="#ff87ae" d="M-11 20q10-8 22-1c-4 10-17 10-22 1"/>
+      <path class="line" fill="#552257" d="M-17 7Q0 13 17 7C17 41-17 41-17 7Z"/>
+      <path fill="#ff87ae" d="M-12 21q11-8 24-1c-4 13-19 13-24 1"/>
     </g>
     <g transform="rotate(-9 248 163)">
       <rect class="line" x="211" y="120" width="61" height="91" rx="27" fill="#45267e"/>
       <rect class="line" x="224" y="119" width="59" height="91" rx="29" fill="#7643db"/>
       <ellipse class="line" cx="265" cy="164" rx="27" ry="40" fill="url(#pink)"/>
       <ellipse cx="266" cy="165" rx="17" ry="29" fill="#6935c7"/>
-      <path fill="#eddcff" d="M267 149l-12 19h8l-1 14 14-21h-9Z"/>
+      <!-- The split Riftnet R on the ear cup. -->
+      <g transform="translate(251 145) scale(.3 .4)" fill="#f3eaff">
+        <path fill-rule="evenodd" d="M15 58 24 14h40c18 0 25 10 21 24ZM41 43h17c14 0 17-16 4-16H44Z"/>
+        <path d="M14 65 83 45 69 55 84 86H63L52 58l-10 3-6 25H11Z"/>
+      </g>
       <path fill="#ffedf7" d="M245 149q4-23 23-22-16 4-23 22Z"/>
     </g>
-    <path fill="none" stroke="#2b1857" stroke-width="8" d="M238 195q-7 25-53 14"/>
-    <rect class="line" x="174" y="199" width="29" height="16" rx="8" fill="#7046c1" transform="rotate(9 188 207)"/>
-    <g class="pad">
-      <path class="line" fill="#432572" d="M67 265l11-40q5-20 25-17l10 5h31l11-5q21-2 26 17l12 40c5 21-14 29-26 16l-18-20h-40l-19 20c-11 12-29 5-23-16Z"/>
-      <path fill="#ff78bd" d="M81 226q6-23 31-9h32q21-14 33 8-14-10-28 1h-41q-15-10-27 0Z"/>
-      <path d="M102 240h15m-7-7v14" fill="none" stroke="#d7bbff" stroke-width="6" stroke-linecap="round"/>
-      <circle cx="144" cy="243" r="4" fill="#ff86cd"/>
-      <circle cx="155" cy="235" r="4" fill="#bb97ff"/>
-      <path class="line" fill="url(#lilac)" d="M57 213c-26 7-22 46 11 46 28 0 30-39 3-40m141-2c24 14 7 50-26 44-28-6-20-43 8-39"/>
+    <path fill="none" stroke="#2b1857" stroke-width="8" d="M238 186q-13 18-56 5"/>
+    <rect class="line" x="163" y="181" width="30" height="16" rx="8" fill="#7046c1" transform="rotate(11 178 189)"/>
+    <g transform="rotate(-5 129 240)">
+      <g class="pad">
+        <path class="line" fill="#432572" d="M67 265l11-40q5-20 25-17l10 5h31l11-5q21-2 26 17l12 40c5 21-14 29-26 16l-18-20h-40l-19 20c-11 12-29 5-23-16Z"/>
+        <path fill="#ff78bd" d="M81 226q6-23 31-9h32q21-14 33 8-14-10-28 1h-41q-15-10-27 0Z"/>
+        <path fill="#291747" d="M79 264q14-14 40-12h25q21-2 33 18l-6-3-18-9h-47Z"/>
+        <path d="M102 240h15m-7-7v14" fill="none" stroke="#d7bbff" stroke-width="6" stroke-linecap="round"/>
+        <circle cx="144" cy="243" r="4" fill="#ff86cd"/>
+        <circle cx="155" cy="235" r="4" fill="#bb97ff"/>
+        <path class="line" fill="url(#lilac)" d="M66 211c-33 0-35 47 0 47 30 0 32-35 9-39m138-6c25 15 7 52-26 45-27-6-20-43 8-39"/>
+        <path fill="#b39aef" d="M45 239q18 17 39 5c-8 19-35 13-39-5m129 1q14 15 44-3c-7 22-39 26-44 3"/>
+      </g>
     </g>
   </g>
 </svg>
