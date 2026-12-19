@@ -89,10 +89,3 @@ export async function previewUrl(id: bigint): Promise<string> {
   const { url } = await http<DownloadDto>(`/attachments/${id}/preview`);
   return url;
 }
-
-export function formatSize(bytes: bigint | number): string {
-  const n = Number(bytes);
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  return `${(n / 1024 / 1024).toFixed(1)} MB`;
-}

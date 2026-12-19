@@ -3,6 +3,9 @@ use std::sync::Arc;
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::response::query_result::QueryRowsResult;
+use scylla::serialize::row::SerializeRow;
+use scylla::statement::Consistency;
+use scylla::statement::prepared::PreparedStatement;
 use scylla::value::Row;
 
 const SCHEMA: &[&str] = &[
@@ -45,6 +48,36 @@ pub async fn connect(
         }
     }
     Ok(Arc::new(session))
+}
+
+pub async fn rows(
+    session: &Session,
+    statement: &PreparedStatement,
+    values: impl SerializeRow,
+) -> anyhow::Result<QueryRowsResult> {
+    Ok(session
+        .execute_unpaged(statement, values)
+        .await?
+        .into_rows_result()?)
+}
+
+pub async fn apply(
+    session: &Session,
+    statement: &PreparedStatement,
+    values: impl SerializeRow,
+) -> anyhow::Result<bool> {
+    lwt_applied(&rows(session, statement, values).await?)
+}
+
+pub async fn serial_id(
+    session: &Session,
+    statement: &PreparedStatement,
+    values: impl SerializeRow,
+) -> anyhow::Result<i64> {
+    let mut read = statement.clone();
+    read.set_consistency(Consistency::Serial);
+    let (id,) = rows(session, &read, values).await?.first_row::<(i64,)>()?;
+    Ok(id)
 }
 
 pub fn lwt_applied(reply: &QueryRowsResult) -> anyhow::Result<bool> {

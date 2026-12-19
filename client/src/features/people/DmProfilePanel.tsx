@@ -9,6 +9,8 @@ import { ProfileActions } from "@/features/profile/ProfileCard";
 import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
 import { nameOf, useProfile } from "@/stores/profiles";
+import { useIsBlocked } from "@/stores/safety";
+import { useUi } from "@/stores/ui";
 
 export function DmProfilePanel({
   userId,
@@ -23,7 +25,9 @@ export function DmProfilePanel({
   const activity = useActivityOf(userId);
   const ws = useConnection((s) => s.ws);
   const inCall = useCalls((s) => s.current !== null);
+  const setCallView = useUi((s) => s.setCallView);
   const call = useCalls((s) => s.call);
+  const blocked = useIsBlocked(userId);
 
   return (
     <aside
@@ -61,14 +65,20 @@ export function DmProfilePanel({
           </p>
         )}
         <div className="mt-3 flex gap-1.5">
-          <button
-            type="button"
-            disabled={!ws || inCall}
-            onClick={() => ws && void call(ws, conversationId)}
-            className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-surface-3 text-xs font-medium hover:bg-surface-4 disabled:opacity-50"
-          >
-            <Phone className="size-3.5" /> {inCall ? "In a call" : "Call"}
-          </button>
+          {!blocked && (
+            <button
+              type="button"
+              disabled={!ws || inCall}
+              onClick={() => {
+                if (!ws) return;
+                void call(ws, conversationId);
+                setCallView("split");
+              }}
+              className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-surface-3 text-xs font-medium hover:bg-surface-4 disabled:opacity-50"
+            >
+              <Phone className="size-3.5" /> {inCall ? "In a call" : "Call"}
+            </button>
+          )}
           <ProfileActions userId={userId} message={false} className="contents" />
         </div>
 

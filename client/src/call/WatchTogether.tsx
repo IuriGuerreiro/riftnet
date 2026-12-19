@@ -10,13 +10,12 @@ import {
 
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Popover, PopoverAnchor, PopoverContent } from "@/components/ui/popover";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useNameFor } from "@/features/session/useRealtime";
+import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
 import { useCalls } from "@/stores/calls";
-import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
-import { useUi } from "@/stores/ui";
 import { sendWatch, useWatch, WatchAction, type WatchNotice } from "@/stores/watch";
 
 import { BridgePlayer } from "./watchBridge";
@@ -464,17 +463,11 @@ function StopButton({ className }: { className?: string }) {
 }
 
 function PipBar() {
-  const ws = useConnection((s) => s.ws);
-  const current = useCalls((s) => s.current);
-  const setStageOpen = useUi((s) => s.setStageOpen);
-  const showChat = useUi((s) => s.showChat);
+  const conversationId = useCalls((s) => s.current?.conversationId);
+  const go = useOpenPlace();
   const setPipHidden = useWatch((s) => s.setPipHidden);
   const openStage = () => {
-    if (ws && current) {
-      void useChat.getState().select(ws, current.conversationId);
-      showChat();
-    }
-    setStageOpen(true);
+    if (conversationId !== undefined) go.call(conversationId);
   };
   return (
     <div className="flex items-center gap-1 bg-surface-1 px-3 py-1.5">
@@ -549,24 +542,22 @@ export function WatchButton({ disabled }: { disabled: boolean }) {
         if (!next) setError(null);
       }}
     >
-      <PopoverAnchor asChild>
-        <button
-          type="button"
+      <PopoverTrigger asChild>
+        <Button
+          size="icon-lg"
+          variant="secondary"
           aria-label={label}
           title={label}
           aria-pressed={watching}
           disabled={disabled}
-          onClick={() => setOpen(true)}
           className={cn(
-            "grid h-12 w-12 place-items-center rounded-2xl transition-all duration-150 active:scale-95 disabled:opacity-40",
-            watching
-              ? "bg-white text-ink hover:bg-white/90"
-              : "bg-white/10 text-white hover:bg-white/20",
+            "rounded-xl max-sm:size-8",
+            watching && "bg-brand-fill hover:bg-brand-hover",
           )}
         >
-          <Clapperboard className="size-5" />
-        </button>
-      </PopoverAnchor>
+          <Clapperboard className="size-[18px]" />
+        </Button>
+      </PopoverTrigger>
       <PopoverContent side="top" className="w-80">
         <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-2">
           <p className="text-sm font-semibold">{watching ? "Change video" : "Watch together"}</p>

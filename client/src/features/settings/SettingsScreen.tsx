@@ -1,33 +1,49 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Info, LogOut, type LucideIcon, Mic, Smile, UserRound, X } from "lucide-react";
+import {
+  Bell,
+  Info,
+  KeyRound,
+  LogOut,
+  type LucideIcon,
+  Mic,
+  Smile,
+  UserRound,
+  X,
+} from "lucide-react";
 import { Dialog } from "radix-ui";
 
 import { useLogout } from "@/api/auth";
 import { VoiceSettings } from "@/call/AudioSettings";
 import { Avatar } from "@/components/Avatar";
 import { Wordmark } from "@/components/brand/Wordmark";
+import { IconButton } from "@/components/ui/button";
+import { NotificationSettings } from "@/features/notifications/NotificationSettings";
 import { useNameFor } from "@/features/session/useRealtime";
 import { DesktopUpdateSettings } from "@/features/updates/DesktopUpdates";
 import { cn } from "@/lib/utils";
 import { platform } from "@/platform";
 import { useConnection } from "@/stores/connection";
 
+import { AccountSettings } from "./AccountSettings";
 import { PresenceSettings } from "./PresenceSettings";
 import { ProfileSettings } from "./ProfileSettings";
 
-export type SettingsTab = "Profile" | "Status" | "Voice and audio" | "About";
+export type SettingsTab =
+  "Profile" | "Account" | "Status" | "Notifications" | "Voice and audio" | "About";
 
 const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   [
     "You",
     [
       ["Profile", UserRound],
+      ["Account", KeyRound],
       ["Status", Smile],
     ],
   ],
   [
     "App",
     [
+      ["Notifications", Bell],
       ["Voice and audio", Mic],
       ["About", Info],
     ],
@@ -115,10 +131,8 @@ export function SettingsScreen({
                 <Avatar userId={me?.id} size="xs" />
                 <span className="truncate">{me ? nameFor(me.id) : "You"}</span>
               </button>
-              <button
-                type="button"
-                aria-label="Log out"
-                title="Log out"
+              <IconButton
+                label="Log out"
                 onClick={() => {
                   disconnect();
                   logout.mutate(undefined, { onSettled: () => void navigate({ to: "/login" }) });
@@ -126,7 +140,7 @@ export function SettingsScreen({
                 className="grid size-8 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-surface-2 hover:text-destructive"
               >
                 <LogOut className="size-4" />
-              </button>
+              </IconButton>
             </div>
           </nav>
           <div className="flex min-w-0 flex-1 flex-col">
@@ -146,7 +160,9 @@ export function SettingsScreen({
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
               <div className="mx-auto max-w-3xl">
                 {tab === "Profile" && me && <ProfileSettings myId={me.id.toString()} />}
+                {tab === "Account" && <AccountSettings />}
                 {tab === "Status" && <PresenceSettings />}
+                {tab === "Notifications" && <NotificationSettings />}
                 {tab === "Voice and audio" && <VoiceSettings />}
                 {tab === "About" && <About />}
               </div>

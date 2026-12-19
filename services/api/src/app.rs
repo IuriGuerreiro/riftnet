@@ -9,6 +9,7 @@ use metrics_exporter_prometheus::PrometheusHandle;
 use tower_http::cors::CorsLayer;
 
 use crate::common::events::{EventBus, NatsEventBus};
+use crate::common::mailer::{LogMailer, Mailer, SmtpMailer};
 use crate::common::middleware::http_metrics;
 use crate::common::middleware::rate_limit::RateLimiter;
 use crate::common::shutdown::Shutdown;
@@ -17,7 +18,10 @@ use crate::common::user_limits::{SocketSlots, UserLimiter};
 use crate::config::Config;
 use crate::features::attachments::repository::PgAttachmentRepo;
 use crate::features::attachments::service::{AttachmentService, Limits};
-use crate::features::auth::identity::ZitadelClient;
+use crate::features::auth::oauth::{Provider, ProviderKind};
+use crate::features::auth::oauth_repo::PgOAuthRepo;
+use crate::features::auth::oauth_service::OAuthService;
+use crate::features::auth::passwords::Passwords;
 use crate::features::auth::repository::PgAuthRepo;
 use crate::features::auth::service::AuthService;
 use crate::features::auth::tokens::TokenService;
@@ -25,7 +29,6 @@ use crate::features::bots::repository::PgBotRepo;
 use crate::features::bots::service::BotService;
 use crate::features::calls::media::NatsMediaClient;
 use crate::features::calls::service::CallService;
-use crate::features::calls::store::MemoryCallStore;
 use crate::features::conversations::repository::{
     ConversationRepo, ReadStateRepo, ScyllaConversationRepo,
 };
@@ -38,6 +41,8 @@ use crate::features::messages::service::MessageService;
 use crate::features::presence::repository::PgPreferenceRepository;
 use crate::features::presence::service::PresenceService;
 use crate::features::presence::store::RedisPresenceStore;
+use crate::features::safety::repository::{BlockRepo, PgBlockRepo, PgReportRepo};
+use crate::features::safety::service::SafetyService;
 use crate::features::servers::channel_service::ChannelMessageService;
 use crate::features::servers::repository::PgServerRepo;
 use crate::features::servers::service::ServerService;
@@ -45,7 +50,7 @@ use crate::features::settings::{self, SettingsService};
 use crate::features::typing::service::TypingService;
 use crate::features::users::repository::{PgUserRepo, UserRepo};
 use crate::features::users::service::UserService;
-use crate::features::{attachments, auth, bots, friends, gateway, health, servers, users};
+use crate::features::{attachments, auth, bots, friends, gateway, health, safety, servers, users};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -56,9 +61,11 @@ pub struct AppState {
     pub channel_messages: Arc<ChannelMessageService>,
     pub attachments: Arc<AttachmentService>,
     pub auth: Arc<AuthService>,
+    pub oauth: Arc<OAuthService>,
     pub users: Arc<UserService>,
     pub conversations: Arc<ConversationService>,
     pub friends: Arc<FriendService>,
+    pub safety: Arc<SafetyService>,
     pub messages: Arc<MessageService>,
     pub calls: Arc<CallService>,
     pub presence: Arc<PresenceService>,
@@ -95,11 +102,16 @@ pub async fn build(
 
     let user_repo: Arc<dyn UserRepo> = Arc::new(PgUserRepo::new(pool.clone()));
     let auth_repo = Arc::new(PgAuthRepo::new(pool.clone()));
-    let identity = Arc::new(ZitadelClient::new(
-        &config.zitadel_url,
-        &config.zitadel_pat,
-        config.auth_concurrency,
-    ));
+    let passwords = Arc::new(Passwords::new(config.auth_concurrency));
+    let mailer: Arc<dyn Mailer> = match &config.smtp_url {
+        Some(url) => Arc::new(SmtpMailer::new(url, &config.mail_from)?),
+        None => {
+            tracing::warn!("SMTP_URL unset: emails are not sent");
+            Arc::new(LogMailer {
+                show_body: !config.is_production(),
+            })
+        }
+    };
 
     let scylla_conversations = Arc::new(ScyllaConversationRepo::new(scylla.clone()).await?);
     let conversation_repo: Arc<dyn ConversationRepo> = scylla_conversations.clone();
@@ -107,6 +119,7 @@ pub async fn build(
     let message_repo = Arc::new(ScyllaMessageRepo::new(scylla.clone()).await?);
     let reaction_repo = Arc::new(ScyllaReactionRepo::new(scylla).await?);
     let friend_repo = Arc::new(PgFriendRepo::new(pool.clone()));
+    let block_repo: Arc<dyn BlockRepo> = Arc::new(PgBlockRepo::new(pool.clone()));
     let user_limits = UserLimiter::new(redis.clone(), config.rate_limits);
     let socket_slots = SocketSlots::new(
         redis.clone(),
@@ -136,6 +149,7 @@ pub async fn build(
     let attachment_service = Arc::new(AttachmentService::new(
         Arc::new(PgAttachmentRepo::new(pool.clone())),
         conversation_repo.clone(),
+        block_repo.clone(),
         file_store.clone(),
         ids.clone(),
         Limits {
@@ -150,11 +164,12 @@ pub async fn build(
 
     let media = Arc::new(NatsMediaClient::connect(&config.nats_url).await?);
     let calls = Arc::new(CallService::new(
-        Arc::new(MemoryCallStore::default()),
         conversation_repo.clone(),
+        block_repo.clone(),
         media.clone(),
         events.clone(),
         ids.clone(),
+        config.h264,
     ));
     {
         let calls = calls.clone();
@@ -166,6 +181,31 @@ pub async fn build(
             .await?;
     }
 
+    let friend_service = Arc::new(FriendService::new(
+        friend_repo.clone(),
+        user_repo.clone(),
+        block_repo.clone(),
+        events.clone(),
+    ));
+
+    let presence = Arc::new(PresenceService::new(
+        presence_store,
+        Arc::new(PgPreferenceRepository::new(pool.clone())),
+        friend_repo.clone(),
+        conversation_repo.clone(),
+        block_repo.clone(),
+        events.clone(),
+    ));
+
+    let auth = Arc::new(AuthService::new(
+        passwords,
+        user_repo.clone(),
+        auth_repo,
+        tokens.clone(),
+        ids.clone(),
+        events.clone(),
+        mailer,
+    ));
     let state = AppState {
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
@@ -188,18 +228,25 @@ pub async fn build(
             ids.clone(),
         )),
         attachments: attachment_service.clone(),
-        auth: Arc::new(AuthService::new(
-            identity,
-            user_repo.clone(),
-            auth_repo,
-            tokens.clone(),
+        auth: auth.clone(),
+        oauth: Arc::new(OAuthService::new(
+            config
+                .google
+                .clone()
+                .map(|c| Provider::new(ProviderKind::Google, c))
+                .into_iter()
+                .collect(),
+            Arc::new(PgOAuthRepo::new(pool.clone())),
+            auth,
             ids.clone(),
-            events.clone(),
+            &config.api_public_url,
+            &config.cors_origins,
         )),
         messages: Arc::new(MessageService::new(
             message_repo.clone(),
             reaction_repo,
             conversation_repo.clone(),
+            block_repo.clone(),
             events.clone(),
             ids.clone(),
             attachment_service.clone(),
@@ -207,36 +254,41 @@ pub async fn build(
         conversations: Arc::new(ConversationService::new(
             conversation_repo.clone(),
             read_state_repo,
-            message_repo,
+            message_repo.clone(),
             user_repo.clone(),
+            block_repo.clone(),
             events.clone(),
             ids.clone(),
             calls.clone(),
         )),
         typing: Arc::new(TypingService::new(
             conversation_repo.clone(),
+            block_repo.clone(),
             events.clone(),
         )),
-        calls,
-        presence: Arc::new(PresenceService::new(
-            presence_store,
-            Arc::new(PgPreferenceRepository::new(pool.clone())),
-            friend_repo.clone(),
-            conversation_repo.clone(),
-            events.clone(),
-        )),
+        calls: calls.clone(),
+        presence: presence.clone(),
         users: Arc::new(UserService::new(
             user_repo.clone(),
             file_store,
-            friend_repo.clone(),
-            conversation_repo.clone(),
-            events.clone(),
-        )),
-        friends: Arc::new(FriendService::new(
             friend_repo,
-            user_repo.clone(),
+            conversation_repo.clone(),
+            block_repo.clone(),
             events.clone(),
         )),
+        safety: Arc::new(SafetyService::new(
+            block_repo,
+            Arc::new(PgReportRepo::new(pool.clone())),
+            user_repo.clone(),
+            conversation_repo.clone(),
+            message_repo,
+            friend_service.clone(),
+            calls,
+            presence,
+            events.clone(),
+            ids.clone(),
+        )),
+        friends: friend_service,
         tokens,
         limiter: Arc::new(RateLimiter::new(config.rate_limits)),
         user_limits,
@@ -274,6 +326,7 @@ pub async fn build(
         .merge(users::routes())
         .merge(settings::routes())
         .merge(friends::routes())
+        .merge(safety::routes())
         .merge(servers::routes())
         .merge(attachments::routes())
         .merge(embeds::routes())

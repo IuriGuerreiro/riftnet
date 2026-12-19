@@ -1,4 +1,3 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
@@ -9,7 +8,13 @@ import {
   useAudioSettings,
 } from "../call/audioPreferences";
 import { CallPlayback, captureMicrophone, type Microphone } from "../call/callAudio";
+import { useClips } from "../call/clips";
+import { DirectLink, type DirectState } from "../call/directLink";
+import { type Slot, SLOTS, stunServer } from "../call/directSdp";
+import { attachLaser, detachLaser } from "../call/laser";
+import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
+import type { NetworkTestState } from "../call/networkTest";
 import {
   decodeTagged,
   encodeInput,
@@ -21,21 +26,22 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
+import { StreamTuner } from "../call/streamTuner";
+import { suppressionNotice } from "../call/suppression";
+import type { Profile } from "../call/videoCodec";
+import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
+import { leveledVolume, VoiceLeveler } from "../call/voiceLeveler";
 import {
   type Call,
-  CallAcceptSchema,
   CallControlAction,
-  CallControlSchema,
-  CallDeclineSchema,
-  CallJoinSchema,
-  CallLeaveSchema,
-  CallScreenShareSchema,
-  CallStartSchema,
+  CallH264,
+  CallP2pAction,
+  CallSdpKind,
   CallState,
 } from "../gen/v1/calls_pb";
 import type { Envelope } from "../gen/v1/envelope_pb";
-import { JoinFriendCallSchema } from "../gen/v1/presence_pb";
 import { platform } from "../platform";
+import { invoke, listen } from "../platform/desktop";
 
 interface CallsState {
   current: Call | null;
@@ -50,6 +56,8 @@ interface CallsState {
   toggleDeafen: () => void;
   sharing: boolean;
   remoteScreen: MediaStream | null;
+  direct: DirectState;
+  networkTest: NetworkTestState;
   error: string | null;
   hostArmedFor: bigint | null;
 
@@ -68,6 +76,7 @@ interface CallsState {
     approval: { monitor: Rect; warningAcknowledged: true } | null,
   ) => Promise<void>;
   revokeControl: (ws: WsClient) => Promise<void>;
+  toggleLaser: (ws: WsClient) => Promise<void>;
 }
 
 let pc: RTCPeerConnection | null = null;
@@ -87,24 +96,40 @@ let screenAudioSender: RTCRtpSender | null = null;
 let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
+let onAir: MediaStream | null = null;
+const streamTuner = new StreamTuner();
+const PLAYABLE: Partial<Record<CallH264, Profile[]>> = {
+  [CallH264.NONE]: [],
+  [CallH264.MAIN]: ["main"],
+  [CallH264.HIGH]: ["high", "main"],
+};
+let direct: DirectLink | null = null;
+let directScreen: MediaStream | null = null;
+let stun: string | undefined;
 let me: bigint | undefined;
 let inputCh: RTCDataChannel | null = null;
 let moveCh: RTCDataChannel | null = null;
 let screenSize = { width: 0, height: 0 };
+let shareControllable = false;
+let laserOn = true;
 const host: HostState = { armed: null, seen: new Set() };
 let armedController: bigint | null = null;
 let hostSupported: Promise<boolean> | null = null;
 let unlistenHotkey: (() => void) | null = null;
+let attachGen = 0;
 let liveWs: WsClient | null = null;
 const legacyVoice = new CallPlayback();
 const voices = new Map<bigint, RemoteAudio>();
 const streamAudio = new Map<bigint, RemoteAudio>();
+const directVoices = new Map<bigint, RemoteAudio>();
+const directStreams = new Map<bigint, RemoteAudio>();
 interface RemoteAudio {
   playback: CallPlayback;
   lastSpeech: number;
-  normalization: number;
+  leveler: VoiceLeveler;
 }
 let audioPollTimer = 0;
+let lastPlaybackUpdate = 0;
 let modernAudio = false;
 
 const audioSignal = "call-audio-v1";
@@ -114,24 +139,44 @@ export function peerConnection() {
   return pc;
 }
 
+export function mediaConnection() {
+  return direct?.live ? direct.pc : pc;
+}
+
+export function voiceReceiver(userId: bigint) {
+  return pc?.getReceivers().find(({ track }) => {
+    const identity = remoteTrackId.exec(track.id);
+    return (
+      track.readyState === "live" && identity?.[1] === "voice" && identity[2] === userId.toString()
+    );
+  });
+}
+
 export function activeAudioDevices() {
   return {
     input: mic?.input.label,
   };
 }
 
+export function localScreen() {
+  return screen;
+}
+
+export function localScreenTrack(): MediaStreamTrack | null {
+  return localScreen()?.getVideoTracks()[0] ?? null;
+}
+
 export function myId() {
   return me;
 }
 
-async function tauri<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
+async function desktop<T>(cmd: string, args?: Record<string, unknown>): Promise<T | null> {
   if (platform.kind !== "desktop") return null;
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<T>(cmd, args);
+  return (await invoke(cmd, args)) as T;
 }
 
 function canHost(): Promise<boolean> {
-  hostSupported ??= tauri<boolean>("share_play_supported")
+  hostSupported ??= desktop<boolean>("share_play_supported")
     .then((ok) => ok === true)
     .catch(() => false);
   return hostSupported;
@@ -147,7 +192,7 @@ export function sendInput(e: InputEvent) {
 }
 
 export function listMonitors(): Promise<{ monitors: MonitorInfo[]; suggested: number | null }> {
-  return tauri<{ monitors: MonitorInfo[]; suggested: number | null }>("share_play_monitors", {
+  return desktop<{ monitors: MonitorInfo[]; suggested: number | null }>("share_play_monitors", {
     ...screenSize,
   }).then((r) => r ?? { monitors: [], suggested: null });
 }
@@ -156,7 +201,7 @@ function disarm() {
   host.armed = null;
   armedController = null;
   useCalls.setState({ hostArmedFor: null });
-  void tauri("share_play_revoke").catch((e: unknown) => console.warn("share play", e));
+  void desktop("share_play_revoke").catch((e: unknown) => console.warn("share play", e));
 }
 
 function syncHost(call: Call | null, sharing: boolean) {
@@ -171,7 +216,7 @@ function syncHost(call: Call | null, sharing: boolean) {
     host.armed = step.grantId;
     armedController = step.controllerId;
     useCalls.setState({ hostArmedFor: step.controllerId });
-    tauri("share_play_arm", {
+    desktop("share_play_arm", {
       grantId: step.grantId.toString(),
       controllerId: step.controllerId.toString(),
       requestId: step.requestId.toString(),
@@ -202,7 +247,7 @@ function onRemoteInput(data: unknown, lossy: boolean) {
     return;
   }
   // INVARIANT: the Rust side checks the grant again before touching the OS.
-  void tauri("share_play_input", {
+  void desktop("share_play_input", {
     sender: msg.sender.toString(),
     grantId: msg.grantId.toString(),
     lossy,
@@ -210,19 +255,35 @@ function onRemoteInput(data: unknown, lossy: boolean) {
   }).catch(() => {});
 }
 
-function hangUpMedia() {
+const idleMedia = {
+  current: null,
+  joined: false,
+  sharing: false,
+  remoteScreen: null,
+  deafened: false,
+  audioError: null,
+  audioStatus: null,
+  speaking: [],
+};
+
+function hangUp(error?: string) {
+  useClips.getState().reset();
   disarm();
   inputCh = moveCh = null;
+  detachLaser();
   mediaGeneration++;
   stopVoiceActivation?.();
   stopVoiceActivation = undefined;
   stopShortcutEvents?.();
   stopShortcutEvents = undefined;
   resetPushToTalk();
+  closeDirect();
+  streamTuner.stop();
   pc?.close();
   mic?.close();
   for (const t of screen?.getTracks() ?? []) t.stop();
-  pc = mic = micSender = screen = screenIn = null;
+  pc = mic = micSender = screen = screenIn = onAir = null;
+  stun = undefined;
   videoSender = screenAudioSender = null;
   legacyVoice.close();
   for (const tracks of [voices, streamAudio]) {
@@ -232,7 +293,7 @@ function hangUpMedia() {
   window.clearInterval(audioPollTimer);
   modernAudio = false;
   updateShortcut();
-  useCalls.setState({ deafened: false, audioError: null, audioStatus: null, speaking: [] });
+  useCalls.setState({ ...idleMedia, ...(error === undefined ? { muted: false } : { error }) });
 }
 
 export const useCalls = create<CallsState>((set, get) => {
@@ -257,7 +318,7 @@ export const useCalls = create<CallsState>((set, get) => {
     updateShortcut();
     const latest = useAudioSettings.getState();
     if (captureChanged(prefs, latest)) refreshMicrophone();
-    else if (mic.gain) mic.gain.gain.value = latest.inputVolume / 100;
+    else mic.setVolume(latest.inputVolume);
     videoSender = pc.addTransceiver("video", { direction: "sendrecv" }).sender;
     inputCh = pc.createDataChannel(RELIABLE, { ordered: true });
     moveCh = pc.createDataChannel(LATEST, { ordered: false, maxRetransmits: 0 });
@@ -267,6 +328,10 @@ export const useCalls = create<CallsState>((set, get) => {
       ch.onmessage = (e: MessageEvent) => onRemoteInput(e.data, lossy);
       ch.onclose = () => hostLost("Remote control ended: connection lost");
     }
+    attachLaser(connection.createDataChannel(LASER, { ordered: false, maxRetransmits: 0 }), () => ({
+      call: pc === connection ? get().current : null,
+      me,
+    }));
     const audioChannel = connection.createDataChannel(audioSignal);
     audioChannel.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== "string" || pc !== connection) return;
@@ -291,32 +356,22 @@ export const useCalls = create<CallsState>((set, get) => {
       if (state === "disconnected" || state === "failed" || state === "closed")
         hostLost("Remote control ended: connection lost");
       if (state === "connected") set({ joined: true });
+      if (state === "disconnected") set({ joined: false });
       if (state === "failed") set({ error: "Audio connection failed", joined: false });
     };
     const offer = await pc.createOffer();
     offer.sdp = offer.sdp?.replace(/(a=fmtp:111 [^\r\n]*)/, "$1;usedtx=1;maxaveragebitrate=64000");
     await pc.setLocalDescription(offer);
 
-    const reply = await ws.request(
+    const sdpOffer = offer.sdp ?? "";
+    const reply =
       target.kind === "friend"
-        ? {
-            case: "joinFriendCall",
-            value: createProto(JoinFriendCallSchema, {
-              friendId: target.id,
-              sdpOffer: offer.sdp ?? "",
-            }),
-          }
-        : {
-            case: "callJoin",
-            value: createProto(CallJoinSchema, {
-              callId: target.call.id,
-              sdpOffer: offer.sdp ?? "",
-            }),
-          },
-    );
+        ? await ws.request("joinFriendCall", { friendId: target.id, sdpOffer })
+        : await ws.request("callJoin", { callId: target.call.id, sdpOffer });
     if (reply.case !== "callJoined") throw new Error("Could not join the call");
     if (pc !== connection) return;
     await connection.setRemoteDescription({ type: "answer", sdp: reply.value.sdpAnswer });
+    stun = stunServer(reply.value.sdpAnswer);
     if (pc !== connection) return;
     const joinedCall = reply.value.call ?? (target.kind === "friend" ? null : target.call);
     const known = get().current;
@@ -326,31 +381,24 @@ export const useCalls = create<CallsState>((set, get) => {
     updatePlayback();
   }
 
-  function showScreen(call: Call | null) {
-    const other = call?.sharingUserIds.some((id) => id !== me) ?? false;
-    const remoteScreen = other ? screenIn : null;
-    if (get().remoteScreen !== remoteScreen) set({ remoteScreen });
-  }
-
   async function announceShare(ws: WsClient, sharing: boolean, controllable = false) {
     const call = get().current;
     if (!call) return;
-    await ws.request({
-      case: "callScreenShare",
-      value: createProto(CallScreenShareSchema, { callId: call.id, sharing, controllable }),
+    await ws.request("callScreenShare", {
+      callId: call.id,
+      sharing,
+      controllable,
+      laser: sharing && laserOn,
     });
   }
 
   async function stopShare(ws: WsClient) {
+    useClips.getState().reset();
     for (const t of screen?.getTracks() ?? []) t.stop();
-    screen = null;
+    screen = onAir = null;
     set({ sharing: false });
-    syncHost(get().current, false);
-    await Promise.allSettled([
-      videoSender?.replaceTrack(null),
-      screenAudioSender?.replaceTrack(null),
-      announceShare(ws, false),
-    ]);
+    disarm();
+    await Promise.allSettled([routeMedia(), announceShare(ws, false)]);
   }
 
   async function run(fn: () => Promise<void>) {
@@ -358,14 +406,7 @@ export const useCalls = create<CallsState>((set, get) => {
       set({ error: null });
       await fn();
     } catch (e) {
-      hangUpMedia();
-      set({
-        current: null,
-        joined: false,
-        sharing: false,
-        remoteScreen: null,
-        error: e instanceof Error ? e.message : String(e),
-      });
+      hangUp(e instanceof Error ? e.message : String(e));
     }
   }
 
@@ -378,7 +419,6 @@ export const useCalls = create<CallsState>((set, get) => {
       case "callUpdated": {
         const call = p.value.call;
         if (!call) break;
-        // INVARIANT: pushes can arrive out of order; an older revision must not undo a newer one.
         if (current?.id === call.id && call.revision < current.revision) break;
         if (current?.id === call.id) {
           set({ current: call });
@@ -394,11 +434,14 @@ export const useCalls = create<CallsState>((set, get) => {
           set({ incoming: null });
         break;
       }
+      case "callP2pSignal": {
+        const { callId, requestId, attempt, kind, sdp } = p.value;
+        if (current?.id === callId && direct?.requestId === requestId)
+          void direct.receive(attempt, kind === CallSdpKind.OFFER ? "offer" : "answer", sdp);
+        break;
+      }
       case "callEnded":
-        if (current?.id === p.value.callId) {
-          hangUpMedia();
-          set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        }
+        if (current?.id === p.value.callId) hangUp();
         if (incoming?.id === p.value.callId) set({ incoming: null });
         break;
       default:
@@ -410,10 +453,7 @@ export const useCalls = create<CallsState>((set, get) => {
     const call = get().current;
     if (!call) return;
     try {
-      const reply = await ws.request({
-        case: "callControl",
-        value: createProto(CallControlSchema, { callId: call.id, action, userId, requestId }),
-      });
+      const reply = await ws.request("callControl", { callId: call.id, action, userId, requestId });
       const now = get().current;
       if (
         reply.case === "callResult" &&
@@ -431,21 +471,16 @@ export const useCalls = create<CallsState>((set, get) => {
   }
 
   return {
-    current: null,
+    ...idleMedia,
     incoming: null,
-    joined: false,
     muted: false,
-    deafened: false,
-    audioError: null,
-    audioStatus: null,
     shortcutStatus: null,
-    speaking: [],
     toggleDeafen: () => {
       set(({ deafened }) => ({ deafened: !deafened }));
       syncMicrophoneMute();
     },
-    sharing: false,
-    remoteScreen: null,
+    direct: "off",
+    networkTest: { step: "idle" },
     error: null,
     hostArmedFor: null,
 
@@ -461,12 +496,13 @@ export const useCalls = create<CallsState>((set, get) => {
       if (platform.kind === "desktop") {
         unlistenHotkey?.();
         unlistenHotkey = null;
-        void import("@tauri-apps/api/event").then(async ({ listen }) => {
-          const off = await listen("share-play://revoked", () => {
-            hostLost("Remote control ended");
-            void get().revokeControl(ws);
-          });
-          unlistenHotkey = off;
+        const gen = ++attachGen;
+        void listen("share-play://revoked", () => {
+          if (host.armed === null) void get().revokeControl(ws);
+          else hostLost("Remote control ended");
+        }).then((off) => {
+          if (gen === attachGen) unlistenHotkey = off;
+          else off();
         });
       }
       const chatPush = ws.onPush;
@@ -474,24 +510,12 @@ export const useCalls = create<CallsState>((set, get) => {
         onPush(p, myId);
         chatPush(p);
       };
-      if (get().current) {
-        hangUpMedia();
-        set({
-          current: null,
-          joined: false,
-          sharing: false,
-          remoteScreen: null,
-          error: "Disconnected from the call",
-        });
-      }
+      if (get().current) hangUp("Disconnected from the call");
     },
 
     call: (ws, conversationId) =>
       run(async () => {
-        const reply = await ws.request({
-          case: "callStart",
-          value: createProto(CallStartSchema, { conversationId }),
-        });
+        const reply = await ws.request("callStart", { conversationId });
         if (reply.case !== "callResult" || !reply.value.call)
           throw new Error("Could not start the call");
         set(({ incoming }) => ({
@@ -517,10 +541,7 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null, current: call });
-        await ws.request({
-          case: "callAccept",
-          value: createProto(CallAcceptSchema, { callId: call.id }),
-        });
+        await ws.request("callAccept", { callId: call.id });
         await join(ws, { kind: "call", call });
       }),
 
@@ -529,22 +550,14 @@ export const useCalls = create<CallsState>((set, get) => {
         const call = get().incoming;
         if (!call) return;
         set({ incoming: null });
-        await ws.request({
-          case: "callDecline",
-          value: createProto(CallDeclineSchema, { callId: call.id }),
-        });
+        await ws.request("callDecline", { callId: call.id });
       }),
 
     leave: (ws) =>
       run(async () => {
         const call = get().current;
-        hangUpMedia();
-        set({ current: null, joined: false, muted: false, sharing: false, remoteScreen: null });
-        if (call)
-          await ws.request({
-            case: "callLeave",
-            value: createProto(CallLeaveSchema, { callId: call.id }),
-          });
+        hangUp();
+        if (call) await ws.request("callLeave", { callId: call.id });
       }),
 
     toggleMute: () => {
@@ -572,17 +585,12 @@ export const useCalls = create<CallsState>((set, get) => {
       } finally {
         picking = false;
       }
-      if (videoSender !== sender) {
+      const track = picked.getVideoTracks()[0];
+      if (videoSender !== sender || !track) {
         for (const t of picked.getTracks()) t.stop();
         return;
       }
       screen = picked;
-      const track = picked.getVideoTracks()[0];
-      if (!track) {
-        for (const t of picked.getTracks()) t.stop();
-        screen = null;
-        return;
-      }
       const audio = picked.getAudioTracks()[0];
       set({
         audioError:
@@ -593,16 +601,15 @@ export const useCalls = create<CallsState>((set, get) => {
       const settings = track.getSettings();
       screenSize = { width: settings.width ?? 0, height: settings.height ?? 0 };
       const controllable = settings.displaySurface === "monitor" && (await canHost());
+      shareControllable = controllable;
       track.contentHint = "detail";
       track.onended = () => void stopShare(ws);
       if (pc === null || videoSender !== sender || screen !== picked) return;
       try {
         await announceShare(ws, true, controllable);
         if (screen !== picked || videoSender !== sender) return;
-        await Promise.all([
-          sender.replaceTrack(track),
-          screenAudioSender?.replaceTrack(audio ?? null),
-        ]);
+        onAir = picked;
+        await routeMedia();
       } catch {
         await stopShare(ws);
         set({
@@ -612,13 +619,6 @@ export const useCalls = create<CallsState>((set, get) => {
         return;
       }
       if (screen !== picked) return;
-      const params = sender.getParameters();
-      const encoding = params.encodings[0] ?? {};
-      encoding.maxBitrate = 8_000_000;
-      encoding.maxFramerate = 60;
-      params.encodings = [encoding, ...params.encodings.slice(1)];
-      params.degradationPreference = "maintain-framerate";
-      await sender.setParameters(params).catch((e: unknown) => console.warn("setParameters", e));
       set({ sharing: true });
     },
 
@@ -629,7 +629,7 @@ export const useCalls = create<CallsState>((set, get) => {
       if (!c || c.hostId !== me || c.granted || c.requestId !== requestId) return;
       if (approval) {
         try {
-          await tauri("share_play_approve", {
+          await desktop("share_play_approve", {
             controllerId: c.controllerId.toString(),
             requestId: requestId.toString(),
             ...approval,
@@ -650,6 +650,13 @@ export const useCalls = create<CallsState>((set, get) => {
       );
     },
 
+    toggleLaser: async (ws) => {
+      const call = get().current;
+      if (!get().sharing || !call || me === undefined) return;
+      laserOn = !call.laserUserIds.includes(me);
+      await announceShare(ws, true, shareControllable);
+    },
+
     revokeControl: async (ws) => {
       if (host.armed !== null) disarm();
       if (get().current?.control) await sendControl(ws, CallControlAction.REVOKE);
@@ -657,11 +664,92 @@ export const useCalls = create<CallsState>((set, get) => {
   };
 });
 
-export { CallState };
+export { CallP2pAction, CallState };
+
+export async function sendP2p(ws: WsClient, callId: bigint, action: CallP2pAction, requestId = 0n) {
+  try {
+    await ws.request("callP2p", { callId, action, requestId });
+  } catch (e) {
+    if (useCalls.getState().current?.id === callId)
+      useCalls.setState({ error: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+export function testNetwork() {
+  direct?.testNetwork();
+}
+
+function showScreen(call: Call | null) {
+  const other = call?.sharingUserIds.some((id) => id !== me) ?? false;
+  const remoteScreen = other ? (direct?.receiving ? directScreen : screenIn) : null;
+  if (useCalls.getState().remoteScreen !== remoteScreen) useCalls.setState({ remoteScreen });
+}
+
+function syncDirect(call: Call | null) {
+  const agreed = pc && call?.p2p?.accepted ? call.p2p : undefined;
+  if (direct?.requestId === agreed?.requestId) return;
+  closeDirect();
+  const friend = call?.participantIds.find((id) => id !== me);
+  if (call && agreed && friend !== undefined) {
+    const { requestId, requesterId } = agreed;
+    direct = new DirectLink(requestId, requesterId === me, stun, {
+      signal: async (attempt, kind, sdp) => {
+        await liveWs?.request("callP2pSignal", {
+          callId: call.id,
+          requestId,
+          attempt,
+          kind: kind === "offer" ? CallSdpKind.OFFER : CallSdpKind.ANSWER,
+          sdp,
+        });
+      },
+      track: (slot, track) => {
+        if (slot === "video") directScreen = new MediaStream([track]);
+        else addSource(slot === "voice" ? directVoices : directStreams, friend, track);
+      },
+      changed: () => directChanged(),
+      tested: (networkTest) => useCalls.setState({ networkTest }),
+    });
+  }
+  directChanged();
+}
+
+function directChanged() {
+  useCalls.setState({ direct: direct?.state ?? "off" });
+  showScreen(useCalls.getState().current);
+  routeMedia().catch((e: unknown) => console.warn("direct link", e));
+}
+
+function closeDirect() {
+  direct?.close();
+  direct = directScreen = null;
+  for (const sources of [directVoices, directStreams]) {
+    for (const source of sources.values()) source.playback.close();
+    sources.clear();
+  }
+  useCalls.setState({ direct: "off" });
+}
+
+// INVARIANT: only one link carries our media, and each call sets every sender, so the last call wins.
+async function routeMedia() {
+  const server = { voice: micSender, video: videoSender, stream: screenAudioSender };
+  const [active, idle] = direct?.live ? [direct.senders, server] : [server, direct?.senders];
+  const tracks: Record<Slot, MediaStreamTrack | null | undefined> = {
+    voice: mic?.track,
+    video: onAir?.getVideoTracks()[0],
+    stream: onAir?.getAudioTracks()[0],
+  };
+  if (active.video && tracks.video) streamTuner.begin(active.video, tracks.video);
+  else streamTuner.stop();
+  const sent = SLOTS.map(async (slot) => active[slot]?.replaceTrack(tracks[slot] ?? null));
+  for (const slot of SLOTS) idle?.[slot]?.replaceTrack(null).catch(() => {});
+  await Promise.all(sent);
+}
 
 function syncMicrophoneMute() {
   const { muted, deafened } = useCalls.getState();
-  if (mic) mic.track.enabled = microphoneEnabled(muted, deafened);
+  if (!mic) return;
+  mic.track.enabled = microphoneEnabled(muted, deafened);
+  if (!mic.track.enabled) mic.lastSpeech = undefined;
 }
 
 async function answerAudioOffer(
@@ -714,13 +802,15 @@ function attachRemoteAudio(track: MediaStreamTrack) {
   }
   modernAudio = true;
   legacyVoice.close();
-  const user = BigInt(id);
-  const sources = identity[1] === "voice" ? voices : streamAudio;
+  addSource(identity[1] === "voice" ? voices : streamAudio, BigInt(id), track);
+}
+
+function addSource(sources: Map<bigint, RemoteAudio>, user: bigint, track: MediaStreamTrack) {
   sources.get(user)?.playback.close();
   const source: RemoteAudio = {
     playback: new CallPlayback(),
     lastSpeech: -Infinity,
-    normalization: 1,
+    leveler: new VoiceLeveler(),
   };
   sources.set(user, source);
   updatePlayback();
@@ -743,41 +833,49 @@ function updatePlayback() {
     current?.participantIds.find((id) => id !== me) ??
     (current?.callerId !== me ? current?.callerId : undefined);
   const voiceVolume = !deafened ? prefs.voiceVolume / 100 : 0;
-  const legacyVolume =
-    current && current.participantIds.length <= 2 && !isParticipantMuted(prefs, peer)
-      ? (voiceVolume * participantVolume(prefs, peer)) / 100
-      : 0;
+  const gain = (id: bigint | undefined) =>
+    isParticipantMuted(prefs, id) ? 0 : (voiceVolume * participantVolume(prefs, id)) / 100;
+  const legacyVolume = current && current.participantIds.length <= 2 ? gain(peer) : 0;
   legacyVoice.configure(legacyVolume, prefs.outputId);
+  const { people: eqPeople } = useVoiceEq.getState();
+  legacyVoice.setEq(voiceEqFor(eqPeople, peer));
 
   const active: bigint[] = [];
   const now = performance.now();
-  for (const [id, source] of voices) {
+  const elapsed = (now - lastPlaybackUpdate) / 1000;
+  lastPlaybackUpdate = now;
+  for (const [id, source] of [...voices, ...directVoices]) {
     const present = current?.participantIds.includes(id) ?? false;
-    const volume =
-      present && !isParticipantMuted(prefs, id)
-        ? (voiceVolume * participantVolume(prefs, id)) / 100
-        : 0;
-    const level = source.playback.level();
-    if (present && level >= 0.016) {
-      source.lastSpeech = now;
-      const target = Math.min(2, Math.max(0.55, 0.08 / level));
-      source.normalization += (target - source.normalization) * 0.12;
-    }
-    if (volume > 0 && now - source.lastSpeech < 240) active.push(id);
+    const volume = present ? gain(id) : 0;
+    const { rms, peak } = source.playback.levels();
+    if (present) source.leveler.update(rms, peak, elapsed, volume);
+    if (present && rms >= 0.016) source.lastSpeech = now;
+    if (volume > 0 && now - source.lastSpeech < 240 && !active.includes(id)) active.push(id);
     source.playback.configure(
-      volume * (prefs.normalizeVoices ? source.normalization : 1),
+      leveledVolume(volume, source.leveler, prefs.normalizeVoices),
       prefs.outputId,
     );
+    source.playback.setEq(voiceEqFor(eqPeople, id));
   }
   const selected = current?.sharingUserIds.find((id) => id !== me);
   const ducking = prefs.duckStreams && active.length > 0 ? 0.3 : 1;
-  for (const [id, source] of streamAudio) {
+  for (const [id, source] of [...streamAudio, ...directStreams]) {
     const volume =
       !deafened && selected === id && current?.sharingUserIds.includes(id)
         ? (prefs.streamVolume / 100) * ducking
         : 0;
     source.playback.configure(volume, prefs.outputId);
   }
+  if (
+    me !== undefined &&
+    current?.participantIds.includes(me) &&
+    mic?.track.enabled &&
+    mic.input.readyState === "live" &&
+    !mic.input.muted &&
+    mic.lastSpeech !== undefined &&
+    now - mic.lastSpeech < 220
+  )
+    active.push(me);
   if (speaking.length !== active.length || active.some((id, index) => speaking[index] !== id))
     useCalls.setState({ speaking: active });
 }
@@ -789,20 +887,24 @@ function watchMicrophone(
   stopVoiceActivation?.();
   stopVoiceActivation = startVoiceActivation(microphone, useAudioSettings.getState);
   const usingDefault = prefs.inputId && microphone.input.getSettings().deviceId !== prefs.inputId;
-  const enhancedUnavailable = prefs.suppression === "enhanced" && !microphone.enhanced;
-  useCalls.setState({
-    audioError: null,
-    audioStatus:
-      [
-        usingDefault ? "Using the system microphone." : "",
-        enhancedUnavailable ? "Enhanced suppression is unavailable. Using Standard." : "",
-        !microphone.analyser
-          ? "Microphone gain and voice activation are unavailable on this client."
-          : "",
-      ]
-        .filter(Boolean)
-        .join(" ") || null,
-  });
+  const showStatus = () =>
+    useCalls.setState({
+      audioError: null,
+      audioStatus:
+        [
+          usingDefault ? "Using the system microphone." : "",
+          suppressionNotice(prefs.suppression, microphone.suppressor),
+          !microphone.analyser
+            ? "Microphone gain and voice activation are unavailable on this client."
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ") || null,
+    });
+  showStatus();
+  microphone.onSuppressorChange = () => {
+    if (mic === microphone) showStatus();
+  };
   microphone.input.addEventListener(
     "ended",
     () => {
@@ -828,7 +930,8 @@ function refreshMicrophone(allowDefault = false) {
       const { muted, deafened } = useCalls.getState();
       next.track.enabled = microphoneEnabled(muted, deafened);
       try {
-        await sender.replaceTrack(next.track);
+        const live = direct?.live ? direct.senders.voice : undefined;
+        await (live ?? sender).replaceTrack(next.track);
       } catch (error) {
         next.close();
         throw error;
@@ -839,8 +942,9 @@ function refreshMicrophone(allowDefault = false) {
       }
       mic?.close();
       mic = next;
+      void routeMedia().catch(() => {});
       syncMicrophoneMute();
-      if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
+      mic.setVolume(useAudioSettings.getState().inputVolume);
       watchMicrophone(mic, prefs);
     })
     .catch((error: unknown) => {
@@ -852,13 +956,20 @@ function refreshMicrophone(allowDefault = false) {
 }
 
 useCalls.subscribe((state, previous) => {
+  if (state.current !== previous.current && state.current)
+    streamTuner.allow(PLAYABLE[state.current.h264] ?? []);
+  if (state.current !== previous.current) syncDirect(state.current);
+  if (state.current?.sharingUserIds.length) direct?.cancelNetworkTest();
   if (state.current !== previous.current || state.deafened !== previous.deafened) updatePlayback();
 });
 
+useVoiceEq.subscribe(() => updatePlayback());
+
 useAudioSettings.subscribe((prefs, previous) => {
   updatePlayback();
-  if (mic?.gain && prefs.inputVolume !== previous.inputVolume)
-    mic.gain.gain.setTargetAtTime(prefs.inputVolume / 100, mic.gain.context.currentTime, 0.015);
+  if (prefs.inputVolume !== previous.inputVolume) mic?.setVolume(prefs.inputVolume, true);
+  if (prefs.suppressionStrength !== previous.suppressionStrength)
+    mic?.setStrength(prefs.suppressionStrength);
   if (captureChanged(prefs, previous)) refreshMicrophone();
   if (prefs.inputMode !== previous.inputMode || prefs.pushKey !== previous.pushKey) {
     resetPushToTalk();
@@ -914,12 +1025,10 @@ function bindPushToTalk() {
   window.addEventListener("keyup", key, { signal });
   window.addEventListener("blur", resetPushToTalk, { signal });
   if (platform.kind === "desktop")
-    void import("@tauri-apps/api/event")
-      .then(({ listen }) =>
-        listen<[string, boolean]>("voice://push-to-talk", ({ payload: [key, pressed] }) => {
-          if (!signal.aborted && shortcutKey === key) setPushToTalk(pressed);
-        }),
-      )
+    void listen("voice://push-to-talk", (payload) => {
+      const [key, pressed] = payload as [string, boolean];
+      if (!signal.aborted && shortcutKey === key) setPushToTalk(pressed);
+    })
       .then((off) => {
         if (signal.aborted) off();
         else unlisten = off;
@@ -938,7 +1047,7 @@ function updateShortcut() {
   shortcutKey = null;
   shortcutUpdates = shortcutUpdates.then(async () => {
     try {
-      await tauri("voice_shortcut", { key });
+      await desktop("voice_shortcut", { key });
       const latest = useAudioSettings.getState();
       if (key && mic && latest.inputMode === "push" && latest.pushKey === key) {
         shortcutKey = key;

@@ -1,20 +1,20 @@
-import { Inbox, PhoneCall, UserPlus } from "lucide-react";
+import { ChevronDown, Inbox, PhoneCall, UserPlus } from "lucide-react";
 import { useEffect, useState } from "react";
 
 import type { Friend } from "@/api/types";
 import { Avatar } from "@/components/Avatar";
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
+import { IconButton } from "@/components/ui/button";
 import { useAddFriend, useUserSearch } from "@/features/friends/useUserSearch";
 import { ActivityLine } from "@/features/profile/ActivityLine";
 import { useActivityOf } from "@/features/profile/helpers";
 import { cn } from "@/lib/utils";
 import { useCalls } from "@/stores/calls";
-import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { PresenceStatus, usePresence } from "@/stores/presence";
 import { fromJson, nameOf, useProfiles } from "@/stores/profiles";
-import { useUi } from "@/stores/ui";
+import { useSafety } from "@/stores/safety";
 
 import { SectionLabel } from "./parts";
 import { useOpenPlace } from "./useOpen";
@@ -36,17 +36,13 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
   const activity = useActivityOf(f.user.id);
   const call = useCalls((s) => s.current);
   const joinFriend = useCalls((s) => s.joinFriend);
-  const showChat = useUi((s) => s.showChat);
   const username = f.user.username;
 
   const join = async () => {
     if (!ws) return;
     await joinFriend(ws, BigInt(f.user.id));
     const joined = useCalls.getState().current;
-    if (joined) {
-      await useChat.getState().select(ws, joined.conversationId);
-      showChat();
-    }
+    if (joined) go.call(joined.conversationId);
   };
 
   return (
@@ -77,15 +73,14 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
         </span>
       </button>
       {activity?.joinable && !call && ws && (
-        <button
-          type="button"
-          aria-label={`Join ${name(f)}'s call`}
+        <IconButton
+          label={`Join ${name(f)}'s call`}
           title="Join call"
           onClick={() => void join()}
           className="grid size-7 shrink-0 place-items-center rounded-md text-success hover:bg-success/15"
         >
           <PhoneCall className="size-4" />
-        </button>
+        </IconButton>
       )}
     </div>
   );
@@ -225,6 +220,47 @@ export function FriendsTab() {
           {onlineOnly ? "No one's around right now." : "Add someone by username to get started."}
         </p>
       )}
+      <BlockedList />
+    </>
+  );
+}
+
+function BlockedList() {
+  const blocked = useSafety((s) => s.blocked);
+  const unblock = useSafety((s) => s.unblock);
+  const profiles = useProfiles((s) => s.byId);
+  const [open, setOpen] = useState(false);
+  if (blocked.length === 0) return null;
+
+  return (
+    <>
+      <SectionLabel
+        action={
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-label={open ? "Hide blocked users" : "Show blocked users"}
+            onClick={() => setOpen(!open)}
+            className="hover:text-foreground"
+          >
+            <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
+          </button>
+        }
+      >
+        Blocked — {blocked.length}
+      </SectionLabel>
+      {open &&
+        blocked.map((b) => (
+          <div key={b.id} className="flex h-12 items-center gap-2.5 px-2 text-sm">
+            <Avatar userId={b.id} size="xs" />
+            <span className="min-w-0 flex-1 truncate text-muted-foreground">
+              {nameOf(profiles[b.id] ?? fromJson(b))}
+            </span>
+            <button type="button" onClick={() => void unblock(b.id)} className={smallButton}>
+              Unblock
+            </button>
+          </div>
+        ))}
     </>
   );
 }

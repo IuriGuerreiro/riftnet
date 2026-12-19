@@ -21,9 +21,11 @@ jobs:
     outputs:
       api: ${{ steps.api.outputs.digest }}
       media: ${{ steps.media.outputs.digest }}
+      web: ${{ steps.web.outputs.digest }}
       fingerprint: ${{ steps.media-inputs.outputs.fingerprint }}
       config-api: ${{ steps.config.outputs.api }}
       config-media: ${{ steps.config.outputs.media }}
+      config-web: ${{ steps.config.outputs.web }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,6 +39,22 @@ jobs:
         run: |
           echo "api=$(cat compose.yml compose.api-deploy.yml deploy.sh | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
           echo "media=$(cat media/compose.yml media/compose.deploy.yml deploy.sh | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "web=$(cat compose.yml compose.web-deploy.yml deploy.sh | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Check production API URLs for the web build
+        env:
+          VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
+          VITE_API_WS: ${{ vars.PROD_API_WS }}
+        run: |
+          node <<'JS'
+          for (const [name, value, protocol] of [
+            ['PROD_API_HTTP', process.env.VITE_API_HTTP, 'https:'],
+            ['PROD_API_WS', process.env.VITE_API_WS, 'wss:'],
+          ]) {
+            if (URL.parse(value)?.protocol !== protocol) {
+              throw new Error(`Set ${name} to the production ${protocol.slice(0, -1).toUpperCase()} URL.`);
+            }
+          }
+          JS
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -70,8 +88,23 @@ jobs:
             org.opencontainers.image.revision=${{ github.sha }}
             adept.fingerprint=${{ steps.media-inputs.outputs.fingerprint }}
           push: true
+      - id: web
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/prod/web.Dockerfile
+          build-args: |
+            VITE_API_HTTP=${{ vars.PROD_API_HTTP }}
+            VITE_API_WS=${{ vars.PROD_API_WS }}
+          platforms: linux/amd64
+          provenance: false
+          tags: ghcr.io/iuriguerreiro/adept-web:${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          push: true
 
-  # One service at a time. Media waits for a good API deploy.
+  # One service at a time. Web and media wait for a good API deploy.
   deploy:
     needs: images
     runs-on: ubuntu-24.04
@@ -126,6 +159,18 @@ jobs:
           status=$(remote <<< status)
           echo "$status"
           grep -qx "config=$CONFIG" <<< "$status" || echo "::warning::The server's deploy files differ from this commit. Run setup-deploy.sh there."
+          printf '%s\n' deploy "$DIGEST" "$GITHUB_ACTOR" "$GH_TOKEN" | remote
+      - name: Deploy web
+        if: steps.prod.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DIGEST: ${{ needs.images.outputs.web }}
+          CONFIG: ${{ needs.images.outputs.config-web }}
+        run: |
+          remote() { tailscale ssh "adept-deploy@$API_HOST" sudo -n /opt/adept-deploy-web/deploy.sh; }
+          status=$(remote <<< status)
+          echo "$status"
+          grep -qx "config=$CONFIG" <<< "$status" || echo "::warning::The server's web deploy files differ from this commit. Run setup-deploy.sh web there."
           printf '%s\n' deploy "$DIGEST" "$GITHUB_ACTOR" "$GH_TOKEN" | remote
       - name: Deploy media if its code changed
         if: steps.prod.outputs.current == 'true'

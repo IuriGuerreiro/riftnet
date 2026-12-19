@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use super::h264::H264;
+
 pub const RING_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +25,9 @@ pub struct Participant {
     pub peer_id: u64,
     pub sharing_screen: bool,
     pub controllable: bool,
+    pub laser: bool,
     pub share_id: i64,
+    pub h264: H264,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -101,6 +105,28 @@ pub fn valid_video_id(id: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct P2p {
+    pub requester_id: i64,
+    pub request_id: i64,
+    pub accepted: bool,
+    pub peer_ids: [u64; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pAction {
+    Request,
+    Accept { request_id: i64 },
+    Decline { request_id: i64 },
+    Stop { request_id: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pError {
+    NotAvailable,
+    NotAllowed,
+}
+
 #[derive(Debug, Clone)]
 pub struct Call {
     pub revision: u64,
@@ -112,38 +138,41 @@ pub struct Call {
     pub participants: Vec<Participant>,
     pub control: Option<Control>,
     pub watch: Option<Watch>,
+    pub p2p: Option<P2p>,
 }
 
 impl Call {
-    pub fn participant_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self.participants.iter().map(|p| p.user_id).collect();
+    fn user_ids(&self, include: impl Fn(&Participant) -> bool) -> Vec<i64> {
+        let mut ids: Vec<_> = self
+            .participants
+            .iter()
+            .filter(|p| include(p))
+            .map(|p| p.user_id)
+            .collect();
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    pub fn participant_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|_| true)
     }
 
     pub fn sharing_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen)
     }
 
     pub fn controllable_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen && p.controllable)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen && p.controllable)
+    }
+
+    pub fn laser_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|p| p.sharing_screen && p.laser)
+    }
+
+    pub fn h264(&self) -> H264 {
+        let plays = self.participants.iter().map(|p| p.h264);
+        plays.min().unwrap_or_default()
     }
 
     fn joined(&self, user_id: i64, connection_id: u64) -> Option<&Participant> {
@@ -304,6 +333,84 @@ impl Call {
         Ok(())
     }
 
+    pub fn apply_p2p(
+        &mut self,
+        me: i64,
+        connection_id: u64,
+        action: P2pAction,
+        new_id: i64,
+    ) -> Result<(), P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        match action {
+            P2pAction::Request => {
+                let [a, b] = self.participants.as_slice() else {
+                    return Err(P2pError::NotAvailable);
+                };
+                if self.member_ids.len() != 2 || self.state != CallState::Active {
+                    return Err(P2pError::NotAvailable);
+                }
+                let peer_ids = [a.peer_id, b.peer_id];
+                match self.p2p.as_mut() {
+                    Some(p) => p.accepted |= p.requester_id != me,
+                    None => {
+                        self.p2p = Some(P2p {
+                            requester_id: me,
+                            request_id: new_id,
+                            accepted: false,
+                            peer_ids,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            P2pAction::Accept { request_id } => match self.p2p.as_mut() {
+                Some(p) if p.request_id == request_id && p.requester_id != me => {
+                    p.accepted = true;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Decline { request_id } => match self.p2p {
+                Some(p) if p.request_id == request_id && p.requester_id != me && !p.accepted => {
+                    self.p2p = None;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Stop { request_id } => {
+                self.p2p = self.p2p.filter(|p| p.request_id != request_id);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn p2p_partner(
+        &self,
+        me: i64,
+        connection_id: u64,
+        request_id: i64,
+    ) -> Result<i64, P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        self.p2p
+            .filter(|p| p.accepted && p.request_id == request_id)
+            .ok_or(P2pError::NotAllowed)?;
+        self.participants
+            .iter()
+            .map(|p| p.user_id)
+            .find(|id| *id != me)
+            .ok_or(P2pError::NotAvailable)
+    }
+
+    pub fn settle(&mut self) {
+        self.settle_control();
+        let peers: Vec<u64> = self.participants.iter().map(|p| p.peer_id).collect();
+        self.p2p = self
+            .p2p
+            .filter(|p| peers.len() == 2 && p.peer_ids.iter().all(|id| peers.contains(id)));
+    }
+
     pub fn settle_control(&mut self) -> bool {
         let Some(c) = self.control else {
             return false;
@@ -348,7 +455,9 @@ mod tests {
             peer_id: user_id as u64 * 100,
             sharing_screen: sharing,
             controllable: sharing,
+            laser: sharing,
             share_id: if sharing { 7 } else { 0 },
+            h264: H264::High,
         }
     }
 
@@ -363,6 +472,7 @@ mod tests {
             participants: vec![participant(HOST, true), participant(VIEWER, false)],
             control: None,
             watch: None,
+            p2p: None,
         }
     }
 
@@ -552,6 +662,19 @@ mod tests {
             },
             id,
         )
+    }
+
+    #[test]
+    fn h264_is_what_everyone_plays() {
+        let mut c = call();
+        assert_eq!(c.h264(), H264::High);
+        c.participants[1].h264 = H264::Main;
+        assert_eq!(c.h264(), H264::Main);
+        c.participants.push(participant(OTHER, false));
+        c.participants[2].h264 = H264::None;
+        assert_eq!(c.h264(), H264::None);
+        c.participants.clear();
+        assert_eq!(c.h264(), H264::None);
     }
 
     #[test]

@@ -3,12 +3,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { formatDay } from "../../lib/time";
 import { type ChatMessage, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
+import { BlockedMessage } from "../safety/BlockedMessage";
 import { DeleteDialog } from "./DeleteDialog";
 import { groupMessages } from "./groupMessages";
+import { messageDomId } from "./jumpTo";
 import { DayDivider } from "./MessageFrame";
 import { MessageRow } from "./MessageRow";
-
-const NEAR_BOTTOM_PX = 120;
+import { isNearBottom } from "./nearBottom";
 
 export function MessageList({
   conversationId,
@@ -30,6 +31,16 @@ export function MessageList({
   const last = lastRow?.message;
 
   useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) el.scrollTop = el.scrollHeight;
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
     pinned.current = true;
   }, [conversationId]);
 
@@ -43,8 +54,7 @@ export function MessageList({
     <div
       ref={scroller}
       onScroll={(e) => {
-        const el = e.currentTarget;
-        pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < NEAR_BOTTOM_PX;
+        pinned.current = isNearBottom(e.currentTarget);
       }}
       className="flex-1 overflow-y-auto pb-4"
     >
@@ -53,14 +63,19 @@ export function MessageList({
         {rows.map(({ message: m, time, header, dayDivider }) => (
           <div key={m.nonce ?? m.id.toString()}>
             {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
-            <MessageRow
-              m={m}
-              mine={m.authorId === myId}
-              header={header}
-              time={time}
-              conversationId={conversationId}
-              onDelete={setDeleting}
-            />
+            <BlockedMessage
+              authorId={m.authorId}
+              domId={m.id !== 0n ? messageDomId(m.id) : undefined}
+            >
+              <MessageRow
+                m={m}
+                mine={m.authorId === myId}
+                header={header}
+                time={time}
+                conversationId={conversationId}
+                onDelete={setDeleting}
+              />
+            </BlockedMessage>
           </div>
         ))}
       </div>

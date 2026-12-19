@@ -178,16 +178,12 @@ async fn seed(s: &Settings, n: usize) -> anyhow::Result<Vec<User>> {
         .collect();
     let ids: Vec<i64> = users.iter().map(|u| u.id).collect();
     let names: Vec<String> = users.iter().map(|u| u.username.clone()).collect();
-    let zitadel: Vec<String> = users.iter().map(|u| format!("lt-{}", u.id)).collect();
     let devices: Vec<i64> = users.iter().map(|u| u.device_id).collect();
-    sqlx::query(
-        "INSERT INTO users (id, zitadel_id, username) SELECT * FROM UNNEST($1::bigint[], $2::text[], $3::text[])",
-    )
-    .bind(&ids)
-    .bind(&zitadel)
-    .bind(&names)
-    .execute(&db)
-    .await?;
+    sqlx::query("INSERT INTO users (id, username) SELECT * FROM UNNEST($1::bigint[], $2::text[])")
+        .bind(&ids)
+        .bind(&names)
+        .execute(&db)
+        .await?;
     sqlx::query(
         "INSERT INTO devices (id, user_id, name, platform) SELECT d, u, 'loadtest', 'loadtest' FROM UNNEST($1::bigint[], $2::bigint[]) AS t(d, u)",
     )

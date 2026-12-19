@@ -30,7 +30,7 @@ function readMessage(data: unknown): BridgeMessage | null {
   return (data as Record<string, unknown>)[TAG] === 1 ? data : null;
 }
 
-// WARN: tauri:// sends no referrer and YouTube refuses (error 153); keep the player on an https page.
+// WARN: app:// sends no referrer and YouTube refuses (error 153); keep the player on an https page.
 export class BridgePlayer implements YTPlayer {
   private readonly frame: HTMLIFrameElement;
   private readonly origin: string;

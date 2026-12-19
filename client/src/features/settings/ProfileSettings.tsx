@@ -23,6 +23,8 @@ import {
 } from "@/schemas/profile";
 import { useProfile } from "@/stores/profiles";
 
+import { AvatarCropper } from "./AvatarCropper";
+
 const DEFAULT_ACCENT = "#8b45ff";
 
 function useImagePick() {
@@ -113,37 +115,23 @@ export function ProfileSettings({ myId }: { myId: string }) {
     <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
       <div className="min-w-0 space-y-5">
         <section className="flex items-center gap-4">
+          {avatar.fileInput}
           {avatar.preview ? (
-            <img
+            <AvatarCropper
               src={avatar.preview.url}
-              alt="Avatar preview"
-              className="size-16 rounded-full object-cover"
+              busy={uploadAvatar.isPending}
+              onSave={(blob) => uploadAvatar.mutate(blob, { onSuccess: avatar.clear })}
+              onCancel={() => {
+                avatar.clear();
+                uploadAvatar.reset();
+              }}
             />
           ) : (
-            <span className="[&>*]:size-16! [&>*]:text-2xl">
-              <Avatar userId={myId} size="lg" />
-            </span>
-          )}
-          <div className="flex flex-wrap items-center gap-2">
-            {avatar.fileInput}
-            {avatar.preview ? (
-              <>
-                <Button
-                  size="sm"
-                  disabled={uploadAvatar.isPending}
-                  onClick={() =>
-                    avatar.preview &&
-                    uploadAvatar.mutate(avatar.preview.file, { onSuccess: avatar.clear })
-                  }
-                >
-                  {uploadAvatar.isPending ? "Uploading…" : "Save avatar"}
-                </Button>
-                <Button size="sm" variant="ghost" onClick={avatar.clear}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <>
+            <>
+              <span className="[&>*]:size-16! [&>*]:text-2xl">
+                <Avatar userId={myId} size="lg" />
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
                 <Button size="sm" variant="secondary" onClick={avatar.browse}>
                   Change avatar
                 </Button>
@@ -158,9 +146,9 @@ export function ProfileSettings({ myId }: { myId: string }) {
                     Remove
                   </Button>
                 )}
-              </>
-            )}
-          </div>
+              </div>
+            </>
+          )}
         </section>
         <ErrorText error={avatar.error ?? uploadAvatar.error ?? removeAvatar.error} />
 

@@ -1,43 +1,53 @@
 use std::sync::Arc;
 
-use bytes::Bytes;
 use common::snowflake::Snowflake;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
+use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
-    Call, CallState, ControlAction, ControlError, EndReason, Participant, RING_TIMEOUT,
-    WatchAction, WatchError,
+    Call, CallState, ControlAction, ControlError, EndReason, P2pAction, P2pError, Participant,
+    RING_TIMEOUT, WatchAction, WatchError,
 };
 use super::proto::now_ms;
 use super::store::{AddError, CallStore};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::features::conversations::models::Kind;
 use crate::features::conversations::repository::ConversationRepo;
+use crate::features::safety::guard;
+use crate::features::safety::repository::BlockRepo;
+use crate::notify;
+
+const MAX_SDP_BYTES: usize = 32 * 1024;
 
 pub struct CallService {
-    store: Arc<dyn CallStore>,
+    store: CallStore,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     media: Arc<dyn MediaClient>,
     events: Arc<dyn EventBus>,
     ids: Arc<Snowflake>,
+    h264: bool,
 }
 
 impl CallService {
     pub fn new(
-        store: Arc<dyn CallStore>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         media: Arc<dyn MediaClient>,
         events: Arc<dyn EventBus>,
         ids: Arc<Snowflake>,
+        h264: bool,
     ) -> Self {
         Self {
-            store,
+            store: CallStore::default(),
             conversations,
+            blocks,
             media,
             events,
             ids,
+            h264,
         }
     }
 
@@ -45,12 +55,10 @@ impl CallService {
     pub async fn start(self: &Arc<Self>, me: i64, conversation_id: i64) -> Result<Call, ApiError> {
         let conversation = self
             .conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })?;
+            .ok_or_else(ApiError::conversation_not_found)?;
+        guard::check_dm(&*self.blocks, me, &conversation).await?;
 
         let call = Call {
             revision: 1,
@@ -58,14 +66,15 @@ impl CallService {
             conversation_id,
             caller_id: me,
             state: CallState::Ringing,
-            member_ids: conversation.member_ids,
+            member_ids: conversation.member_ids.clone(),
             participants: Vec::new(),
             control: None,
             watch: None,
+            p2p: None,
         };
-        let call = match self.store.insert_if_none(call).await {
+        let call = match self.store.insert_if_none(call) {
             Ok(new) => new,
-            Err(existing) => return self.member_call(me, existing.id).await,
+            Err(existing_id) => return self.member_call(me, existing_id, false).await,
         };
 
         let current = self.conversations.get(conversation_id).await;
@@ -73,10 +82,14 @@ impl CallService {
             self.end(call.id, EndReason::Hangup).await;
             return Err(current.err().map_or_else(not_found, Into::into));
         }
+        // INVARIANT: re-check, as a block between the first check and the insert can miss end_dm_call.
+        if let Err(e) = guard::check_dm(&*self.blocks, me, &conversation).await {
+            self.end(call.id, EndReason::Hangup).await;
+            return Err(e);
+        }
         let call = self
             .store
             .get(call.id)
-            .await
             .filter(|call| call.member_ids.contains(&me))
             .ok_or_else(not_found)?;
 
@@ -98,8 +111,7 @@ impl CallService {
         let call_id = call.id;
         tokio::spawn(async move {
             tokio::time::sleep(RING_TIMEOUT).await;
-            this.end_if(call_id, EndReason::Missed, Box::new(still_ringing))
-                .await;
+            this.end_if(call_id, EndReason::Missed, still_ringing).await;
         });
 
         Ok(call)
@@ -107,19 +119,15 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.accept", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn accept(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
-        let call = self
+        self.member_call(me, call_id, true).await?;
+        let (call, ()) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    if c.member_ids.contains(&me) {
-                        c.state = CallState::Active;
-                    }
-                }),
-            )
-            .await
-            .filter(|c| c.member_ids.contains(&me))
+            .update(call_id, |c| {
+                if c.member_ids.contains(&me) {
+                    c.state = CallState::Active;
+                }
+            })
+            .filter(|(c, _)| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
         self.push_updated(&call).await;
         Ok(call)
@@ -127,15 +135,11 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.decline", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn decline(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, false).await?;
         if call.caller_id != me {
-            self.end_if(
-                call_id,
-                EndReason::Declined,
-                Box::new(move |c| {
-                    c.member_ids.len() <= 2 && still_ringing(c) && c.member_ids.contains(&me)
-                }),
-            )
+            self.end_if(call_id, EndReason::Declined, |c| {
+                c.member_ids.len() <= 2 && still_ringing(c) && c.member_ids.contains(&me)
+            })
             .await;
         }
         Ok(call)
@@ -150,11 +154,16 @@ impl CallService {
         call_id: i64,
         sdp_offer: String,
     ) -> Result<(Call, String), ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, true).await?;
         if call.participants.iter().any(|p| p.user_id == me) {
             return Err(already_in());
         }
 
+        let h264 = if self.h264 {
+            H264::offered(&sdp_offer)
+        } else {
+            H264::None
+        };
         let (peer_id, answer) = self.media.join(call_id, me, sdp_offer).await.map_err(|e| {
             tracing::warn!(error = %e, "media join failed");
             ApiError::bad_request("media_unavailable", "could not connect to the media server")
@@ -167,14 +176,12 @@ impl CallService {
             peer_id,
             sharing_screen: false,
             controllable: false,
+            laser: false,
             share_id: 0,
+            h264,
         };
         let activate = call.caller_id != me;
-        let call = match self
-            .store
-            .add_participant(call_id, participant, activate)
-            .await
-        {
+        let call = match self.store.add_participant(call_id, participant, activate) {
             Ok(call) => call,
             Err(e) => {
                 let _ = self.media.leave(peer_id).await;
@@ -190,7 +197,7 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.leave", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn leave(&self, me: i64, connection_id: u64, call_id: i64) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
+        self.member_call(me, call_id, false).await?;
         self.remove_connection(call_id, connection_id)
             .await
             .ok_or_else(not_found)
@@ -204,8 +211,9 @@ impl CallService {
         call_id: i64,
         sharing: bool,
         controllable: bool,
+        laser: bool,
     ) -> Result<Call, ApiError> {
-        let call = self.member_call(me, call_id).await?;
+        let call = self.member_call(me, call_id, true).await?;
         if !call
             .participants
             .iter()
@@ -217,36 +225,33 @@ impl CallService {
             ));
         }
         let new_share = self.ids.next_id() as i64;
-        let call = self
+        let (call, ()) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    if sharing
-                        && (c.watch.is_some()
-                            || c.participants
-                                .iter()
-                                .any(|p| p.sharing_screen && p.connection_id != connection_id))
-                    {
-                        return;
+            .update(call_id, |c| {
+                if sharing
+                    && (c.watch.is_some()
+                        || c.participants
+                            .iter()
+                            .any(|p| p.sharing_screen && p.connection_id != connection_id))
+                {
+                    return;
+                }
+                for p in c
+                    .participants
+                    .iter_mut()
+                    .filter(|p| p.connection_id == connection_id)
+                {
+                    if !sharing {
+                        p.share_id = 0;
+                    } else if !p.sharing_screen {
+                        p.share_id = new_share;
                     }
-                    for p in c
-                        .participants
-                        .iter_mut()
-                        .filter(|p| p.connection_id == connection_id)
-                    {
-                        if !sharing {
-                            p.share_id = 0;
-                        } else if !p.sharing_screen {
-                            p.share_id = new_share;
-                        }
-                        p.sharing_screen = sharing;
-                        p.controllable = sharing && controllable;
-                    }
-                    c.settle_control();
-                }),
-            )
-            .await
+                    p.sharing_screen = sharing;
+                    p.controllable = sharing && controllable;
+                    p.laser = sharing && laser;
+                }
+                c.settle();
+            })
             .ok_or_else(not_found)?;
         if !call
             .participants
@@ -272,29 +277,20 @@ impl CallService {
         call_id: i64,
         action: ControlAction,
     ) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
+        self.member_call(me, call_id, true).await?;
         let new_id = self.ids.next_id() as i64;
-        let (tx, rx) = std::sync::mpsc::channel();
-        let call = self
+        let (call, result) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    let _ = tx.send(c.apply_control(me, connection_id, action, new_id));
-                }),
-            )
-            .await
+            .update(call_id, |c| {
+                c.apply_control(me, connection_id, action, new_id)
+            })
             .ok_or_else(not_found)?;
-        match rx.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(control_error(e)),
-            Err(_) => return Err(not_found()),
-        }
+        result.map_err(control_error)?;
         self.push_updated(&call).await;
         Ok(call)
     }
 
-    #[tracing::instrument(name = "calls.watch", skip_all, fields(user.id = me, call.id = call_id, ?action))]
+    #[tracing::instrument(name = "calls.watch", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn watch(
         &self,
         me: i64,
@@ -302,33 +298,70 @@ impl CallService {
         call_id: i64,
         action: WatchAction,
     ) -> Result<Call, ApiError> {
-        self.member_call(me, call_id).await?;
-        let ids = self.ids.clone();
-        let (tx, rx) = std::sync::mpsc::channel();
-        let call = self
+        self.member_call(me, call_id, true).await?;
+        let (call, result) = self
             .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    // INVARIANT: ids rise in apply order; clients drop older watch states.
-                    let id = ids.next_id() as i64;
-                    let _ = tx.send(c.apply_watch(me, connection_id, action, id, now_ms()));
-                }),
-            )
-            .await
+            .update(call_id, |c| {
+                let id = self.ids.next_id() as i64;
+                c.apply_watch(me, connection_id, action, id, now_ms())
+            })
             .ok_or_else(not_found)?;
-        match rx.try_recv() {
-            Ok(Ok(())) => {}
-            Ok(Err(e)) => return Err(watch_error(e)),
-            Err(_) => return Err(not_found()),
-        }
+        result.map_err(watch_error)?;
         self.push_updated(&call).await;
         Ok(call)
     }
 
+    #[tracing::instrument(name = "calls.p2p", skip_all, fields(user.id = me, call.id = call_id, ?action))]
+    pub async fn p2p(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        action: P2pAction,
+    ) -> Result<Call, ApiError> {
+        let agreeing = matches!(action, P2pAction::Request | P2pAction::Accept { .. });
+        let call = self.member_call(me, call_id, agreeing).await?;
+        if agreeing {
+            self.conversations
+                .get(call.conversation_id)
+                .await?
+                .filter(|c| c.kind == Kind::Dm)
+                .ok_or_else(|| p2p_error(P2pError::NotAvailable))?;
+        }
+        let new_id = self.ids.next_id() as i64;
+        let (call, result) = self
+            .store
+            .update(call_id, |c| c.apply_p2p(me, connection_id, action, new_id))
+            .ok_or_else(not_found)?;
+        result.map_err(p2p_error)?;
+        self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    #[tracing::instrument(name = "calls.p2p_signal", skip_all, fields(user.id = me, call.id = signal.call_id))]
+    pub async fn p2p_signal(
+        &self,
+        me: i64,
+        connection_id: u64,
+        signal: v1::CallP2pSignal,
+    ) -> Result<Call, ApiError> {
+        if signal.sdp.len() > MAX_SDP_BYTES {
+            return Err(ApiError::bad_request("bad_request", "SDP is too large"));
+        }
+        let call = self.member_call(me, signal.call_id as i64, true).await?;
+        let partner = call
+            .p2p_partner(me, connection_id, signal.request_id as i64)
+            .map_err(p2p_error)?;
+        self.push(&[partner], Payload::CallP2pSignal(signal)).await;
+        Ok(call)
+    }
+
     pub async fn connection_closed(&self, connection_id: u64) {
-        for call in self.store.with_connection(connection_id).await {
-            self.remove_connection(call.id, connection_id).await;
+        for id in self
+            .store
+            .participant_calls(|p| p.connection_id == connection_id)
+        {
+            self.remove_connection(id, connection_id).await;
         }
     }
 
@@ -336,9 +369,8 @@ impl CallService {
         match notice {
             MediaNotice::PeerGone { peer_id } => {
                 tracing::info!(peer_id, "media peer lost");
-                for call in self.store.with_peer(peer_id).await {
-                    self.remove_where(call.id, Box::new(move |p| p.peer_id == peer_id))
-                        .await;
+                for id in self.store.participant_calls(|p| p.peer_id == peer_id) {
+                    self.remove_where(id, |p| p.peer_id == peer_id).await;
                 }
             }
             MediaNotice::RouteFailed { room_id, grant_id } => {
@@ -350,7 +382,7 @@ impl CallService {
                         c.control = None;
                     }
                 };
-                if let Some(call) = self.store.update(room_id, Box::new(clear)).await {
+                if let Some((call, ())) = self.store.update(room_id, clear) {
                     self.push_updated(&call).await;
                 }
             }
@@ -358,8 +390,7 @@ impl CallService {
     }
 
     pub async fn member_left(&self, conversation_id: i64, user_id: i64) {
-        let Some((call, participant)) = self.store.withdraw_member(conversation_id, user_id).await
-        else {
+        let Some((call, participant)) = self.store.withdraw_member(conversation_id, user_id) else {
             return;
         };
         let removed_participant = participant.is_some();
@@ -370,46 +401,34 @@ impl CallService {
         }
 
         self.push_ended(&call, &[user_id], EndReason::Hangup).await;
-        self.end_if(
-            call.id,
-            EndReason::Hangup,
-            Box::new(move |c| {
-                c.member_ids.len() < 2
-                    || (still_ringing(c) && !c.member_ids.contains(&c.caller_id))
-                    || (removed_participant
-                        && c.state == CallState::Active
-                        && c.participants.len() < 2)
-            }),
-        )
+        self.end_if(call.id, EndReason::Hangup, |c| {
+            c.member_ids.len() < 2
+                || (still_ringing(c) && !c.member_ids.contains(&c.caller_id))
+                || (removed_participant && c.state == CallState::Active && c.participants.len() < 2)
+        })
         .await;
         self.push_updated(&call).await;
     }
 
     pub(crate) async fn remove_connection(&self, call_id: i64, connection_id: u64) -> Option<Call> {
-        self.remove_where(call_id, Box::new(move |p| p.connection_id == connection_id))
+        self.remove_where(call_id, |p| p.connection_id == connection_id)
             .await
     }
 
     async fn remove_where(
         &self,
         call_id: i64,
-        gone: Box<dyn Fn(&Participant) -> bool + Send>,
+        gone: impl Fn(&Participant) -> bool,
     ) -> Option<Call> {
-        let (tx, rx) = std::sync::mpsc::channel();
-        let call = self
-            .store
-            .update(
-                call_id,
-                Box::new(move |c| {
-                    for p in c.participants.iter().filter(|p| gone(p)) {
-                        let _ = tx.send(p.peer_id);
-                    }
-                    c.participants.retain(|p| !gone(p));
-                    c.settle_control();
-                }),
-            )
-            .await?;
-        let peers: Vec<u64> = rx.try_iter().collect();
+        let (call, peers) = self.store.update(call_id, |c| {
+            let peers = c
+                .participants
+                .extract_if(.., |p| gone(p))
+                .map(|p| p.peer_id)
+                .collect::<Vec<_>>();
+            c.settle();
+            peers
+        })?;
         for peer_id in peers {
             let _ = self.media.leave(peer_id).await;
         }
@@ -423,11 +442,11 @@ impl CallService {
     }
 
     async fn end(&self, call_id: i64, reason: EndReason) {
-        self.end_if(call_id, reason, Box::new(|_| true)).await;
+        self.end_if(call_id, reason, |_| true).await;
     }
 
-    async fn end_if(&self, call_id: i64, reason: EndReason, condition: super::store::Condition) {
-        let Some(call) = self.store.remove_if(call_id, condition).await else {
+    async fn end_if(&self, call_id: i64, reason: EndReason, condition: impl FnOnce(&Call) -> bool) {
+        let Some(call) = self.store.remove_if(call_id, condition) else {
             return;
         };
         for p in &call.participants {
@@ -448,46 +467,60 @@ impl CallService {
     }
 
     pub async fn friend_call(&self, me: i64, friend: i64) -> Result<Call, ApiError> {
-        let call = self
+        let id = self
             .store
-            .with_user(friend)
-            .await
+            .participant_calls(|p| p.user_id == friend)
             .into_iter()
-            .next()
+            .max()
             .ok_or_else(not_found)?;
-        self.member_call(friend, call.id).await?;
-        self.member_call(me, call.id).await
+        self.member_call(friend, id, false).await?;
+        self.member_call(me, id, false).await
     }
 
-    pub async fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
-        self.store
-            .with_connection(connection_id)
-            .await
-            .iter()
-            .any(|c| {
-                c.participants.iter().any(|p| {
-                    p.user_id == user_id && p.connection_id == connection_id && p.sharing_screen
-                })
+    pub fn is_streaming(&self, user_id: i64, connection_id: u64) -> bool {
+        !self
+            .store
+            .participant_calls(|p| {
+                p.user_id == user_id && p.connection_id == connection_id && p.sharing_screen
             })
+            .is_empty()
     }
 
-    async fn member_call(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
+    pub async fn end_dm_call(&self, a: i64, b: i64) {
+        for (id, conversation_id) in self.store.between(a, b) {
+            if matches!(self.conversations.get(conversation_id).await, Ok(Some(c)) if c.kind == Kind::Dm)
+            {
+                self.end(id, EndReason::Hangup).await;
+            }
+        }
+    }
+
+    // INVARIANT: leave, decline and friend_call skip the block check, so anyone can exit a call.
+    async fn member_call(
+        &self,
+        me: i64,
+        call_id: i64,
+        check_block: bool,
+    ) -> Result<Call, ApiError> {
         let call = self
             .store
             .get(call_id)
-            .await
             .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
-        self.conversations
+        let conversation = self
+            .conversations
             .get(call.conversation_id)
             .await?
             .filter(|c| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
+        if check_block {
+            guard::check_dm(&*self.blocks, me, &conversation).await?;
+        }
         Ok(call)
     }
 
     async fn push_updated(&self, call: &Call) {
-        let Some(call) = self.store.get(call.id).await else {
+        let Some(call) = self.store.get(call.id) else {
             return;
         };
         if let Err(e) = self
@@ -504,14 +537,7 @@ impl CallService {
     }
 
     async fn push(&self, user_ids: &[i64], payload: Payload) {
-        let env = Envelope {
-            id: 0,
-            payload: Some(payload),
-        };
-        let bytes = Bytes::from(env.encode_to_vec());
-        if let Err(e) = self.events.publish_to_users(user_ids, bytes).await {
-            tracing::warn!(error = %e, "call push failed");
-        }
+        notify!(self.events, user_ids, payload, "call push failed");
     }
 }
 
@@ -524,6 +550,18 @@ fn already_in() -> ApiError {
         "already_in_call",
         "you're already in this call on another device",
     )
+}
+
+fn p2p_error(e: P2pError) -> ApiError {
+    match e {
+        P2pError::NotAvailable => ApiError::bad_request(
+            "p2p_unavailable",
+            "peer-to-peer needs a direct call with both people connected",
+        ),
+        P2pError::NotAllowed => {
+            ApiError::bad_request("p2p_not_allowed", "this request is no longer open")
+        }
+    }
 }
 
 fn control_error(e: ControlError) -> ApiError {
@@ -565,6 +603,9 @@ fn not_found() -> ApiError {
 
 #[cfg(test)]
 mod tests {
+    use bytes::Bytes;
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -572,60 +613,12 @@ mod tests {
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::common::error::RepoError;
-    use crate::features::calls::store::{AddError, MemoryCallStore};
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::tests::FakeConversations;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
     const EVE: i64 = 3;
     const DM: i64 = 100;
-
-    struct FakeConversations(Vec<i64>);
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: self.0.clone(),
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-    }
 
     #[derive(Default)]
     struct FakeMedia {
@@ -667,6 +660,7 @@ mod tests {
                 Some(Payload::CallIncoming(_)) => "incoming",
                 Some(Payload::CallUpdated(_)) => "updated",
                 Some(Payload::CallEnded(_)) => "ended",
+                Some(Payload::CallP2pSignal(_)) => "p2p_signal",
                 _ => "other",
             };
             let mut sent = self.sent.lock().unwrap();
@@ -685,14 +679,22 @@ mod tests {
     fn setup_with_members(
         members: Vec<i64>,
     ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
+        setup_with(members, true)
+    }
+
+    fn setup_with(
+        members: Vec<i64>,
+        h264: bool,
+    ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
         let events = Arc::new(FakeEvents::default());
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
-            Arc::new(MemoryCallStore::default()),
-            Arc::new(FakeConversations(members)),
+            Arc::new(FakeConversations::dm(DM, members)),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             media.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
+            h264,
         ));
         (svc, events, media)
     }
@@ -708,6 +710,7 @@ mod tests {
             participants: Vec::new(),
             control: None,
             watch: None,
+            p2p: None,
         }
     }
 
@@ -729,21 +732,21 @@ mod tests {
             .unwrap();
         assert_eq!(svc.friend_call(BOB, ALICE).await.unwrap().id, call.id);
         assert!(svc.friend_call(EVE, ALICE).await.is_err());
-        assert!(!svc.is_streaming(ALICE, 100).await);
-        svc.screen_share(ALICE, 100, call.id, true, false)
+        assert!(!svc.is_streaming(ALICE, 100));
+        svc.screen_share(ALICE, 100, call.id, true, false, false)
             .await
             .unwrap();
-        assert!(svc.is_streaming(ALICE, 100).await);
-        assert!(!svc.is_streaming(ALICE, 101).await);
-        svc.screen_share(ALICE, 100, call.id, false, false)
+        assert!(svc.is_streaming(ALICE, 100));
+        assert!(!svc.is_streaming(ALICE, 101));
+        svc.screen_share(ALICE, 100, call.id, false, false, false)
             .await
             .unwrap();
-        assert!(!svc.is_streaming(ALICE, 100).await);
+        assert!(!svc.is_streaming(ALICE, 100));
         svc.connection_closed(100).await;
         assert!(svc.friend_call(BOB, ALICE).await.is_err());
 
         let (svc, _, _) = setup_with_members(vec![ALICE]);
-        let call = svc.store.insert_if_none(test_call()).await.unwrap();
+        let call = svc.store.insert_if_none(test_call()).unwrap();
         svc.join(ALICE, 10, 100, call.id, "offer".into())
             .await
             .unwrap();
@@ -785,7 +788,7 @@ mod tests {
     #[tokio::test]
     async fn stale_call_membership_does_not_authorize_accept() {
         let (svc, events, _) = setup_with_members(vec![ALICE]);
-        let call = svc.store.insert_if_none(test_call()).await.unwrap();
+        let call = svc.store.insert_if_none(test_call()).unwrap();
 
         assert!(svc.accept(BOB, call.id).await.is_err());
         assert!(pushes(&events, ALICE).is_empty());
@@ -822,12 +825,12 @@ mod tests {
         assert!(media.left.lock().unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn store_rejects_second_device_even_if_quick_check_passed() {
-        let store = MemoryCallStore::default();
+    #[test]
+    fn store_rejects_second_device_even_if_quick_check_passed() {
+        let store = CallStore::default();
         let mut call = test_call();
         call.participants.clear();
-        let call = store.insert_if_none(call).await.unwrap();
+        let call = store.insert_if_none(call).unwrap();
         let p = |device: i64| Participant {
             user_id: BOB,
             device_id: device,
@@ -835,14 +838,13 @@ mod tests {
             peer_id: 1,
             sharing_screen: false,
             controllable: false,
+            laser: false,
             share_id: 0,
+            h264: H264::None,
         };
-        assert!(store.add_participant(call.id, p(20), true).await.is_ok());
+        assert!(store.add_participant(call.id, p(20), true).is_ok());
         assert_eq!(
-            store
-                .add_participant(call.id, p(21), true)
-                .await
-                .unwrap_err(),
+            store.add_participant(call.id, p(21), true).unwrap_err(),
             AddError::AlreadyIn
         );
     }
@@ -903,8 +905,8 @@ mod tests {
         }
 
         let (alice, bob) = tokio::join!(
-            svc.screen_share(ALICE, ALICE as u64, call.id, true, false),
-            svc.screen_share(BOB, BOB as u64, call.id, true, false),
+            svc.screen_share(ALICE, ALICE as u64, call.id, true, false, false),
+            svc.screen_share(BOB, BOB as u64, call.id, true, false, false),
         );
         assert_ne!(alice.is_ok(), bob.is_ok());
         let (sharer, next) = if alice.is_ok() {
@@ -912,11 +914,11 @@ mod tests {
         } else {
             (BOB, ALICE)
         };
-        svc.screen_share(sharer, sharer as u64, call.id, false, false)
+        svc.screen_share(sharer, sharer as u64, call.id, false, false, false)
             .await
             .unwrap();
         assert!(
-            svc.screen_share(next, next as u64, call.id, true, false)
+            svc.screen_share(next, next as u64, call.id, true, false, false)
                 .await
                 .is_ok()
         );
@@ -948,7 +950,7 @@ mod tests {
         );
 
         let err = svc
-            .screen_share(BOB, 2, call.id, true, false)
+            .screen_share(BOB, 2, call.id, true, false, false)
             .await
             .unwrap_err();
         assert!(format!("{err:?}").contains("screen_share_unavailable"));
@@ -960,7 +962,7 @@ mod tests {
         assert!(!c.watch.unwrap().playing);
 
         svc.watch(BOB, 2, call.id, WatchAction::Stop).await.unwrap();
-        svc.screen_share(BOB, 2, call.id, true, false)
+        svc.screen_share(BOB, 2, call.id, true, false, false)
             .await
             .unwrap();
         assert!(
@@ -1002,7 +1004,7 @@ mod tests {
         assert_eq!(pushes(&events, EVE).last().unwrap(), "ended");
         let departed_pushes = pushes(&events, EVE);
         let call = svc
-            .screen_share(BOB, BOB as u64, call.id, true, false)
+            .screen_share(BOB, BOB as u64, call.id, true, false, false)
             .await
             .unwrap();
         assert_eq!(call.participant_user_ids(), [ALICE, BOB]);
@@ -1021,21 +1023,21 @@ mod tests {
             .await
             .unwrap();
         assert!(
-            svc.screen_share(BOB, 21, call.id, true, false)
+            svc.screen_share(BOB, 21, call.id, true, false, false)
                 .await
                 .is_err()
         );
 
         let before = pushes(&events, BOB).len();
         let call = svc
-            .screen_share(ALICE, 10, call.id, true, false)
+            .screen_share(ALICE, 10, call.id, true, false, false)
             .await
             .unwrap();
         assert_eq!(call.sharing_user_ids(), [ALICE]);
         assert_eq!(pushes(&events, BOB).len(), before + 1);
 
         let call = svc
-            .screen_share(ALICE, 10, call.id, false, false)
+            .screen_share(ALICE, 10, call.id, false, false, false)
             .await
             .unwrap();
         assert!(call.sharing_user_ids().is_empty());
@@ -1062,7 +1064,7 @@ mod tests {
                 .await
                 .unwrap();
         }
-        svc.screen_share(ALICE, 10, call.id, true, true)
+        svc.screen_share(ALICE, 10, call.id, true, true, false)
             .await
             .unwrap();
         (svc, media, call.id)
@@ -1072,16 +1074,13 @@ mod tests {
         svc.control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
             .unwrap();
-        svc.control(ALICE, 10, id, grant(svc, id).await)
-            .await
-            .unwrap()
+        svc.control(ALICE, 10, id, grant(svc, id)).await.unwrap()
     }
 
-    async fn grant(svc: &CallService, id: i64) -> ControlAction {
+    fn grant(svc: &CallService, id: i64) -> ControlAction {
         let request_id = svc
             .store
             .get(id)
-            .await
             .and_then(|c| c.control)
             .map_or(0, |k| k.request_id);
         ControlAction::Grant {
@@ -1097,10 +1096,7 @@ mod tests {
     #[tokio::test]
     async fn share_play_request_grant_and_errors() {
         let (svc, media, id) = share_play_call().await;
-        let err = svc
-            .control(BOB, 20, id, grant(&svc, id).await)
-            .await
-            .unwrap_err();
+        let err = svc.control(BOB, 20, id, grant(&svc, id)).await.unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
         let call = grant_bob(&svc, id).await;
         let control = call.control.unwrap();
@@ -1125,17 +1121,19 @@ mod tests {
             .await
             .unwrap();
         let err = svc
-            .control(ALICE, 11, id, grant(&svc, id).await)
+            .control(ALICE, 11, id, grant(&svc, id))
             .await
             .unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
-        assert!(!svc.store.get(id).await.unwrap().control.unwrap().granted);
+        assert!(!svc.store.get(id).unwrap().control.unwrap().granted);
     }
 
     #[tokio::test]
     async fn share_play_needs_a_controllable_share() {
         let (svc, _, id) = share_play_call().await;
-        svc.screen_share(ALICE, 10, id, true, false).await.unwrap();
+        svc.screen_share(ALICE, 10, id, true, false, false)
+            .await
+            .unwrap();
         let err = svc
             .control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
@@ -1147,7 +1145,10 @@ mod tests {
     async fn share_play_ends_when_share_stops() {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        let call = svc.screen_share(ALICE, 10, id, false, true).await.unwrap();
+        let call = svc
+            .screen_share(ALICE, 10, id, false, true, false)
+            .await
+            .unwrap();
         assert_eq!(call.control, None);
         assert_eq!(last_route(&media), None);
     }
@@ -1161,14 +1162,13 @@ mod tests {
         let call = svc
             .store
             .get(id)
-            .await
             .expect("call stays open with Alice and Eve");
         assert_eq!(call.participant_user_ids(), [ALICE, EVE]);
         assert_eq!(call.control, None);
         assert_eq!(last_route(&media), None, "SFU route cleared");
 
         let err = svc
-            .control(ALICE, 10, id, grant(&svc, id).await)
+            .control(ALICE, 10, id, grant(&svc, id))
             .await
             .unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
@@ -1177,7 +1177,7 @@ mod tests {
             .await
             .unwrap();
         let again = svc
-            .control(ALICE, 10, id, grant(&svc, id).await)
+            .control(ALICE, 10, id, grant(&svc, id))
             .await
             .unwrap()
             .control
@@ -1190,7 +1190,7 @@ mod tests {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
         svc.media_notice(MediaNotice::PeerGone { peer_id: 2 }).await;
-        let call = svc.store.get(id).await.unwrap();
+        let call = svc.store.get(id).unwrap();
         assert_eq!(call.control, None);
         assert_eq!(call.participant_user_ids(), [ALICE, EVE]);
         assert_eq!(last_route(&media), None);
@@ -1200,13 +1200,13 @@ mod tests {
     async fn share_play_route_failure_revokes() {
         let (svc, media, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        let grant_id = svc.store.get(id).await.unwrap().control.unwrap().grant_id;
+        let grant_id = svc.store.get(id).unwrap().control.unwrap().grant_id;
         svc.media_notice(MediaNotice::RouteFailed {
             room_id: id,
             grant_id,
         })
         .await;
-        let call = svc.store.get(id).await.unwrap();
+        let call = svc.store.get(id).unwrap();
         assert_eq!(call.control, None);
         assert_eq!(call.participant_user_ids(), [ALICE, BOB, EVE]);
         assert_eq!(last_route(&media), None);
@@ -1226,7 +1226,7 @@ mod tests {
             grant_id: old,
         })
         .await;
-        assert_eq!(svc.store.get(id).await.unwrap().control, Some(new));
+        assert_eq!(svc.store.get(id).unwrap().control, Some(new));
     }
 
     #[tokio::test]
@@ -1235,7 +1235,7 @@ mod tests {
         svc.control(BOB, 20, id, ControlAction::Request { host_id: ALICE })
             .await
             .unwrap();
-        let approved = grant(&svc, id).await;
+        let approved = grant(&svc, id);
         svc.control(BOB, 20, id, ControlAction::Revoke)
             .await
             .unwrap();
@@ -1244,15 +1244,261 @@ mod tests {
             .unwrap();
         let err = svc.control(ALICE, 10, id, approved).await.unwrap_err();
         assert_eq!(err.describe().1, "control_not_allowed");
-        assert!(!svc.store.get(id).await.unwrap().control.unwrap().granted);
+        assert!(!svc.store.get(id).unwrap().control.unwrap().granted);
     }
 
     #[tokio::test]
     async fn share_play_restarted_share_drops_old_grant() {
         let (svc, _, id) = share_play_call().await;
         grant_bob(&svc, id).await;
-        svc.screen_share(ALICE, 10, id, false, true).await.unwrap();
-        let call = svc.screen_share(ALICE, 10, id, true, true).await.unwrap();
+        svc.screen_share(ALICE, 10, id, false, true, false)
+            .await
+            .unwrap();
+        let call = svc
+            .screen_share(ALICE, 10, id, true, true, false)
+            .await
+            .unwrap();
         assert_eq!(call.control, None);
+    }
+
+    #[tokio::test]
+    async fn laser_toggle_keeps_the_share_and_its_grant() {
+        let (svc, _, id) = share_play_call().await;
+        assert!(svc.store.get(id).unwrap().laser_user_ids().is_empty());
+        let before = grant_bob(&svc, id).await;
+        let on = svc
+            .screen_share(ALICE, 10, id, true, true, true)
+            .await
+            .unwrap();
+        assert_eq!(on.laser_user_ids(), vec![ALICE]);
+        assert_eq!(
+            on.control, before.control,
+            "toggling the laser keeps Share Play"
+        );
+        let off = svc
+            .screen_share(ALICE, 10, id, true, true, false)
+            .await
+            .unwrap();
+        assert!(off.laser_user_ids().is_empty());
+        svc.screen_share(ALICE, 10, id, true, true, true)
+            .await
+            .unwrap();
+        let stopped = svc
+            .screen_share(ALICE, 10, id, false, false, true)
+            .await
+            .unwrap();
+        assert!(
+            stopped.laser_user_ids().is_empty(),
+            "no laser without a share"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_block_ends_the_dm_call_and_it_cannot_be_picked_up() {
+        let (svc, events, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.blocks.block(BOB, ALICE).await.unwrap();
+
+        let err = svc.accept(BOB, call.id).await.unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+        let err = svc
+            .join(ALICE, 10, 100, call.id, "offer".into())
+            .await
+            .unwrap_err();
+        assert_eq!(err.describe().1, "cannot_message");
+
+        svc.end_dm_call(BOB, ALICE).await;
+        assert!(svc.store.get(call.id).is_none());
+        assert!(pushes(&events, ALICE).contains(&"ended".to_string()));
+        assert!(pushes(&events, BOB).contains(&"ended".to_string()));
+    }
+
+    #[tokio::test]
+    async fn end_dm_call_leaves_other_calls_alone() {
+        let (svc, _, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.end_dm_call(ALICE, EVE).await;
+        assert!(svc.store.get(call.id).is_some());
+    }
+
+    #[tokio::test]
+    async fn h264_follows_who_is_in_the_call_and_the_switch() {
+        let main = "a=fmtp:1 packetization-mode=1;profile-level-id=4d001f\r\n";
+        let high = format!("{main}a=fmtp:2 packetization-mode=1;profile-level-id=64001f\r\n");
+        for on in [true, false] {
+            let expect = |h264| if on { h264 } else { H264::None };
+            let (svc, _, _) = setup_with(vec![ALICE, BOB, EVE], on);
+            let id = svc.start(ALICE, DM).await.unwrap().id;
+            let (call, _) = svc.join(ALICE, 1, 10, id, high.clone()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::High));
+            let (call, _) = svc.join(BOB, 2, 20, id, main.into()).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+            let (call, _) = svc.join(EVE, 3, 30, id, "offer".into()).await.unwrap();
+            assert_eq!(call.h264(), H264::None);
+            let call = svc.leave(EVE, 30, id).await.unwrap();
+            assert_eq!(call.h264(), expect(H264::Main));
+        }
+    }
+
+    async fn joined_dm() -> (Arc<CallService>, i64) {
+        let (svc, _, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            svc.join(user, conn as i64, conn, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        (svc, id)
+    }
+
+    async fn ask_p2p(svc: &CallService, id: i64) -> i64 {
+        let call = svc.p2p(ALICE, 10, id, P2pAction::Request).await.unwrap();
+        let p2p = call.p2p.unwrap();
+        assert!(!p2p.accepted);
+        p2p.request_id
+    }
+
+    async fn p2p_code(svc: &CallService, me: i64, conn: u64, id: i64, a: P2pAction) -> String {
+        let err = svc.p2p(me, conn, id, a).await.unwrap_err();
+        err.describe().1.to_string()
+    }
+
+    #[tokio::test]
+    async fn p2p_needs_the_other_person_to_accept() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let accept = P2pAction::Accept { request_id };
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, accept).await,
+            "p2p_not_allowed"
+        );
+        assert_eq!(
+            p2p_code(&svc, BOB, 21, id, accept).await,
+            "p2p_unavailable",
+            "a login outside the call cannot answer"
+        );
+        let again = svc.p2p(ALICE, 10, id, P2pAction::Request).await.unwrap();
+        assert!(!again.p2p.unwrap().accepted, "asking twice is not consent");
+        let call = svc.p2p(BOB, 20, id, accept).await.unwrap();
+        assert!(call.p2p.unwrap().accepted);
+    }
+
+    #[tokio::test]
+    async fn p2p_asking_each_other_counts_as_agreeing() {
+        let (svc, id) = joined_dm().await;
+        ask_p2p(&svc, id).await;
+        let call = svc.p2p(BOB, 20, id, P2pAction::Request).await.unwrap();
+        assert!(call.p2p.unwrap().accepted);
+    }
+
+    #[tokio::test]
+    async fn p2p_old_answers_do_not_touch_a_newer_request() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let call = svc
+            .p2p(BOB, 20, id, P2pAction::Decline { request_id })
+            .await
+            .unwrap();
+        assert_eq!(call.p2p, None);
+        let newer = ask_p2p(&svc, id).await;
+        assert_ne!(newer, request_id);
+        let accept = P2pAction::Accept { request_id };
+        assert_eq!(p2p_code(&svc, BOB, 20, id, accept).await, "p2p_not_allowed");
+        let call = svc
+            .p2p(BOB, 20, id, P2pAction::Stop { request_id })
+            .await
+            .unwrap();
+        assert_eq!(call.p2p.unwrap().request_id, newer);
+    }
+
+    #[tokio::test]
+    async fn p2p_either_side_can_stop() {
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            let (svc, id) = joined_dm().await;
+            let request_id = ask_p2p(&svc, id).await;
+            svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+                .await
+                .unwrap();
+            let call = svc
+                .p2p(user, conn, id, P2pAction::Stop { request_id })
+                .await
+                .unwrap();
+            assert_eq!(call.p2p, None);
+        }
+    }
+
+    #[tokio::test]
+    async fn p2p_is_for_two_people_already_in_a_direct_call() {
+        let (svc, _, id) = share_play_call().await;
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, P2pAction::Request).await,
+            "p2p_unavailable"
+        );
+        let (svc, _, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        svc.join(ALICE, 10, 10, id, "offer".into()).await.unwrap();
+        assert_eq!(
+            p2p_code(&svc, ALICE, 10, id, P2pAction::Request).await,
+            "p2p_unavailable"
+        );
+    }
+
+    #[tokio::test]
+    async fn p2p_addresses_are_only_relayed_after_both_agreed() {
+        let (svc, events, _) = setup();
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for (user, conn) in [(ALICE, 10), (BOB, 20)] {
+            svc.join(user, conn as i64, conn, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        let request_id = ask_p2p(&svc, id).await;
+        let signal = v1::CallP2pSignal {
+            call_id: id as u64,
+            request_id: request_id as u64,
+            attempt: 1,
+            kind: v1::CallSdpKind::Offer as i32,
+            sdp: "v=0".into(),
+        };
+        let code = async |user, conn, signal| {
+            let err = svc.p2p_signal(user, conn, signal).await.unwrap_err();
+            err.describe().1.to_string()
+        };
+        assert_eq!(code(ALICE, 10, signal.clone()).await, "p2p_not_allowed");
+        svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        assert_eq!(code(ALICE, 11, signal.clone()).await, "p2p_unavailable");
+        assert!(svc.p2p_signal(EVE, 30, signal.clone()).await.is_err());
+        let stale = v1::CallP2pSignal {
+            request_id: 1,
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, stale).await, "p2p_not_allowed");
+        let huge = v1::CallP2pSignal {
+            sdp: "x".repeat(MAX_SDP_BYTES + 1),
+            ..signal.clone()
+        };
+        assert_eq!(code(ALICE, 10, huge).await, "bad_request");
+        assert!(!pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+
+        svc.p2p_signal(ALICE, 10, signal).await.unwrap();
+        assert!(pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+        assert!(!pushes(&events, ALICE).contains(&"p2p_signal".to_string()));
+    }
+
+    #[tokio::test]
+    async fn p2p_consent_ends_when_a_connection_changes() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        let mut call = svc
+            .p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        call.settle();
+        assert!(call.p2p.is_some());
+        call.participants[1].peer_id += 100;
+        call.settle();
+        assert_eq!(call.p2p, None);
     }
 }

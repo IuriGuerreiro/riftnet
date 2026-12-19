@@ -1,9 +1,21 @@
 # TLS ends at Cloudflare; the tunnel talks plain HTTP to us.
 :80 {
-	root * /srv
 	encode zstd gzip
-	try_files {path} /index.html
-	file_server
-	@assets path /assets/*
-	header @assets Cache-Control "public, max-age=31536000, immutable"
+
+	# deploy.sh checks this after a deploy.
+	handle /health {
+		respond "ok" 200
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+		# Hashed file names never change. Everything else is checked on each
+		# load, so a deploy reaches users on their next refresh.
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		@other not path /assets/*
+		header @other Cache-Control "no-cache"
+	}
 }

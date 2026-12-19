@@ -1,5 +1,7 @@
 import {
   Loader2,
+  Mic,
+  MicOff,
   MonitorUp,
   PhoneOff,
   PhoneOutgoing,
@@ -10,18 +12,17 @@ import {
 import { useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { IconButton } from "@/components/ui/button";
 import { useNameFor } from "@/features/session/useRealtime";
 import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
-import { myId, useCalls } from "@/stores/calls";
+import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
-import { useUi } from "@/stores/ui";
 
 import { CallMixer } from "./CallMixer";
+import { ClipControls, ClipStatus } from "./ClipControls";
 import { useCallInfo } from "./useCallInfo";
-import { useCallStats } from "./useCallStats";
-
-const POOR_RTT_MS = 200;
+import { isWeak, useCallStats } from "./useCallStats";
 
 export function SpeakingAvatar({
   userId,
@@ -51,37 +52,32 @@ export function SpeakingAvatar({
 export function CallCard() {
   const info = useCallInfo();
   const ws = useConnection((s) => s.ws);
-  const { sharing, speaking, muted, deafened, error, audioError, leave, toggleShare } = useCalls();
-  const { stageOpen, setStageOpen } = useUi();
+  const { sharing, error, audioError, toggleShare } = useCalls();
   const nameFor = useNameFor();
   const go = useOpenPlace();
   const [mixer, setMixer] = useState(false);
   const stats = useCallStats(info?.joined ?? false);
+  const rtt = stats?.rtt ?? null;
+  const weak = isWeak(stats);
   if (!info) return null;
   const { call, ringing, connecting, joined } = info;
-  const me = myId();
-  const someoneElseSharing = call.sharingUserIds.some((id) => id !== me);
-  const shareBlocked = someoneElseSharing
-    ? "Someone else is sharing"
-    : call.watch
-      ? "Stop watching together to share your screen"
-      : undefined;
 
-  const tone = ringing
-    ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
-    : connecting
-      ? { bar: "bg-warning", text: "text-warning", label: "Connecting…", Icon: Loader2 }
-      : stats.rtt !== null && stats.rtt > POOR_RTT_MS
-        ? { bar: "bg-warning", text: "text-warning", label: "Weak connection", Icon: SignalLow }
-        : { bar: "bg-success", text: "text-success", label: "Connected", Icon: Signal };
+  const tone = info.disconnected
+    ? { bar: "bg-danger-fill", text: "text-destructive", label: "Disconnected", Icon: SignalLow }
+    : ringing
+      ? { bar: "bg-brand", text: "text-foreground", label: "Calling…", Icon: PhoneOutgoing }
+      : connecting
+        ? { bar: "bg-warning", text: "text-warning", label: "Connecting…", Icon: Loader2 }
+        : weak
+          ? { bar: "bg-warning", text: "text-warning", label: "Weak connection", Icon: SignalLow }
+          : { bar: "bg-success", text: "text-success", label: "Connected", Icon: Signal };
 
   const people = call.participantIds;
-  const shown = people.slice(0, people.length > 6 ? 5 : 6);
+  const shown = people.slice(0, people.length > 3 ? 2 : 3);
   const extra = people.length - shown.length;
 
   const open = () => {
-    go.conversation(call.conversationId);
-    setStageOpen(!stageOpen);
+    go.call(call.conversationId);
   };
 
   return (
@@ -90,7 +86,6 @@ export function CallCard() {
       <button
         type="button"
         onClick={open}
-        title={stats.info || undefined}
         className="block w-full rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-brand"
       >
         <span className="flex items-center gap-1.5">
@@ -102,14 +97,14 @@ export function CallCard() {
             )}
           />
           <span className={cn("truncate text-xs font-semibold", tone.text)}>{tone.label}</span>
-          {stats.rtt !== null && joined && (
+          {rtt !== null && joined && (
             <span
               className={cn(
                 "ml-auto shrink-0 text-[11px] tabular-nums",
-                stats.rtt > POOR_RTT_MS ? "text-warning" : "text-muted-foreground",
+                weak ? "text-warning" : "text-muted-foreground",
               )}
             >
-              {stats.rtt} ms
+              {rtt} ms
             </span>
           )}
         </span>
@@ -129,10 +124,7 @@ export function CallCard() {
       <div className="mt-2.5 flex items-center gap-1.5">
         {shown.map((id) => (
           <span key={id.toString()} title={nameFor(id)}>
-            <SpeakingAvatar
-              userId={id}
-              speaking={!ringing && speaking.includes(id) && !(id === me && (muted || deafened))}
-            />
+            <SpeakingAvatar userId={id} speaking={info.isSpeaking(id)} />
           </span>
         ))}
         {extra > 0 && (
@@ -140,21 +132,19 @@ export function CallCard() {
             +{extra}
           </span>
         )}
-        <button
-          type="button"
-          aria-label="Call mixer"
-          title="Call mixer"
+        <IconButton
+          label="Call mixer"
           onClick={() => setMixer(true)}
           className="ml-auto grid size-6 shrink-0 place-items-center rounded-md text-muted-foreground hover:bg-surface-2 hover:text-foreground"
         >
           <SlidersHorizontal className="size-3.5" />
-        </button>
+        </IconButton>
         <button
           type="button"
           onClick={open}
           className="h-6 shrink-0 rounded-md px-1.5 text-[11px] font-medium text-muted-foreground hover:bg-surface-2 hover:text-foreground"
         >
-          {stageOpen ? "Chat" : "Open"}
+          Back to call
         </button>
       </div>
       {sharing && (
@@ -163,14 +153,16 @@ export function CallCard() {
           <span className="min-w-0 flex-1 truncate font-medium text-brand-text">
             Sharing your screen
           </span>
+          <ClipControls conversationId={call.conversationId} />
         </div>
       )}
+      {sharing && <ClipStatus />}
       <div className="mt-2 flex items-center gap-1.5">
         <button
           type="button"
           aria-pressed={sharing}
-          disabled={!ws || !joined || (!sharing && shareBlocked !== undefined)}
-          title={sharing ? undefined : shareBlocked}
+          disabled={!info.canShare}
+          title={info.shareBlocked}
           onClick={() => ws && void toggleShare(ws)}
           className={cn(
             "flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg text-xs font-medium transition-colors disabled:opacity-50",
@@ -182,22 +174,54 @@ export function CallCard() {
           <MonitorUp className="size-3.5" />
           {sharing ? "Stop sharing" : "Share screen"}
         </button>
-        <button
-          type="button"
-          aria-label={ringing ? "Cancel call" : "Leave call"}
-          title={ringing ? "Cancel call" : "Leave call"}
+        <IconButton
+          label={ringing ? "Cancel call" : "Leave call"}
           disabled={!ws}
-          onClick={() => {
-            if (!ws) return;
-            void leave(ws);
-            setStageOpen(false);
-          }}
+          onClick={info.hangUp}
           className="grid size-8 shrink-0 place-items-center rounded-lg bg-danger-fill/15 text-destructive transition-colors hover:bg-danger-fill hover:text-white"
         >
           <PhoneOff className="size-4" />
-        </button>
+        </IconButton>
       </div>
       {mixer && <CallMixer people={people} onClose={() => setMixer(false)} />}
+    </div>
+  );
+}
+
+export function MobileCallBar() {
+  const info = useCallInfo();
+  const go = useOpenPlace();
+  const ws = useConnection((s) => s.ws);
+  const { muted, toggleMute, leave } = useCalls();
+  if (!info) return null;
+  return (
+    <div className="flex shrink-0 items-center gap-2 border-b border-border bg-surface-1 px-2 py-1 md:hidden">
+      <button
+        type="button"
+        className="flex min-w-0 flex-1 items-center gap-2 text-sm text-success"
+        onClick={() => go.call(info.call.conversationId)}
+        aria-label="Back to call"
+      >
+        <Signal className="size-4 shrink-0" />
+        <span className="truncate">{info.title}</span>
+      </button>
+      <button
+        type="button"
+        className="grid size-8 place-items-center"
+        onClick={toggleMute}
+        aria-label={muted ? "Unmute" : "Mute"}
+      >
+        {muted ? <MicOff className="size-4 text-destructive" /> : <Mic className="size-4" />}
+      </button>
+      <button
+        type="button"
+        className="grid size-8 place-items-center text-destructive"
+        disabled={!ws}
+        onClick={() => ws && void leave(ws)}
+        aria-label="Leave call"
+      >
+        <PhoneOff className="size-4" />
+      </button>
     </div>
   );
 }

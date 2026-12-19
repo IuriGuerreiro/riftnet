@@ -1,9 +1,8 @@
-import { create as createProto } from "@bufbuild/protobuf";
 import { create } from "zustand";
 
 import type { WsClient } from "../api/ws";
 import { type Anchor, anchorFrom, isStale } from "../call/watchSync";
-import { CallWatchSchema, WatchAction } from "../gen/v1/calls_pb";
+import { WatchAction } from "../gen/v1/calls_pb";
 import { myId, useCalls } from "./calls";
 
 const VOLUME_KEY = "riftnet.watch.volume";
@@ -109,14 +108,11 @@ export async function sendWatch(
   const call = useCalls.getState().current;
   if (!call) return false;
   try {
-    await ws.request({
-      case: "callWatch",
-      value: createProto(CallWatchSchema, {
-        callId: call.id,
-        action,
-        videoId: opts.videoId ?? "",
-        positionMs: BigInt(Math.max(0, Math.round(opts.positionMs ?? 0))),
-      }),
+    await ws.request("callWatch", {
+      callId: call.id,
+      action,
+      videoId: opts.videoId ?? "",
+      positionMs: BigInt(Math.max(0, Math.round(opts.positionMs ?? 0))),
     });
     return true;
   } catch (e) {

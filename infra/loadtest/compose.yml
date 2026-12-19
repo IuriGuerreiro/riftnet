@@ -26,10 +26,6 @@ services:
       OTEL_EXPORTER_OTLP_ENDPOINT: http://host.docker.internal:4317
     extra_hosts: ["host.docker.internal:host-gateway"]
 
-  zitadel:
-    <<: *vps
-    mem_limit: 512m
-
   postgres:
     <<: *vps
     mem_limit: 640m

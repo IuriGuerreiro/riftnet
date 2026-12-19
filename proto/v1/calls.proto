@@ -8,6 +8,13 @@ enum CallState {
   CALL_STATE_ACTIVE = 2;
 }
 
+// The best H.264 everyone in the call can play. NONE = send VP8.
+enum CallH264 {
+  CALL_H264_NONE = 0; // also while the server has H.264 turned off
+  CALL_H264_MAIN = 1;
+  CALL_H264_HIGH = 2; // Main plays too
+}
+
 message Call {
   uint64 id = 1;
   uint64 conversation_id = 2;
@@ -19,11 +26,16 @@ message Call {
   repeated uint64 controllable_user_ids = 7;
   // Share Play: at most one controller per call. Unset = nobody.
   CallControlState control = 8;
+  // Sharers who let call members point at their share with a laser pointer.
+  repeated uint64 laser_user_ids = 9;
+  // Peer-to-peer consent (1:1 calls only). Unset = media stays on the server.
+  CallP2pState p2p = 11;
+  CallH264 h264 = 12;
   // Watch Together: the YouTube video everyone in the call is watching.
   // Unset = nothing playing. Never set while someone shares their screen.
-  WatchState watch = 9;
+  WatchState watch = 10;
   // Rises with every change to the call. Clients drop updates older than the one they have.
-  uint64 revision = 10;
+  uint64 revision = 13;
 }
 
 enum WatchAction {
@@ -51,6 +63,15 @@ message WatchState {
   // Who sent the last action, and what it was ("Ana paused").
   uint64 actor_id = 8;
   WatchAction last_action = 9;
+}
+
+message CallP2pState {
+  uint64 requester_id = 1;
+  // Unique per request. ACCEPT/DECLINE/STOP must name it, so a late answer
+  // can't be spent on a newer request.
+  uint64 request_id = 2;
+  // true = both sides agreed to expose their IP address to each other.
+  bool accepted = 3;
 }
 
 message CallControlState {
@@ -86,6 +107,8 @@ message CallScreenShare {
   bool sharing = 2;
   // This client can apply remote input to what it shares (Share Play).
   bool controllable = 3;
+  // Call members may point at this share (laser pointer). Resend to toggle.
+  bool laser = 4;
 }
 
 enum CallControlAction {
@@ -114,6 +137,39 @@ message CallWatch {
   string video_id = 3;
   // LOAD/PLAY/PAUSE/SEEK: the sender's player position.
   uint64 position_ms = 4;
+}
+
+enum CallP2pAction {
+  CALL_P2P_ACTION_UNSPECIFIED = 0;
+  CALL_P2P_ACTION_REQUEST = 1; // either side; request_id ignored
+  CALL_P2P_ACTION_ACCEPT = 2; // the side that was asked
+  CALL_P2P_ACTION_DECLINE = 3; // the side that was asked
+  CALL_P2P_ACTION_STOP = 4; // either side: cancel a request or go back to the server
+}
+
+// Peer-to-peer consent. Reply: CallResult. Everyone gets CallUpdated.
+message CallP2p {
+  uint64 call_id = 1;
+  CallP2pAction action = 2;
+  uint64 request_id = 3;
+}
+
+enum CallSdpKind {
+  CALL_SDP_KIND_UNSPECIFIED = 0;
+  CALL_SDP_KIND_OFFER = 1; // from the side that asked
+  CALL_SDP_KIND_ANSWER = 2;
+}
+
+// Sets up the direct link once both sides agreed. Client -> api, reply:
+// CallResult. The api passes it to the other side unchanged (same message).
+// The SDP holds IP addresses: never relay it before consent, never log it.
+message CallP2pSignal {
+  uint64 call_id = 1;
+  uint64 request_id = 2;
+  // Goes up with every offer. An answer repeats the offer's number.
+  uint32 attempt = 3;
+  CallSdpKind kind = 4;
+  string sdp = 5;
 }
 
 message CallResult {

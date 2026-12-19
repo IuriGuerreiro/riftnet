@@ -26,7 +26,7 @@ The helper needs Docker Compose, Bash, curl, Python 3, and the Linux tools `ss` 
 
 ## Doctor
 
-Before driving auth, the helper waits for the Zitadel service token, checks the Zitadel readiness endpoint, and runs a read-only CQL query against Scylla. It checks that the API process it started is alive and that `/health` responds. The health response goes to `doctor.log`. If startup or the smoke fails, inspect the saved logs before retrying with a fresh stack.
+Before driving auth, the helper runs a read-only CQL query against Scylla. It checks that the API process it started is alive and that `/health` responds. The health response goes to `doctor.log`. If startup or the smoke fails, inspect the saved logs before retrying with a fresh stack.
 
 For web journeys, use the [local setup](../../../README.md#quick-start). Start the real API and launch the client without the mock API. For a custom API port, set both `VITE_API_HTTP` and `VITE_API_WS` before launching the client. Confirm the test account can sign in and that the client shows the conversation sidebar before you start. Use separate browser sessions for separate accounts.
 

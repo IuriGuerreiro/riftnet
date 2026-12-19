@@ -1,29 +1,8 @@
-use async_trait::async_trait;
 use sqlx::PgPool;
 
 use super::models::{Bot, KeyMetadata};
 use crate::common::error::RepoError;
-
-#[async_trait]
-pub trait BotRepo: Send + Sync {
-    async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError>;
-    async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError>;
-    async fn insert_key(
-        &self,
-        owner: i64,
-        bot_id: i64,
-        name: &str,
-        id: i64,
-        hash: &[u8],
-    ) -> Result<Option<KeyMetadata>, RepoError>;
-    async fn list_keys(
-        &self,
-        owner: i64,
-        bot_id: i64,
-    ) -> Result<Option<Vec<KeyMetadata>>, RepoError>;
-    async fn revoke_key(&self, owner: i64, bot_id: i64, key_id: i64) -> Result<bool, RepoError>;
-    async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError>;
-}
+use crate::{pg, sql};
 
 pub struct PgBotRepo {
     pool: PgPool,
@@ -33,36 +12,20 @@ impl PgBotRepo {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-}
 
-#[async_trait]
-impl BotRepo for PgBotRepo {
-    #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
-    async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
-        Ok(sqlx::query_as(
-            "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
-             RETURNING id, name, created_at",
-        )
-        .bind(id)
-        .bind(owner)
-        .bind(name)
-        .fetch_one(&self.pool)
-        .await?)
+    pub async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
+        let sql = "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
+             RETURNING id, name, created_at";
+        pg!(&self.pool, one, "INSERT bots", sql, id, owner, name)
     }
 
-    #[tracing::instrument(name = "db SELECT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bots"))]
-    async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
-        Ok(sqlx::query_as(
-            "SELECT id, name, created_at FROM bots WHERE owner_user_id = $1
-             ORDER BY bots.id",
-        )
-        .bind(owner)
-        .fetch_all(&self.pool)
-        .await?)
+    pub async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
+        let sql = "SELECT id, name, created_at FROM bots WHERE owner_user_id = $1
+             ORDER BY bots.id";
+        pg!(&self.pool, all, "SELECT bots", sql, owner)
     }
 
-    #[tracing::instrument(name = "db INSERT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bot_api_keys"))]
-    async fn insert_key(
+    pub async fn insert_key(
         &self,
         owner: i64,
         bot_id: i64,
@@ -70,74 +33,65 @@ impl BotRepo for PgBotRepo {
         id: i64,
         hash: &[u8],
     ) -> Result<Option<KeyMetadata>, RepoError> {
-        let key = sqlx::query_as(
-            "INSERT INTO bot_api_keys (id, bot_id, name, token_hash)
+        let sql = "INSERT INTO bot_api_keys (id, bot_id, name, token_hash)
              SELECT $1, id, $4, $5 FROM bots WHERE id = $2 AND owner_user_id = $3
-             RETURNING id, name, created_at, revoked_at",
-        )
-        .bind(id)
-        .bind(bot_id)
-        .bind(owner)
-        .bind(name)
-        .bind(hash)
-        .fetch_optional(&self.pool)
-        .await?;
+             RETURNING id, name, created_at, revoked_at";
+        let key = pg!(
+            &self.pool,
+            opt,
+            "INSERT bot_api_keys",
+            sql,
+            id,
+            bot_id,
+            owner,
+            name,
+            hash
+        )?;
         Ok(key)
     }
 
     #[tracing::instrument(name = "db SELECT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bot_api_keys"))]
-    async fn list_keys(
+    pub async fn list_keys(
         &self,
         owner: i64,
         bot_id: i64,
     ) -> Result<Option<Vec<KeyMetadata>>, RepoError> {
-        let owned: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT FROM bots WHERE id = $1 AND owner_user_id = $2)",
-        )
-        .bind(bot_id)
-        .bind(owner)
-        .fetch_one(&self.pool)
-        .await?;
+        let sql = "SELECT EXISTS (SELECT FROM bots WHERE id = $1 AND owner_user_id = $2)";
+        let owned: bool = sql!(&self.pool, scalar, sql, bot_id, owner)?;
         if !owned {
             return Ok(None);
         }
 
-        Ok(Some(
-            sqlx::query_as(
-                "SELECT k.id, k.name, k.created_at, k.revoked_at
+        let sql = "SELECT k.id, k.name, k.created_at, k.revoked_at
              FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id
-             WHERE b.id = $1 AND b.owner_user_id = $2 ORDER BY k.id",
-            )
-            .bind(bot_id)
-            .bind(owner)
-            .fetch_all(&self.pool)
-            .await?,
-        ))
+             WHERE b.id = $1 AND b.owner_user_id = $2 ORDER BY k.id";
+        sql!(&self.pool, all, sql, bot_id, owner).map(Some)
     }
 
-    #[tracing::instrument(name = "db UPDATE bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "bot_api_keys"))]
-    async fn revoke_key(&self, owner: i64, bot_id: i64, key_id: i64) -> Result<bool, RepoError> {
-        let result = sqlx::query(
-            "UPDATE bot_api_keys k SET revoked_at = COALESCE(k.revoked_at, now())
-             FROM bots b WHERE b.id = k.bot_id AND b.id = $1 AND k.id = $2 AND b.owner_user_id = $3",
-        )
-        .bind(bot_id)
-        .bind(key_id)
-        .bind(owner)
-        .execute(&self.pool)
-        .await?;
+    pub async fn revoke_key(
+        &self,
+        owner: i64,
+        bot_id: i64,
+        key_id: i64,
+    ) -> Result<bool, RepoError> {
+        let sql = "UPDATE bot_api_keys k SET revoked_at = COALESCE(k.revoked_at, now())
+             FROM bots b WHERE b.id = k.bot_id AND b.id = $1 AND k.id = $2 AND b.owner_user_id = $3";
+        let result = pg!(
+            &self.pool,
+            exec,
+            "UPDATE bot_api_keys",
+            sql,
+            bot_id,
+            key_id,
+            owner
+        )?;
         Ok(result.rows_affected() != 0)
     }
 
-    #[tracing::instrument(name = "db SELECT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bot_api_keys"))]
-    async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError> {
-        Ok(sqlx::query_as(
-            "SELECT b.id, b.name, b.created_at
+    pub async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError> {
+        let sql = "SELECT b.id, b.name, b.created_at
              FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id
-             WHERE k.token_hash = $1 AND k.revoked_at IS NULL",
-        )
-        .bind(hash)
-        .fetch_optional(&self.pool)
-        .await?)
+             WHERE k.token_hash = $1 AND k.revoked_at IS NULL";
+        pg!(&self.pool, opt, "SELECT bot_api_keys", sql, hash)
     }
 }

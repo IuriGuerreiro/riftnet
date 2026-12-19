@@ -19,7 +19,7 @@ async fn preferences_persist_partial_updates_and_stay_private() {
     let http = Http::new();
     let a = seed_user().await;
     let b = seed_user().await;
-    let defaults = json!({"messages": true, "incoming_calls": true, "friend_requests": true});
+    let defaults = json!({"messages": true, "incoming_calls": true, "friend_requests": true, "friend_activity": true});
     assert_eq!(read(&http, &a, NOTIFICATIONS).await, defaults);
     let response = http
         .patch(&a, NOTIFICATIONS)
@@ -35,9 +35,21 @@ async fn preferences_persist_partial_updates_and_stay_private() {
         .await
         .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
+    let response = http
+        .patch(&a, NOTIFICATIONS)
+        .json(&json!({"friend_activity": false}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         read(&http, &a, NOTIFICATIONS).await,
-        json!({"messages": false, "incoming_calls": false, "friend_requests": true})
+        json!({
+            "messages": false,
+            "incoming_calls": false,
+            "friend_requests": true,
+            "friend_activity": false
+        })
     );
     assert_eq!(read(&http, &b, NOTIFICATIONS).await, defaults);
     assert_eq!(
@@ -288,7 +300,7 @@ async fn preference_delivery_queue_preserves_newer_updates_until_acknowledged() 
     let pool = api::common::db::connect(&format!("{base}/{name}"))
         .await
         .unwrap();
-    sqlx::query("INSERT INTO users (id, zitadel_id) VALUES (1, 'presence-queue-test')")
+    sqlx::query("INSERT INTO users (id, legacy_identity_id) VALUES (1, 'presence-queue-test')")
         .execute(&pool)
         .await
         .unwrap();

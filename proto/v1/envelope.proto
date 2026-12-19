@@ -73,6 +73,7 @@ message Envelope {
     ChannelHistory channel_history = 73;
     ChannelMessage channel_message = 74;
     ServerRemoved server_removed = 75;
+    BlockUpdated block_updated = 77;
 
     // calls: field numbers 100-139 are reserved for them
     CallStart call_start = 100;
@@ -83,6 +84,8 @@ message Envelope {
     CallLeave call_leave = 105;
     CallControl call_control = 106;
     CallWatch call_watch = 107;
+    CallP2p call_p2p = 108;
+    CallP2pSignal call_p2p_signal = 109;
     CallResult call_result = 120;
     CallJoined call_joined = 121;
     CallIncoming call_incoming = 130;

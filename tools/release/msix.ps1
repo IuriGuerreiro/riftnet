@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [string]$Executable = "$PSScriptRoot/../../target/x86_64-pc-windows-msvc/release/Riftnet.exe",
+    [string]$AppDirectory = "$PSScriptRoot/../../client/release/win-unpacked",
     [string]$OutputDirectory = "$PSScriptRoot/../../target/release/msix",
     [string]$IdentityName = $env:STORE_IDENTITY_NAME,
     [string]$Publisher = $env:STORE_PUBLISHER,
@@ -26,7 +26,7 @@ if ($IdentityName -notmatch '^[A-Za-z0-9.-]{3,50}$') {
     throw 'Package identity must contain 3-50 ASCII letters, numbers, periods, or hyphens.'
 }
 
-$config = Get-Content "$PSScriptRoot/../../client/src-tauri/tauri.conf.json" -Raw | ConvertFrom-Json
+$config = Get-Content "$PSScriptRoot/../../client/package.json" -Raw | ConvertFrom-Json
 if ($config.version -notmatch '^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$') {
     throw 'MSIX requires a stable major.minor.patch app version.'
 }
@@ -35,7 +35,8 @@ if (($versionParts | Where-Object { $_ -gt 65535 }) -or $versionParts[0] -ge 655
     throw 'MSIX version components must be at most 65535; app major must be below 65535.'
 }
 $version = "$($versionParts[0] + 1).$($versionParts[1]).$($versionParts[2]).0"
-$Executable = (Resolve-Path $Executable).Path
+$AppDirectory = (Resolve-Path $AppDirectory).Path
+$Executable = Join-Path $AppDirectory 'riftnet.exe'
 $header = [System.IO.File]::ReadAllBytes($Executable)
 $peOffset = [BitConverter]::ToInt32($header, 0x3c)
 if ($header[0] -ne 0x4d -or $header[1] -ne 0x5a -or
@@ -54,10 +55,10 @@ if (-not $makeAppx) {
 $stage = Join-Path ([System.IO.Path]::GetTempPath()) "riftnet-msix-$([guid]::NewGuid())"
 try {
     New-Item "$stage/Assets" -ItemType Directory -Force | Out-Null
-    Copy-Item $Executable "$stage/Riftnet.exe"
+    Copy-Item "$AppDirectory/*" $stage -Recurse
     Copy-Item "$PSScriptRoot/../../LICENSE" "$stage/LICENSE.txt"
     foreach ($logo in @('StoreLogo.png', 'Square44x44Logo.png', 'Square150x150Logo.png')) {
-        Copy-Item "$PSScriptRoot/../../client/src-tauri/icons/$logo" "$stage/Assets/$logo"
+        Copy-Item "$PSScriptRoot/../../client/build/icons/$logo" "$stage/Assets/$logo"
     }
     $nameXml = [System.Security.SecurityElement]::Escape($IdentityName)
     $publisherXml = [System.Security.SecurityElement]::Escape($Publisher)
@@ -80,7 +81,7 @@ try {
   </Dependencies>
   <Resources><Resource Language="en-US" /></Resources>
   <Applications>
-    <Application Id="Riftnet" Executable="Riftnet.exe" EntryPoint="Windows.FullTrustApplication">
+    <Application Id="Riftnet" Executable="riftnet.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements DisplayName="Riftnet" Description="Chat, voice calls, and screen sharing."
                           BackgroundColor="transparent" Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png" />
@@ -102,7 +103,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "MakeAppx pack failed: $LASTEXITCODE" }
     & $makeAppx.FullName unpack /p $packagePath /d "$stage/unpacked" /o
     if ($LASTEXITCODE -ne 0) { throw "MakeAppx unpack failed: $LASTEXITCODE" }
-    if ((Get-FileHash "$stage/unpacked/Riftnet.exe").Hash -ne (Get-FileHash $Executable).Hash) {
+    if ((Get-FileHash "$stage/unpacked/riftnet.exe").Hash -ne (Get-FileHash $Executable).Hash) {
         throw 'The packaged executable does not match the build.'
     }
     Copy-Item "$stage/unpacked/AppxManifest.xml" "$OutputDirectory/AppxManifest.xml"
@@ -120,7 +121,7 @@ Identity: $IdentityName
 Publisher: $Publisher
 $identityNote
 Unsigned package for Microsoft Store submission, not direct installation.
-Requires Windows 11 with its Evergreen WebView2 Runtime. Updates are managed by the Store.
+Requires Windows 11. Updates are managed by the Store.
 MakeAppx validated the package and its extracted executable matches the build.
 Installation, launch, calls, and screen sharing still need verification on Windows.
 SHA256: $hash
