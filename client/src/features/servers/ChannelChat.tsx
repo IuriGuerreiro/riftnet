@@ -5,7 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ErrorText } from "@/components/form";
 
 import { channelHistory, onChannelMessage, sendChannelMessage } from "../../api/channel-messages";
-import { isServerUnavailable } from "../../api/server-access";
+import { isChannelUnavailable, isServerUnavailable } from "../../api/server-access";
 import { Markdown } from "../../components/Markdown";
 import type { ChannelMessage } from "../../gen/v1/messages_pb";
 import { formatDay } from "../../lib/time";
@@ -21,12 +21,16 @@ export function ChannelChat({
   channelId: id,
   serverId,
   name,
+  canPost,
   onUnavailable,
+  onChannelUnavailable,
 }: {
   channelId: string;
   serverId: string;
   name: string;
+  canPost: boolean;
   onUnavailable: () => void;
+  onChannelUnavailable: () => void;
 }) {
   const channelId = BigInt(id);
   const userId = useAuth((state) => state.user?.id);
@@ -82,6 +86,11 @@ export function ChannelChat({
     if (unavailable) onUnavailable();
   }, [unavailable, onUnavailable]);
 
+  const hidden = isChannelUnavailable(history.error) || isChannelUnavailable(send.error);
+  useEffect(() => {
+    if (hidden) onChannelUnavailable();
+  }, [hidden, onChannelUnavailable]);
+
   const messages = new Map(live.connection === ws ? live.messages : []);
   for (const page of history.data?.pages ?? []) {
     for (const message of page.messages) messages.set(message.id, message);
@@ -96,10 +105,10 @@ export function ChannelChat({
   }, [newest, newestIsMine]);
   const rows = groupMessages(ordered);
 
-  if (unavailable)
+  if (unavailable || hidden)
     return (
       <p className="m-auto p-4 text-fg-muted" role="status">
-        This server is no longer available.
+        {hidden ? "You can't open this channel." : "This server is no longer available."}
       </p>
     );
 
@@ -177,23 +186,29 @@ export function ChannelChat({
           <ErrorText error={send.error} />
         </div>
       )}
-      <Composer
-        draftKey={`channel:${id}`}
-        placeholder={`Message #${name}`}
-        disabled={!ws || history.isError}
-        onType={() => {
-          setNonce(newNonce());
-          if (send.isError) send.reset();
-        }}
-        onSend={async (text) => {
-          try {
-            await send.mutateAsync(text);
-            return true;
-          } catch {
-            return false;
-          }
-        }}
-      />
+      {canPost ? (
+        <Composer
+          draftKey={`channel:${id}`}
+          placeholder={`Message #${name}`}
+          disabled={!ws || history.isError}
+          onType={() => {
+            setNonce(newNonce());
+            if (send.isError) send.reset();
+          }}
+          onSend={async (text) => {
+            try {
+              await send.mutateAsync(text);
+              return true;
+            } catch {
+              return false;
+            }
+          }}
+        />
+      ) : (
+        <p className="mx-4 mb-4 rounded-lg bg-surface-1 px-4 py-3 text-sm text-muted-foreground">
+          You can read #{name}, but your roles can't post here.
+        </p>
+      )}
     </>
   );
 }

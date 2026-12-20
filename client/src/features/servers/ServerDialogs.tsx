@@ -6,21 +6,19 @@ import { useState } from "react";
 import { Button, ConfirmDialog, ErrorText, Input, Modal, PromptDialog } from "@/components/form";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
+import { useServerMutation } from "../../api/server-roles";
 import {
   banServerMember,
-  createChannel,
   createServer,
   createServerInvite,
+  kickServerMember,
   leaveServer,
-  renameChannel,
   revokeServerInvite,
-  unbanServerMember,
-  useServerMembers,
+  type ServerSummary,
 } from "../../api/servers";
-import { Avatar } from "../../components/Avatar";
 import { platform } from "../../platform";
 import { useAuth } from "../../stores/auth";
-import type { ServerChannel, ServerSummary } from "./useMyServers";
+import { can, PERMISSIONS } from "./permissions";
 
 export function CreateServerDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate({ from: "/" });
@@ -31,7 +29,12 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
     onSuccess: ({ server, default_channel }) => {
       queryClient.setQueryData<ServerSummary[]>(["servers", userId], (current) => [
         ...(current ?? []),
-        { ...server, is_owner: true },
+        {
+          ...server,
+          is_owner: true,
+          permissions: PERMISSIONS.map((permission) => permission.key),
+          rank: Number.MAX_SAFE_INTEGER,
+        },
       ]);
       queryClient.setQueryData(["server-channels", userId, server.id], [default_channel]);
       void queryClient.invalidateQueries({ queryKey: ["servers", userId] });
@@ -52,46 +55,8 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-export function ChannelDialog({
-  serverId,
-  channel,
-  onClose,
-}: {
-  serverId: string;
-  channel?: ServerChannel;
-  onClose: () => void;
-}) {
-  const userId = useAuth((state) => state.user?.id);
-  const queryClient = useQueryClient();
-  const navigate = useNavigate({ from: "/" });
-  const save = useMutation({
-    mutationFn: (name: string) =>
-      channel ? renameChannel(serverId, channel.id, name) : createChannel(serverId, name),
-    onSuccess: (saved) => {
-      queryClient.setQueryData<ServerChannel[]>(["server-channels", userId, serverId], (current) =>
-        channel
-          ? current?.map((item) => (item.id === saved.id ? saved : item))
-          : [...(current ?? []), saved],
-      );
-      void queryClient.invalidateQueries({ queryKey: ["server-channels", userId, serverId] });
-      void navigate({ search: { server: serverId, channel: saved.id } });
-      onClose();
-    },
-  });
-  return (
-    <PromptDialog
-      title={channel ? "Edit channel" : "Create channel"}
-      label="Channel name"
-      initial={channel?.name}
-      submitLabel={channel ? "Save" : "Create channel"}
-      mutation={save}
-      onSubmit={(name) => save.mutate(name)}
-      onClose={onClose}
-    />
-  );
-}
-
-export function InviteDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
+export function InviteDialog({ server, onClose }: { server: ServerSummary; onClose: () => void }) {
+  const serverId = server.id;
   const invite = useMutation({ mutationFn: () => createServerInvite(serverId) });
   const revoke = useMutation({
     mutationFn: () => revokeServerInvite(serverId),
@@ -134,17 +99,19 @@ export function InviteDialog({ serverId, onClose }: { serverId: string; onClose:
               Couldn't copy. Select the link and copy it yourself.
             </p>
           )}
-          <button
-            type="button"
-            className="text-xs text-danger hover:underline"
-            disabled={revoke.isPending}
-            onClick={() => {
-              setCopy("idle");
-              revoke.mutate();
-            }}
-          >
-            Revoke this link
-          </button>
+          {can(server, "manage_server") && (
+            <button
+              type="button"
+              className="text-xs text-danger hover:underline"
+              disabled={revoke.isPending}
+              onClick={() => {
+                setCopy("idle");
+                revoke.mutate();
+              }}
+            >
+              Revoke this link
+            </button>
+          )}
         </>
       ) : (
         <>
@@ -200,94 +167,32 @@ export function LeaveServerDialog({
   );
 }
 
-export function BanMemberDialog({
+export function RemoveMemberDialog({
   serverId,
   member,
-  onUnavailable,
+  action,
   onClose,
 }: {
   serverId: string;
   member: { id: string; name: string };
-  onUnavailable: () => void;
+  action: "kick" | "ban";
   onClose: () => void;
 }) {
-  const userId = useAuth((state) => state.user?.id);
-  const queryClient = useQueryClient();
-  const ban = useMutation({
-    mutationFn: () => banServerMember(serverId, member.id),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["server-members", userId, serverId] });
-      void queryClient.invalidateQueries({ queryKey: ["server-bans", userId, serverId] });
-      onClose();
-    },
-    onError: (error) => {
-      if (isServerUnavailable(error)) onUnavailable();
-    },
-  });
+  const remove = useServerMutation(serverId, () =>
+    action === "ban" ? banServerMember(serverId, member.id) : kickServerMember(serverId, member.id),
+  );
+  const verb = action === "ban" ? "Ban" : "Kick";
   return (
     <ConfirmDialog
-      title={`Ban ${member.name}`}
-      confirmLabel="Ban"
-      mutation={ban}
-      onConfirm={() => ban.mutate()}
+      title={`${verb} ${member.name}`}
+      confirmLabel={verb}
+      mutation={remove}
+      onConfirm={() => remove.mutate(undefined, { onSuccess: onClose })}
       onClose={onClose}
     >
-      They'll be removed and can't rejoin until you unban them.
+      {action === "ban"
+        ? "They'll be removed and can't rejoin until you unban them."
+        : "They'll be removed and lose their roles. They can rejoin with an invite link."}
     </ConfirmDialog>
-  );
-}
-
-export function BansDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
-  const userId = useAuth((state) => state.user?.id);
-  const queryClient = useQueryClient();
-  const bans = useServerMembers(serverId, "bans");
-  const unban = useMutation({
-    mutationFn: (memberId: string) => unbanServerMember(serverId, memberId),
-    onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["server-bans", userId, serverId] });
-    },
-  });
-  const members = bans.data ?? [];
-
-  return (
-    <Modal open title="Banned members" onClose={onClose}>
-      {bans.isPending && <p className="text-sm text-fg-subtle">Loading…</p>}
-      <ErrorText error={bans.error ?? unban.error} />
-      {bans.isError && (
-        <Button variant="ghost" onClick={() => void bans.refetch()}>
-          Retry
-        </Button>
-      )}
-      {bans.isSuccess && members.length === 0 && (
-        <p className="text-sm text-fg-subtle">Nobody is banned.</p>
-      )}
-      <ul className="max-h-80 space-y-1 overflow-y-auto">
-        {members.map((member) => (
-          <li
-            key={member.id}
-            className="flex items-center gap-3 rounded-control px-2 py-1.5 hover:bg-surface-3"
-          >
-            <Avatar userId={member.id} />
-            <span className="flex-1 truncate text-sm text-fg">{member.name}</span>
-            <Button
-              variant="ghost"
-              disabled={unban.isPending}
-              onClick={() => unban.mutate(member.id)}
-            >
-              Unban
-            </Button>
-          </li>
-        ))}
-      </ul>
-      {bans.hasNextPage && (
-        <Button
-          variant="ghost"
-          disabled={bans.isFetching}
-          onClick={() => void bans.fetchNextPage()}
-        >
-          Load more
-        </Button>
-      )}
-    </Modal>
   );
 }
