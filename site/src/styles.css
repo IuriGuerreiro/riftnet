@@ -275,6 +275,19 @@ h1 span {
   color: white;
   white-space: nowrap;
 }
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px 26px;
+}
+.more {
+  padding-block: 10px;
+  font-weight: 650;
+}
+.more:hover {
+  color: var(--lavender);
+}
 .primary {
   font-size: clamp(16px, 1.22vw, 18px);
   padding: 0 1.48em;
@@ -847,8 +860,8 @@ footer .brand {
   .hero-copy {
     text-align: center;
   }
-  .primary {
-    margin-inline: auto;
+  .actions {
+    justify-content: center;
   }
   .beta {
     justify-content: center;
