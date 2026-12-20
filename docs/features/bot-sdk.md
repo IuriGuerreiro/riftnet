@@ -28,6 +28,8 @@ await bot.start();
 
 Keep the key secret. Anyone who has it can act as your bot.
 
+For more examples, like automatic messages, see the [bot guides](bot-guides.md).
+
 To test against your own Riftnet server, also set `RIFTNET_API_URL`, like `http://127.0.0.1:7100`.
 
 ## Options

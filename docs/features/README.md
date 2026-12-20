@@ -8,6 +8,7 @@ This map lists what ships today in the Riftnet web app, Electron desktop app, an
 | [Messaging and group DMs](messaging.md) | 1-on-1 DMs, group DMs (3 to 5 people), Markdown, replies, edits, deletes, emoji reactions, and media embeds. |
 | [Community servers and text channels](servers.md) | Hub-hosted servers, text channels, invite links, member lists, and owner bans. |
 | [Bots and API keys](bots.md) | Making bots, API keys, adding bots to servers, and what bots can do. |
+| [Bot guides](bot-guides.md) | Examples for reading messages, automatic messages and commands, plus what is planned for bots. |
 | [Bot SDK](bot-sdk.md) | Writing bots in TypeScript or JavaScript, with commands and automatic reconnects. |
 | [Calls and screen sharing](calls.md) | Voice calls, 1440p screen sharing with experimental 120 FPS, noise suppression, per-friend EQ, voice leveling, clips, zoom, and laser pointer. |
 | [Electron desktop](desktop.md) | App-owned screen/window picker, global push-to-talk, Share Play remote control, native notifications, and auto-updates. |

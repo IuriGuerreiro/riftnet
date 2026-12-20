@@ -94,7 +94,7 @@ export default defineConfig({
         "Get started": ["index", "auth", "profiles", "friends"],
         "Chat and calls": ["calls", "messaging", "servers", "attachments"],
         "App settings": ["desktop", "notifications", "safety"],
-        Bots: ["bots", "bot-sdk"],
+        Bots: ["bots", "bot-guides", "bot-sdk"],
       }),
       ...sections("architecture", {
         Architecture: [

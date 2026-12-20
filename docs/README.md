@@ -12,7 +12,7 @@ Riftnet is an open-source app for voice chat, messaging, and screen sharing with
 
 ## [Write a bot](features/bots.md)
 
-[Create a bot and get an API key](features/bots.md#set-up-a-bot). Use the [bot SDK](features/bot-sdk.md#start) to answer `!ping` in your server.
+[Create a bot and get an API key](features/bots.md#set-up-a-bot). Use the [bot SDK](features/bot-sdk.md#start) to answer `!ping` in your server, then copy an example from the [bot guides](features/bot-guides.md).
 
 ## [Explore the architecture](architecture/overview.md)
 

@@ -14,7 +14,7 @@ Everything is in **Settings → Developers → Bots**.
 2. Open the bot and click **New key**. Name the key after the place that will use it, like "Home server".
 3. Copy the key now. Riftnet shows it once and only stores a hash (a one-way fingerprint), so nobody can look it up later.
 4. Under **Servers**, pick a server from **Add to a server…**. You must own the server.
-5. Run your code with the key. The [bot SDK](bot-sdk.md) does the hard parts.
+5. Run your code with the key. The [bot SDK](bot-sdk.md) does the hard parts, and the [bot guides](bot-guides.md) have examples to copy.
 
 | New bot | Copy the key |
 | --- | --- |
@@ -37,6 +37,8 @@ Everything is in **Settings → Developers → Bots**.
 | Send messages (60 a minute) | Edit, delete, or react to messages |
 | Read old messages in a channel | Join calls |
 | List its servers and their channels | Use slash commands |
+
+The full list of what is coming is under [Planned](bot-guides.md#planned).
 
 ## Current limits
 
