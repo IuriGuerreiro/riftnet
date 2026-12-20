@@ -2,7 +2,7 @@
 
 ## In plain terms
 
-**What ships today:** The API includes basic endpoints for creating bot accounts, managing bot API keys, and looking up bot identity (`GET/POST /bots`, `GET/POST /bots/{bot_id}/keys`, `DELETE /bots/{bot_id}/keys/{key_id}`, `GET /bot/me` in [services/api/src/features/bots/mod.rs](../../services/api/src/features/bots/mod.rs)). There is no bot gateway, event stream, slash-command system, or shipped SDK yet (`libs/client-core` is currently a placeholder).
+**What ships today:** The API includes basic endpoints for creating bot accounts, managing bot API keys, and looking up bot identity (`GET/POST /bots`, `GET/POST /bots/{bot_id}/keys`, `DELETE /bots/{bot_id}/keys/{key_id}`, `GET /bot/me` in [services/api/src/features/bots/mod.rs](../../services/api/src/features/bots/mod.rs)). You can manage bots and keys in **Settings → Developers → Bots**. Every bot is also a user (`users.is_bot`), with the same ID, and its name is the user's display name. There is no bot gateway, event stream, slash-command system, or shipped SDK yet (`libs/client-core` is currently a placeholder).
 
 **What is proposed below:** Official multi-language SDKs, sandboxed WASM plugins running inside community nodes, and a community marketplace are future ideas, not shipped features.
 

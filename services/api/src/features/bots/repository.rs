@@ -13,15 +13,22 @@ impl PgBotRepo {
         Self { pool }
     }
 
+    #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
     pub async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        let sql = "INSERT INTO users (id, display_name, is_bot) VALUES ($1, $2, true)";
+        sql!(&mut *tx, exec, sql, id, name)?;
         let sql = "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
              RETURNING id, name, created_at";
-        pg!(&self.pool, one, "INSERT bots", sql, id, owner, name)
+        let bot = sql!(&mut *tx, one, sql, id, owner, name)?;
+        tx.commit().await?;
+        Ok(bot)
     }
 
     pub async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
-        let sql = "SELECT id, name, created_at FROM bots WHERE owner_user_id = $1
-             ORDER BY bots.id";
+        let sql = "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bots b JOIN users u ON u.id = b.id
+             WHERE b.owner_user_id = $1 ORDER BY b.id";
         pg!(&self.pool, all, "SELECT bots", sql, owner)
     }
 
@@ -89,8 +96,8 @@ impl PgBotRepo {
     }
 
     pub async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError> {
-        let sql = "SELECT b.id, b.name, b.created_at
-             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id
+        let sql = "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id JOIN users u ON u.id = b.id
              WHERE k.token_hash = $1 AND k.revoked_at IS NULL";
         pg!(&self.pool, opt, "SELECT bot_api_keys", sql, hash)
     }

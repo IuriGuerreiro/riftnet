@@ -8,8 +8,10 @@ use sha2::{Digest, Sha256};
 use super::models::{Bot, KeyMetadata};
 use super::repository::PgBotRepo;
 use crate::common::error::ApiError;
+use crate::features::users::service::MAX_DISPLAY_NAME_CHARS;
 
-const KEY_PREFIX: &str = "d2_bot_";
+const KEY_PREFIX: &str = "rift_bot_";
+const MAX_KEY_NAME_CHARS: usize = 100;
 
 pub struct BotService {
     repo: Arc<PgBotRepo>,
@@ -28,9 +30,10 @@ impl BotService {
     }
 
     pub async fn create(&self, owner: i64, name: &str) -> Result<Bot, ApiError> {
+        let name = validate_name(name, MAX_DISPLAY_NAME_CHARS)?;
         Ok(self
             .repo
-            .create(owner, validate_name(name)?, self.ids.next_id() as i64)
+            .create(owner, name, self.ids.next_id() as i64)
             .await?)
     }
 
@@ -44,7 +47,7 @@ impl BotService {
         bot_id: i64,
         name: &str,
     ) -> Result<IssuedKey, ApiError> {
-        let name = validate_name(name)?;
+        let name = validate_name(name, MAX_KEY_NAME_CHARS)?;
         let mut secret = [0u8; 32];
         OsRng.fill_bytes(&mut secret);
         let token = format!("{KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(secret));
@@ -85,12 +88,12 @@ impl BotService {
     }
 }
 
-fn validate_name(name: &str) -> Result<&str, ApiError> {
+fn validate_name(name: &str, max: usize) -> Result<&str, ApiError> {
     let name = name.trim();
-    if !(1..=100).contains(&name.chars().count()) || name.contains('\0') {
+    if !(1..=max).contains(&name.chars().count()) || name.chars().any(char::is_control) {
         return Err(ApiError::bad_request(
             "invalid_name",
-            "Name must be 1 to 100 characters and cannot contain null characters",
+            format!("Name must be 1 to {max} characters with no control characters"),
         ));
     }
     Ok(name)
