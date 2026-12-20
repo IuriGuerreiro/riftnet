@@ -252,12 +252,6 @@ impl Http {
             .bearer_auth(&user.token)
     }
 
-    pub fn put(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .put(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
-    }
-
     pub fn delete(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
         self.client
             .delete(format!("{}{path}", self.base))
