@@ -40,8 +40,9 @@ Everything is in **Settings → Developers → Bots**.
 
 ## Current limits
 
-- You can't rename or delete a bot yet.
-- In a channel, a bot's avatar is a "?" and the member list shows it as offline, even while it runs. Riftnet only shares profiles and online status between friends, so people who aren't your friends look the same.
+- You can't rename or delete a bot, or give it an avatar yet.
+- A bot can have 10 connections open at once, across all its keys.
+- In a channel, a bot's avatar is a "?" until you open its profile, and the member list shows it as offline, even while it runs. The app only loads profiles and online status for friends and people you share a DM or group DM with. Other server members look the same.
 
 ## Technical details (API)
 

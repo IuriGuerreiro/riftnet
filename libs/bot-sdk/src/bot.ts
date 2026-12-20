@@ -134,7 +134,7 @@ export class Bot extends EventEmitter<BotEvents> {
       const reason = await this.session(run).catch(toRiftnetError);
       if (run.stop.signal.aborted) return;
       if (reason.code === "invalid_token") {
-        const error = new RiftnetError(reason.code, "This API key is wrong or was revoked");
+        const error = badKey();
         this.end(run, error);
         if (run.started) this.notify(() => this.emit("error", error));
         return;
@@ -209,8 +209,13 @@ export class Bot extends EventEmitter<BotEvents> {
     const response = await fetch(this.apiUrl + path, {
       headers: { authorization: `Bearer ${this.token}` },
       signal: AbortSignal.timeout(HTTP_TIMEOUT_MS),
+    }).catch((error: unknown) => {
+      throw error instanceof Error && error.name === "TimeoutError"
+        ? new RiftnetError("timeout", "Riftnet took too long to answer")
+        : new RiftnetError("connect_failed", `Can't reach ${this.apiUrl}`);
     });
     if (response.ok) return response.json();
+    if (response.status === 401) throw badKey();
     const body = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
     throw new RiftnetError(
       body.code ?? "http_error",
@@ -259,6 +264,10 @@ function pendingReady() {
   const ready = Promise.withResolvers<Connection>();
   ready.promise.catch(() => {});
   return ready;
+}
+
+function badKey() {
+  return new RiftnetError("invalid_token", "This API key is wrong or was revoked");
 }
 
 function stopped() {

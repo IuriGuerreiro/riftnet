@@ -76,8 +76,12 @@ beforeEach(async () => {
   sent = [];
   answerSend = echo;
   http = createServer((request, response) => {
-    const known =
-      request.url === "/bot/servers" && request.headers.authorization === `Bearer ${TOKEN}`;
+    if (request.headers.authorization !== `Bearer ${TOKEN}`) {
+      response.writeHead(401, { "content-type": "application/json" });
+      response.end(JSON.stringify({ code: "invalid_bot_token", message: "no" }));
+      return;
+    }
+    const known = request.url === "/bot/servers";
     response.writeHead(known ? 200 : 404, { "content-type": "application/json" });
     response.end(
       JSON.stringify(
@@ -192,6 +196,12 @@ test("reports an error when the key is revoked while running", async () => {
 test("lists servers over HTTP and surfaces API errors", async () => {
   await expect(bot.servers()).resolves.toEqual([{ id: "3", name: "Home" }]);
   await expect(bot.channels("3")).rejects.toMatchObject({ code: "not_found" });
+});
+
+test("HTTP calls fail with the same error codes as the connection", async () => {
+  await expect(newBot("wrong").servers()).rejects.toMatchObject({ code: "invalid_token" });
+  const offline = new Bot({ token: TOKEN, apiUrl: "http://127.0.0.1:1" });
+  await expect(offline.servers()).rejects.toMatchObject({ code: "connect_failed" });
 });
 
 test("stop rejects a pending start", async () => {

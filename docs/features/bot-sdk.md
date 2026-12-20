@@ -21,11 +21,14 @@ const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
 
 bot.command("ping", ({ reply }) => reply("pong"));
 bot.on("message", (message) => console.log(message.author.name, message.text));
+bot.on("error", (error) => console.error(error));
 
 await bot.start();
 ```
 
 Keep the key secret. Anyone who has it can act as your bot.
+
+To test against your own Riftnet server, also set `RIFTNET_API_URL`, like `http://127.0.0.1:7100`.
 
 ## Options
 
@@ -39,23 +42,33 @@ Keep the key secret. Anyone who has it can act as your bot.
 
 | Method                          | What it does                                                          |
 | ------------------------------- | --------------------------------------------------------------------- |
-| `start()`                       | Signs in and stays online. Rejects if the key is wrong.               |
+| `start()`                       | Signs in and stays online. Rejects if the key is wrong. If Riftnet can't be reached, it keeps trying. |
 | `stop()`                        | Disconnects for good.                                                 |
 | `command(name, handler)`        | Runs on `!name`. The handler gets `{ message, args, reply }`.         |
 | `send(channelId, text)`         | Sends a message. Never sends twice, even if the connection drops.     |
-| `history(channelId, beforeId?)` | Up to 50 messages, newest first.                                      |
+| `history(channelId, beforeId?)` | Up to 50 messages, newest first. For older ones, pass the last message's `id` as `beforeId`. |
 | `servers()`                     | The servers the bot is in.                                            |
 | `channels(serverId)`            | The channels in one server.                                           |
 
+A server and a channel are both `{ id, name }`. A message has:
+
+| Field           | What it is                                     |
+| --------------- | ---------------------------------------------- |
+| `id`            | The message ID                                 |
+| `channelId`     | Where it was sent. Use it with `send`          |
+| `author`        | `{ id, name, isBot }`                          |
+| `text`          | What it says                                   |
+| `reply(text)`   | Sends a message to the same channel            |
+
 ## Events
 
-| Event           | When                                                                             |
-| --------------- | -------------------------------------------------------------------------------- |
-| `ready`         | Signed in. Fires again after every reconnect.                                    |
-| `message`       | A new message in any of the bot's servers, except its own.                       |
-| `serverRemoved` | The bot was removed from a server.                                               |
-| `disconnect`    | The connection dropped. The bot reconnects on its own.                           |
-| `error`         | A handler failed, or the key was revoked. Without a listener, Node exits.        |
+| Event           | Your function gets | When                                                                      |
+| --------------- | ------------------ | ------------------------------------------------------------------------- |
+| `ready`         | `{ id, name }` of the bot | Signed in. Fires again after every reconnect.                      |
+| `message`       | The message        | A new message in any of the bot's servers, except its own.                |
+| `serverRemoved` | The server's ID    | The bot was removed from a server.                                        |
+| `disconnect`    | A `RiftnetError`   | The connection dropped. The bot reconnects on its own.                    |
+| `error`         | The error          | A handler failed, or the key was revoked. Without a listener, Node exits. |
 
 ## How it works
 
@@ -104,8 +117,9 @@ Failed calls throw a `RiftnetError` with a `code` and a `message`:
 | `not_found`       | No such channel or server, or the bot isn't in it              |
 | `invalid_message` | The text is empty or over 8192 bytes                           |
 | `rate_limited`    | Still sending too fast after 5 tries                           |
-| `timeout`         | Riftnet took over 15 seconds to answer, 5 times                |
-| `stopped`         | The bot isn't running. Call `start()` first                    |
+| `timeout`         | Riftnet took over 15 seconds to answer. `send` and `history` try 5 times first |
+| `connect_failed`  | `servers` or `channels` couldn't reach Riftnet                 |
+| `stopped`         | The bot isn't running. Call `start()` before `send` or `history`                    |
 
 ## Good to know
 
