@@ -223,7 +223,7 @@ Merge `main` into `prod`. Cloudflare builds and deploys when `site/` or `docs/` 
 [VitePress](https://vitepress.dev) turns the Markdown files in `docs/` into pages at `riftnet.app/docs/`.
 
 - A new file in `docs/features/` or `docs/architecture/` shows up in the sidebar by itself. Its `# Title` is the menu name.
-- Links to other docs, images and Mermaid diagrams work the same as on GitHub. Links to code go to GitHub.
+- Links to other docs, images and Mermaid diagrams work the same as on GitHub. Links to code and unpublished pages go to GitHub.
 - `site/.vitepress/published.ts` lists what stays off the site: `product/`, `brand/`, `decisions.md` and this page.
 
 ### Design preview (retired)

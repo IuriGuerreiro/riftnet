@@ -22,7 +22,8 @@ ScyllaDB has no joins or `UNIQUE` constraints, so each query pattern has its own
 | `messages` | `(conversation_id, bucket)`, `id` DESC | Message history in ~10-day buckets |
 | `message_nonces` | `(conversation_id, author_id, nonce)` | Deduplicates retries (24h TTL) |
 | `message_changes` | `conversation_id`, `seq` ASC | Tracks edits, deletes, and reactions for reconnect sync |
-| `deleted_messages` | `(conversation_id, message_id)` | Prevents a late send retry from reviving a deleted message (24h TTL) |
+| `message_reactions` | `(conversation_id, message_id)`, `emoji`, `user_id` | Emoji reactions, one row per person and emoji |
+| `deleted_messages` | `conversation_id`, `id` | Prevents a late send retry from reviving a deleted message (24h TTL) |
 | `read_states` | `user_id`, `conversation_id` | Private `last_read_seq` per user |
 | `group_nonces` | `(user_id, nonce)` | Deduplicates `create_group` retries (24h TTL) |
 
