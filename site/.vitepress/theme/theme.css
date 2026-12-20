@@ -382,7 +382,7 @@ html.dark .search-bar:focus-within {
     padding: clamp(20px, 5cqi, 46px);
     border-radius: 24px;
     background:
-      url(../../public/brand/loopi-wave.webp) right 6% center / 27% auto no-repeat,
+      url(../../public/brand/loopi.svg#wave) right 6% center / 23% auto no-repeat,
       linear-gradient(100deg, #21143f 12%, #21143fce 48%, transparent),
       url(../../public/brand/twilight.webp) center 72% / cover;
   }
