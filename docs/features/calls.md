@@ -63,7 +63,7 @@ The pulse button in the call header opens **Connection**. It updates every secon
 | Result | Speed | Lost | Delay |
 | --- | --- | --- | --- |
 | **Good** | 12 Mbps or more | 1% or less | 100 ms or less |
-| **Risky** | in between | | |
+| **Risky** | in between | in between | in between |
 | **Too weak** | under 5 Mbps | over 5% | over 250 ms |
 
 Speed stops counting at 50 Mbps. On links that lose packets, the real speed can be higher than shown.

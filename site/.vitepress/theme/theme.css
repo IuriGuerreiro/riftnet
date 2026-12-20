@@ -322,6 +322,9 @@ html.dark .search-bar:focus-within {
         padding: 5px 0;
         border: 0;
       }
+      td:empty {
+        display: none;
+      }
       td::before {
         content: attr(data-label) / "";
         display: block;
