@@ -7,11 +7,14 @@ Riftnet supports 1-on-1 direct messages and small group DMs (3 to 5 people). Mes
 What is supported in DMs and group DMs today:
 
 - **Real-time text with Markdown:** Bold, italic, strikethrough, inline code, fenced code blocks with copy buttons and on-demand syntax highlighting, quotes, ordered/unordered lists, spoilers, and clickable HTTP(S) links. Raw HTML and Markdown images stay as plain text.
+- **External links** show the destination host and full address before opening. Choose **Open link** to continue or **Cancel** to stay in chat. Links to the configured Riftnet web origin open directly.
 - **Replies, edits, and deletes:** Reply to any earlier message in the same conversation, edit your own messages, or permanently delete them.
 - **Emoji reactions:** React with Unicode emoji (up to 20 unique emojis per message) and see who reacted.
 - **Media embeds:** Links to YouTube, TikTok, Instagram, Bilibili, X, and Streamable expand into inline previews (up to 3 per message, fetched through the API's cached `/embeds/preview` endpoint).
 - **Typing indicators and private unread counts:** See when someone is typing, and track your own unread count (up to `9+`) without sending read receipts to other people.
 - **Attachments:** Attach up to 10 files per message; see [Attachments](attachments.md).
+
+![Riftnet shows the website and full address before opening an external link](images/safety/external-link.png)
 
 Current limits:
 

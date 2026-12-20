@@ -8,7 +8,10 @@ What is supported today:
 
 - **Up to 100 MiB per file** by default (configurable on the API via `ATTACHMENT_MAX_BYTES`), and up to **10 attachments per message**.
 - **Inline previews** for images and videos, plus direct download links signed by the API.
+- **Download warnings** show the filename and size before downloading. Recognized images and videos skip the warning when the file type and extension agree. SVG files and unknown formats require confirmation.
 - **Automatic expiry:** Attachments expire after **7 days** by default (`ATTACHMENT_TTL_HOURS = 168`) and are removed by an hourly cleanup job.
+
+![Riftnet shows the archive name and size before downloading](images/safety/file-download.png)
 
 Current limits:
 
