@@ -1,49 +1,16 @@
-import { useSyncExternalStore } from "react";
+const sets = ["fluent-3d", "fluent-flat", "twemoji", "openmoji", "native"] as const;
+type EmojiSet = (typeof sets)[number];
 
-export const EMOJI_SETS = [
-  { id: "fluent-3d", label: "Fluent 3D" },
-  { id: "fluent-flat", label: "Fluent Flat" },
-  { id: "twemoji", label: "Twemoji" },
-  { id: "openmoji", label: "OpenMoji" },
-  { id: "native", label: "System" },
-] as const;
-
-export type EmojiSet = (typeof EMOJI_SETS)[number]["id"];
-
-const KEY = "riftnet.emojiSet";
-const listeners = new Set<() => void>();
-
-function read(): EmojiSet {
+function savedSet(): EmojiSet {
   try {
-    const v = localStorage.getItem(KEY);
-    if (EMOJI_SETS.some((s) => s.id === v)) return v as EmojiSet;
+    const saved = localStorage.getItem("riftnet.emojiSet");
+    return sets.find((set) => set === saved) ?? "fluent-3d";
   } catch {
     return "fluent-3d";
   }
-  return "fluent-3d";
 }
 
-let current: EmojiSet = read();
-
-export function setEmojiSet(set: EmojiSet) {
-  current = set;
-  try {
-    localStorage.setItem(KEY, set);
-  } catch {
-    // INVARIANT: storage is optional; the choice still applies for this session.
-  }
-  for (const l of listeners) l();
-}
-
-export function useEmojiSet(): EmojiSet {
-  return useSyncExternalStore(
-    (cb) => {
-      listeners.add(cb);
-      return () => listeners.delete(cb);
-    },
-    () => current,
-  );
-}
+export const emojiSet = savedSet();
 
 const CDN = "https://cdn.jsdelivr.net";
 

@@ -12,6 +12,7 @@ import { useConnection } from "../../stores/connection";
 import { useFriends } from "../../stores/friends";
 import { usePresence } from "../../stores/presence";
 import { fromJson, fromProto, nameOf, useProfiles } from "../../stores/profiles";
+import { useSafety } from "../../stores/safety";
 import { useTyping } from "../../stores/typing";
 
 export function useRealtime() {
@@ -32,6 +33,7 @@ export function useRealtime() {
     return () => {
       disconnect();
       useTyping.getState().reset();
+      useSafety.getState().reset();
     };
   }, [connect, disconnect]);
 
@@ -40,6 +42,7 @@ export function useRealtime() {
     if (me) void useChat.getState().attach(ws, me.id);
     useCalls.getState().attach(ws, me?.id);
     void useFriends.getState().attach(ws);
+    void useSafety.getState().attach(ws);
     if (me) useTyping.getState().attach(ws, me.id);
     usePresence.getState().attach(ws);
     useProfiles.getState().attach(ws);

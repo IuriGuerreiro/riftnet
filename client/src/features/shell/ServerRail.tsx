@@ -4,12 +4,14 @@ import { type ReactNode, useState } from "react";
 
 import { RiftnetMark } from "@/components/brand/RiftnetMark";
 import { ServerIcon } from "@/components/ServerIcon";
+import { IconButton } from "@/components/ui/button";
 import { CreateServerDialog } from "@/features/servers/ServerDialogs";
 import { useMyServers } from "@/features/servers/useMyServers";
 import { cn } from "@/lib/utils";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 import { useChat } from "@/stores/chat";
 import { useFriends } from "@/stores/friends";
+import { useUi } from "@/stores/ui";
 
 function RailTile({
   label,
@@ -26,9 +28,8 @@ function RailTile({
 }) {
   return (
     <div className="group/tile relative flex w-full justify-center">
-      <button
-        type="button"
-        aria-label={count ? `${label}, ${count} unread` : label}
+      <IconButton
+        label={count ? `${label}, ${count} unread` : label}
         title={label}
         aria-current={active ? "page" : undefined}
         onClick={onClick}
@@ -51,7 +52,7 @@ function RailTile({
             {count > 99 ? "99+" : count}
           </span>
         ) : null}
-      </button>
+      </IconButton>
     </div>
   );
 }
@@ -62,6 +63,7 @@ const railButton =
 export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
   const { server } = useSearch({ from: "__root__", select: readWorkspaceSearch });
   const navigate = useNavigate({ from: "/" });
+  const setCallView = useUi((s) => s.setCallView);
   const servers = useMyServers();
   const [creating, setCreating] = useState(false);
   const unread = useChat((s) =>
@@ -79,7 +81,10 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
         label="Home"
         active={home}
         count={unread + pending}
-        onClick={() => void navigate({ search: {} })}
+        onClick={() => {
+          setCallView("minimized");
+          void navigate({ search: {} });
+        }}
       >
         <span
           className={cn(
@@ -116,19 +121,15 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
       )}
 
       <div className="mt-auto flex flex-col items-center gap-2 pt-3">
-        <button
-          type="button"
-          aria-label="Create a server"
-          title="Create a server"
+        <IconButton
+          label="Create a server"
           onClick={() => setCreating(true)}
           className={railButton}
         >
           <Plus className="size-4" />
-        </button>
-        <button
-          type="button"
-          aria-label="Create group DM"
-          title="Create group DM"
+        </IconButton>
+        <IconButton
+          label="Create group DM"
           onClick={() => {
             void navigate({ search: {} });
             onCreateGroup();
@@ -136,7 +137,7 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
           className={railButton}
         >
           <Users className="size-4" />
-        </button>
+        </IconButton>
       </div>
       {creating && <CreateServerDialog onClose={() => setCreating(false)} />}
     </nav>

@@ -7,7 +7,7 @@ use scylla::statement::prepared::PreparedStatement;
 
 use super::queries as q;
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::messages::models::ReactionRow;
 
 #[async_trait]
@@ -70,14 +70,13 @@ impl ReactionRepo for ScyllaReactionRepo {
         emoji: &str,
         user_id: i64,
     ) -> Result<bool, RepoError> {
-        let reply = self
-            .session
-            .execute_unpaged(&self.add, (conversation_id, message_id, emoji, user_id))
-            .await
-            .context("add reaction")?
-            .into_rows_result()
-            .context("add reaction")?;
-        Ok(lwt_applied(&reply).context("add reaction")?)
+        Ok(db::apply(
+            &self.session,
+            &self.add,
+            (conversation_id, message_id, emoji, user_id),
+        )
+        .await
+        .context("add reaction")?)
     }
 
     #[tracing::instrument(name = "db DELETE message_reactions", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "DELETE", db.collection.name = "message_reactions"))]
@@ -88,14 +87,13 @@ impl ReactionRepo for ScyllaReactionRepo {
         emoji: &str,
         user_id: i64,
     ) -> Result<bool, RepoError> {
-        let reply = self
-            .session
-            .execute_unpaged(&self.remove, (conversation_id, message_id, emoji, user_id))
-            .await
-            .context("remove reaction")?
-            .into_rows_result()
-            .context("remove reaction")?;
-        Ok(lwt_applied(&reply).context("remove reaction")?)
+        Ok(db::apply(
+            &self.session,
+            &self.remove,
+            (conversation_id, message_id, emoji, user_id),
+        )
+        .await
+        .context("remove reaction")?)
     }
 
     #[tracing::instrument(name = "db SELECT message_reactions", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "SELECT", db.collection.name = "message_reactions"))]
@@ -109,12 +107,8 @@ impl ReactionRepo for ScyllaReactionRepo {
         }
         let mut out = Vec::new();
         for chunk in message_ids.chunks(50) {
-            let rows = self
-                .session
-                .execute_unpaged(&self.for_messages, (conversation_id, chunk))
+            let rows = db::rows(&self.session, &self.for_messages, (conversation_id, chunk))
                 .await
-                .context("list reactions")?
-                .into_rows_result()
                 .context("list reactions")?;
             for row in rows
                 .rows::<(i64, String, i64)>()

@@ -1,36 +1,31 @@
 use std::time::Duration;
 
-use axum::Json;
 use axum::body::Body;
 use axum::extract::{Path, Query, State};
+use axum::{Extension, Json};
 
-use super::dto::{
-    ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest, UpdateProfileRequest, UserDto,
-};
+use super::dto::{ImageQuery, ImageUrlDto, SearchUsersQuery, SetUsernameRequest};
 use super::image::{MAX_IMAGE_BYTES, ProfileImage};
+use super::models::User;
 use super::service::ProfileChanges;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
 
-pub async fn get_me(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(state.users.get(auth.user_id).await?.into()))
+pub async fn get_me(auth: AuthUser, State(state): State<AppState>) -> Result<Json<User>, ApiError> {
+    Ok(Json(state.users.get(auth.user_id).await?))
 }
 
 pub async fn set_username(
     auth: AuthUser,
     State(state): State<AppState>,
     Json(req): Json<SetUsernameRequest>,
-) -> Result<Json<UserDto>, ApiError> {
+) -> Result<Json<User>, ApiError> {
     Ok(Json(
         state
             .users
             .set_username(auth.user_id, &req.username)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
@@ -41,9 +36,10 @@ pub async fn search_users(
     auth: AuthUser,
     State(state): State<AppState>,
     Query(query): Query<SearchUsersQuery>,
-) -> Result<Json<Vec<UserDto>>, ApiError> {
-    state.limiter.check(
-        &format!("search_users:user:{}", auth.user_id),
+) -> Result<Json<Vec<User>>, ApiError> {
+    state.limiter.check_for(
+        "search_users:user",
+        auth.user_id,
         SEARCH_LIMIT_PER_USER,
         SEARCH_WINDOW,
     )?;
@@ -51,57 +47,31 @@ pub async fn search_users(
         .users
         .search(auth.user_id, &query.q, query.limit)
         .await?;
-    Ok(Json(users.into_iter().map(UserDto::from).collect()))
+    Ok(Json(users))
 }
 
 pub async fn update_me(
     auth: AuthUser,
     State(state): State<AppState>,
-    Json(req): Json<UpdateProfileRequest>,
-) -> Result<Json<UserDto>, ApiError> {
-    let changes = ProfileChanges {
-        display_name: req.display_name,
-        bio: req.bio,
-        custom_status: req.custom_status,
-        pronouns: req.pronouns,
-        accent_color: req.accent_color,
-    };
+    Json(changes): Json<ProfileChanges>,
+) -> Result<Json<User>, ApiError> {
     Ok(Json(
-        state
-            .users
-            .update_profile(auth.user_id, changes)
-            .await?
-            .into(),
+        state.users.update_profile(auth.user_id, changes).await?,
     ))
 }
 
 const IMAGE_LIMIT_PER_USER: u32 = 10;
 const IMAGE_WINDOW: Duration = Duration::from_secs(60 * 60);
 
-pub async fn put_avatar(
-    auth: AuthUser,
-    state: State<AppState>,
-    body: Body,
-) -> Result<Json<UserDto>, ApiError> {
-    put_image(auth, state, ProfileImage::Avatar, body).await
-}
-
-pub async fn put_banner(
-    auth: AuthUser,
-    state: State<AppState>,
-    body: Body,
-) -> Result<Json<UserDto>, ApiError> {
-    put_image(auth, state, ProfileImage::Banner, body).await
-}
-
-async fn put_image(
+pub async fn put_image(
     auth: AuthUser,
     State(state): State<AppState>,
-    kind: ProfileImage,
+    Extension(kind): Extension<ProfileImage>,
     body: Body,
-) -> Result<Json<UserDto>, ApiError> {
-    state.limiter.check(
-        &format!("profile_image:user:{}", auth.user_id),
+) -> Result<Json<User>, ApiError> {
+    state.limiter.check_for(
+        "profile_image:user",
+        auth.user_id,
         IMAGE_LIMIT_PER_USER,
         IMAGE_WINDOW,
     )?;
@@ -118,43 +88,24 @@ async fn put_image(
         state
             .users
             .set_image(auth.user_id, kind, data, slot)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
-pub async fn delete_avatar(
+pub async fn delete_image(
     auth: AuthUser,
     State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(
-        state
-            .users
-            .remove_image(auth.user_id, ProfileImage::Avatar)
-            .await?
-            .into(),
-    ))
-}
-
-pub async fn delete_banner(
-    auth: AuthUser,
-    State(state): State<AppState>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(
-        state
-            .users
-            .remove_image(auth.user_id, ProfileImage::Banner)
-            .await?
-            .into(),
-    ))
+    Extension(kind): Extension<ProfileImage>,
+) -> Result<Json<User>, ApiError> {
+    Ok(Json(state.users.remove_image(auth.user_id, kind).await?))
 }
 
 pub async fn get_user(
     _auth: AuthUser,
     State(state): State<AppState>,
     Path(id): Path<i64>,
-) -> Result<Json<UserDto>, ApiError> {
-    Ok(Json(state.users.get(id).await?.into()))
+) -> Result<Json<User>, ApiError> {
+    Ok(Json(state.users.get(id).await?))
 }
 
 pub async fn get_avatar(

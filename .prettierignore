@@ -1,7 +1,8 @@
 pnpm-lock.yaml
 client/src/gen/
-client/src-tauri/
 target/
 dist/
 *.md
 client/src/features/emoji/subset.json
+client/electron-dist
+client/release

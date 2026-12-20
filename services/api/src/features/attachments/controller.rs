@@ -22,8 +22,9 @@ pub async fn start(
     State(state): State<AppState>,
     Json(body): Json<StartUploadBody>,
 ) -> Result<(StatusCode, Json<AttachmentDto>), ApiError> {
-    state.limiter.check(
-        &format!("attachment_upload:user:{}", auth.user_id),
+    state.limiter.check_for(
+        "attachment_upload:user",
+        auth.user_id,
         UPLOADS_PER_HOUR,
         HOUR,
     )?;
@@ -51,11 +52,9 @@ pub async fn put_chunk(
     headers: HeaderMap,
     body: Body,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("attachment_chunk:user:{}", auth.user_id),
-        CHUNKS_PER_HOUR,
-        HOUR,
-    )?;
+    state
+        .limiter
+        .check_for("attachment_chunk:user", auth.user_id, CHUNKS_PER_HOUR, HOUR)?;
     let hash = headers
         .get(CHUNK_HASH_HEADER)
         .and_then(|v| v.to_str().ok())

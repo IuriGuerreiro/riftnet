@@ -4,6 +4,7 @@ import {
   AuthenticateSchema,
   type Envelope,
   EnvelopeSchema,
+  PingSchema,
 } from "../../../client/src/gen/v1/envelope_pb.ts";
 
 const HTTP = process.env.API_HTTP ?? "http://127.0.0.1:7100";
@@ -83,6 +84,8 @@ async function open(token: string) {
       waiting.set(id, res);
       ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id, payload })));
     });
+  // INVARIANT: authOk precedes presence registration. The request loop starts after registration.
+  await request({ case: "ping", value: create(PingSchema) });
   return { pushes, request, stop: () => ws.close() };
 }
 

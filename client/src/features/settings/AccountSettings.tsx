@@ -14,14 +14,19 @@ import {
   useVerifyEmail,
 } from "@/api/auth";
 import { ApiError } from "@/api/http";
+import { providerLabel } from "@/api/oauth";
+import { NewPasswordFields } from "@/components/auth/CredentialFields";
 import { Button, ConfirmDialog, ErrorText } from "@/components/form";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
-import { PasswordRules } from "@/components/form/PasswordRules";
-import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { Input } from "@/components/ui/input";
 import { formatStamp } from "@/lib/time";
-import { type ChangePasswordForm, changePasswordSchema, codeSchema } from "@/schemas/auth";
+import {
+  type ChangePasswordForm,
+  changePasswordSchema,
+  codeSchema,
+  setPasswordSchema,
+} from "@/schemas/auth";
 
 export function AccountSettings() {
   return (
@@ -70,6 +75,14 @@ function EmailStatus() {
               Not verified
             </span>
           )}
+          {a.providers.map((p) => (
+            <span
+              key={p}
+              className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground"
+            >
+              {providerLabel(p)} connected
+            </span>
+          ))}
         </div>
       )}
       {a && !a.email_verified && a.email && (
@@ -112,10 +125,12 @@ function EmailStatus() {
 }
 
 function ChangePassword() {
+  const account = useAccount();
+  const hasPassword = account.data?.has_password ?? true;
   const change = useChangePassword();
   const [done, setDone] = useState(false);
   const form = useForm<ChangePasswordForm>({
-    resolver: zodResolver(changePasswordSchema),
+    resolver: zodResolver(hasPassword ? changePasswordSchema : setPasswordSchema),
     defaultValues: { current: "", next: "", confirm: "" },
   });
   const { errors } = form.formState;
@@ -148,49 +163,34 @@ function ChangePassword() {
       <div>
         <h3 className="text-[15px] font-semibold">Password</h3>
         <p className="text-sm text-muted-foreground">
-          Changing it logs you out on every other device.
+          {hasPassword
+            ? "Changing it logs you out on every other device."
+            : "You log in with Google. Set a password to also log in with your email."}
         </p>
       </div>
       <form onSubmit={onSubmit} noValidate className="grid max-w-md gap-4">
-        <Field id="current-password" label="Current password" error={errors.current?.message}>
-          <PasswordInput
-            id="current-password"
-            autoComplete="current-password"
-            aria-invalid={!!errors.current}
-            aria-describedby={errors.current ? "current-password-error" : undefined}
-            {...form.register("current")}
-          />
-        </Field>
-        <Field id="new-password" label="New password" error={errors.next?.message}>
-          <PasswordInput
-            id="new-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.next}
-            aria-describedby={errors.next ? "new-password-error" : undefined}
-            {...form.register("next")}
-          />
-          <PasswordStrength password={next} />
-          {next && <PasswordRules password={next} />}
-        </Field>
-        <Field id="confirm-password" label="Confirm new password" error={errors.confirm?.message}>
-          <PasswordInput
-            id="confirm-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.confirm}
-            aria-describedby={errors.confirm ? "confirm-password-error" : undefined}
-            {...form.register("confirm")}
-          />
-        </Field>
+        {hasPassword && (
+          <Field id="current-password" label="Current password" error={errors.current?.message}>
+            <PasswordInput
+              id="current-password"
+              autoComplete="current-password"
+              aria-invalid={!!errors.current}
+              aria-describedby={errors.current ? "current-password-error" : undefined}
+              {...form.register("current")}
+            />
+          </Field>
+        )}
+        <NewPasswordFields register={form.register} errors={errors} next={next} />
         <ErrorText error={shownError} />
         {done && (
           <p role="status" className="text-sm text-success">
-            Password changed. Other devices were logged out.
+            Password saved. Other devices were logged out.
           </p>
         )}
         <div>
           <Button type="submit" disabled={change.isPending}>
             {change.isPending && <Loader2 className="size-4 animate-spin" />}
-            Change password
+            {hasPassword ? "Change password" : "Set password"}
           </Button>
         </div>
       </form>
@@ -236,7 +236,6 @@ function Devices() {
         open={confirming}
         title="Log out other devices?"
         confirmLabel="Log out"
-        danger
         onClose={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);

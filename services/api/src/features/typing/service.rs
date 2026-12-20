@@ -2,13 +2,14 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use bytes::Bytes;
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
+use crate::common::window::Windows;
 use crate::features::conversations::repository::ConversationRepo;
+use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub const THROTTLE: Duration = Duration::from_secs(3);
 
@@ -17,18 +18,24 @@ pub const INGRESS_WINDOW: Duration = Duration::from_secs(10);
 
 pub struct TypingService {
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     last_sent: Mutex<HashMap<(i64, i64), Instant>>,
-    ingress: Mutex<HashMap<i64, (Instant, u32)>>,
+    ingress: Windows<i64>,
 }
 
 impl TypingService {
-    pub fn new(conversations: Arc<dyn ConversationRepo>, events: Arc<dyn EventBus>) -> Self {
+    pub fn new(
+        conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
+        events: Arc<dyn EventBus>,
+    ) -> Self {
         Self {
             conversations,
+            blocks,
             events,
             last_sent: Mutex::new(HashMap::new()),
-            ingress: Mutex::new(HashMap::new()),
+            ingress: Windows::default(),
         }
     }
 
@@ -43,53 +50,34 @@ impl TypingService {
         }
         let conversation = self
             .conversations
-            .get(conversation_id)
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
-            .ok_or_else(|| {
-                ApiError::bad_request("conversation_not_found", "conversation not found")
-            })?;
+            .ok_or_else(ApiError::conversation_not_found)?;
 
         if !self.allow(me, conversation_id, now) {
             return Ok(());
         }
 
+        // INVARIANT: typing never crosses a block, in either direction.
+        let blocked = self.blocks.related(me).await?;
         let others: Vec<i64> = conversation
             .member_ids
             .into_iter()
-            .filter(|id| *id != me)
+            .filter(|id| *id != me && !blocked.contains(id))
             .collect();
         if others.is_empty() {
             return Ok(());
         }
-        let env = Envelope {
-            id: 0,
-            payload: Some(Payload::TypingStarted(v1::TypingStarted {
-                conversation_id: conversation_id as u64,
-                user_id: me as u64,
-            })),
-        };
-        if let Err(e) = self
-            .events
-            .publish_to_users(&others, Bytes::from(env.encode_to_vec()))
-            .await
-        {
-            tracing::warn!(error = %e, "typing push failed");
-        }
+        let payload = Payload::TypingStarted(v1::TypingStarted {
+            conversation_id: conversation_id as u64,
+            user_id: me as u64,
+        });
+        notify!(self.events, &others, payload, "typing push failed");
         Ok(())
     }
 
     fn ingress_allowed(&self, me: i64, now: Instant) -> bool {
-        let mut ingress = self.ingress.lock().expect("typing mutex poisoned");
-        if ingress.len() > 10_000 {
-            ingress.retain(|_, (start, _)| now.saturating_duration_since(*start) < INGRESS_WINDOW);
-        }
-        let entry = ingress.entry(me).or_insert((now, 0));
-        if now.saturating_duration_since(entry.0) >= INGRESS_WINDOW {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        entry.1 <= INGRESS_LIMIT
+        self.ingress.hit(me, now, INGRESS_WINDOW) <= INGRESS_LIMIT
     }
 
     fn allow(&self, me: i64, conversation_id: i64, now: Instant) -> bool {
@@ -110,11 +98,15 @@ impl TypingService {
 #[cfg(test)]
 mod tests {
     use async_trait::async_trait;
+    use bytes::Bytes;
     use futures::stream::BoxStream;
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
 
     use super::*;
-    use crate::common::error::RepoError;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::models::Kind;
+    use crate::features::conversations::tests::FakeConversations;
+    use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
@@ -122,61 +114,6 @@ mod tests {
     const MALLORY: i64 = 9;
     const DM: i64 = 100;
     const GROUP: i64 = 200;
-
-    #[derive(Default)]
-    struct FakeConversations {
-        gets: std::sync::atomic::AtomicUsize,
-    }
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            self.gets.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-            let (kind, member_ids) = match id {
-                DM => (Kind::Dm, vec![ALICE, BOB]),
-                GROUP => (Kind::Group, vec![ALICE, BOB, CAROL]),
-                _ => return Ok(None),
-            };
-            Ok(Some(ConversationRecord {
-                id,
-                kind,
-                last_seq: 0,
-                name: String::new(),
-                member_ids,
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-    }
 
     #[derive(Default)]
     struct FakeEvents {
@@ -202,14 +139,33 @@ mod tests {
         (svc, events)
     }
 
+    fn conversations() -> FakeConversations {
+        FakeConversations::dm(DM, vec![ALICE, BOB]).with(
+            GROUP,
+            Kind::Group,
+            vec![ALICE, BOB, CAROL],
+        )
+    }
+
     fn setup_with_repo() -> (TypingService, Arc<FakeEvents>, Arc<FakeConversations>) {
         let events = Arc::new(FakeEvents::default());
-        let repo = Arc::new(FakeConversations::default());
+        let repo = Arc::new(conversations());
         (
-            TypingService::new(repo.clone(), events.clone()),
+            TypingService::new(
+                repo.clone(),
+                Arc::new(MemoryBlockRepo::default()),
+                events.clone(),
+            ),
             events,
             repo,
         )
+    }
+
+    fn setup_with_blocks() -> (TypingService, Arc<FakeEvents>, Arc<MemoryBlockRepo>) {
+        let events = Arc::new(FakeEvents::default());
+        let blocks = Arc::new(MemoryBlockRepo::default());
+        let svc = TypingService::new(Arc::new(conversations()), blocks.clone(), events.clone());
+        (svc, events, blocks)
     }
 
     fn gets(repo: &FakeConversations) -> usize {
@@ -298,5 +254,19 @@ mod tests {
         }
         svc.start_at(ALICE, DM, t0).await.unwrap();
         assert_eq!(sent(&events), [(BOB, DM as u64, ALICE as u64)]);
+    }
+
+    #[tokio::test]
+    async fn typing_never_crosses_a_block() {
+        let (svc, events, blocks) = setup_with_blocks();
+        blocks.block(BOB, ALICE).await.unwrap();
+        let t0 = Instant::now();
+        svc.start_at(ALICE, DM, t0).await.unwrap();
+        svc.start_at(BOB, DM, t0).await.unwrap();
+        assert!(sent(&events).is_empty());
+
+        svc.start_at(ALICE, GROUP, t0).await.unwrap();
+        let recipients: Vec<i64> = sent(&events).iter().map(|s| s.0).collect();
+        assert_eq!(recipients, [CAROL]);
     }
 }

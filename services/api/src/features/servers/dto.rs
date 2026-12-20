@@ -1,113 +1,85 @@
+use super::models::ServerMember;
 use serde::{Deserialize, Serialize};
 
 #[derive(Deserialize)]
-pub struct CreateServer {
+pub struct NameInput {
     pub name: String,
 }
 
-#[derive(Serialize)]
-pub struct NamedResource {
-    id: String,
-    pub name: String,
-}
-
-impl NamedResource {
-    fn new(id: i64, name: String) -> Self {
-        Self {
-            id: id.to_string(),
-            name,
-        }
-    }
-}
-
-#[derive(Serialize)]
-pub struct ServerSummaryDto {
-    #[serde(flatten)]
-    server: NamedResource,
-    is_owner: bool,
-}
-
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize)]
 pub struct ServerInvite {
     pub token: String,
 }
 
 #[derive(Deserialize)]
-pub struct JoinServer {
-    pub token: String,
-}
-
-#[derive(Serialize)]
-pub struct CreatedServerDto {
-    server: NamedResource,
-    default_channel: NamedResource,
-}
-
-impl From<super::models::Server> for NamedResource {
-    fn from(server: super::models::Server) -> Self {
-        Self::new(server.id, server.name)
-    }
-}
-impl From<super::models::ServerMembership> for ServerSummaryDto {
-    fn from(value: super::models::ServerMembership) -> Self {
-        Self {
-            server: value.server.into(),
-            is_owner: value.is_owner,
-        }
-    }
-}
-impl From<super::models::CreatedServer> for CreatedServerDto {
-    fn from(value: super::models::CreatedServer) -> Self {
-        Self {
-            server: value.server.into(),
-            default_channel: value.default_channel.into(),
-        }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct ChannelNameBody {
-    pub name: String,
-}
-
-#[derive(Deserialize, Default)]
 pub struct MembersQuery {
     #[serde(default)]
     pub after_id: i64,
 }
 
 #[derive(Serialize)]
-pub struct MemberDto {
-    pub id: String,
-    pub name: String,
-    pub is_owner: bool,
-}
-
-#[derive(Serialize)]
 pub struct MembersPage {
-    pub members: Vec<MemberDto>,
+    pub members: Vec<ServerMember>,
     pub next_after_id: Option<String>,
 }
 
-impl From<Vec<super::models::ServerMember>> for MembersPage {
-    fn from(mut rows: Vec<super::models::ServerMember>) -> Self {
-        let has_more = rows.len() > 100;
-        rows.truncate(100);
-        let next_after_id = if has_more {
-            rows.last().map(|row| row.id.to_string())
+impl From<Vec<ServerMember>> for MembersPage {
+    fn from(mut members: Vec<ServerMember>) -> Self {
+        let next_after_id = if members.len() > 100 {
+            members.truncate(100);
+            members.last().map(|row| row.id.to_string())
         } else {
             None
         };
         Self {
+            members,
             next_after_id,
-            members: rows
-                .into_iter()
-                .map(|row| MemberDto {
-                    id: row.id.to_string(),
-                    name: row.name,
-                    is_owner: row.is_owner,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::models::{Server, ServerMembership};
+    use super::*;
+    use serde_json::{json, to_value};
+
+    #[test]
+    fn membership_has_flat_fields_and_lossless_ids() {
+        let membership = ServerMembership {
+            server: Server {
+                id: i64::MAX,
+                name: "test".into(),
+            },
+            is_owner: true,
+        };
+        assert_eq!(
+            to_value(membership).unwrap(),
+            json!({"id": "9223372036854775807", "name": "test", "is_owner": true})
+        );
+    }
+
+    #[test]
+    fn member_cursor_only_appears_when_another_page_exists() {
+        for size in [0, 100, 101] {
+            let members = (1..=size)
+                .map(|id| ServerMember {
+                    id,
+                    name: "member".into(),
+                    is_owner: false,
                 })
-                .collect(),
+                .collect::<Vec<_>>();
+            let page = to_value(MembersPage::from(members)).unwrap();
+            assert_eq!(
+                page["members"].as_array().unwrap().len(),
+                size.min(100) as usize
+            );
+            if size > 100 {
+                assert_eq!(page["next_after_id"], "100");
+                assert_eq!(page["members"][99]["id"], "100");
+            } else {
+                assert!(page["next_after_id"].is_null());
+            }
         }
     }
 }

@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { Ban, ChevronDown, Hash, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import { useState } from "react";
 
+import { IconButton } from "@/components/ui/button";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -11,6 +12,7 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { SectionLabel } from "@/features/shell/parts";
 import { cn } from "@/lib/utils";
+import { useUi } from "@/stores/ui";
 
 import { forgetServer } from "../../api/server-access";
 import { useAuth } from "../../stores/auth";
@@ -32,6 +34,7 @@ export function ServerSidebar({
 }) {
   const servers = useMyServers();
   const server = servers.data?.find((item) => item.id === serverId);
+  const setNavOpen = useUi((s) => s.setNavOpen);
   const { channels } = useServerChannels(serverId);
   const navigate = useNavigate({ from: "/" });
   const queryClient = useQueryClient();
@@ -80,15 +83,13 @@ export function ServerSidebar({
         <SectionLabel
           action={
             owner && (
-              <button
-                type="button"
-                aria-label="Create channel"
-                title="Create channel"
+              <IconButton
+                label="Create channel"
                 onClick={() => setDialog({ kind: "channel" })}
                 className="rounded p-0.5 hover:text-foreground"
               >
                 <Plus className="size-3.5" />
-              </button>
+              </IconButton>
             )
           }
         >
@@ -117,9 +118,10 @@ export function ServerSidebar({
                 <button
                   type="button"
                   aria-current={active ? "page" : undefined}
-                  onClick={() =>
-                    void navigate({ search: { server: serverId, channel: channel.id } })
-                  }
+                  onClick={() => {
+                    setNavOpen(false);
+                    void navigate({ search: { server: serverId, channel: channel.id } });
+                  }}
                   className={cn(
                     "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors",
                     active
@@ -131,15 +133,14 @@ export function ServerSidebar({
                   <span className="min-w-0 flex-1 truncate">{channel.name}</span>
                 </button>
                 {owner && (
-                  <button
-                    type="button"
-                    aria-label={`Edit #${channel.name}`}
+                  <IconButton
+                    label={`Edit #${channel.name}`}
                     title="Edit channel"
                     onClick={() => setDialog({ kind: "channel", channel })}
                     className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-surface-3 text-muted-foreground opacity-0 group-hover/ch:opacity-100 hover:text-foreground focus-visible:opacity-100"
                   >
                     <Settings className="size-3.5" />
-                  </button>
+                  </IconButton>
                 )}
               </li>
             );

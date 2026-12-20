@@ -6,6 +6,7 @@ import { Avatar } from "@/components/Avatar";
 import { replyTarget, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { nameOf, useProfiles } from "../../stores/profiles";
+import { useIsBlocked } from "../../stores/safety";
 import { jumpTo } from "./jumpTo";
 
 export function ReplyQuote({
@@ -23,6 +24,7 @@ export function ReplyQuote({
   const profiles = useProfiles((s) => s.byId);
   const [gone, setGone] = useState(false);
   const target = gone ? ({ state: "deleted" } as const) : replyTarget(messages, deleted, replyTo);
+  const blocked = useIsBlocked(target.state === "loaded" ? target.message.authorId : undefined);
   if (target.state === "deleted")
     return (
       <div className="mb-0.5 flex items-center gap-1.5 pl-[52px] text-xs text-muted-foreground italic">
@@ -47,7 +49,9 @@ export function ReplyQuote({
           <span className="shrink-0 font-semibold text-foreground/85">
             {nameOf(profiles[target.message.authorId.toString()])}
           </span>
-          <span className="truncate">{target.message.text || <i>Attachment</i>}</span>
+          <span className="truncate">
+            {blocked ? <i>Blocked message</i> : target.message.text || <i>Attachment</i>}
+          </span>
         </>
       ) : (
         "Earlier message · Click to load"

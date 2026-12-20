@@ -72,7 +72,7 @@ export const useConnection = create<ConnectionState>()((set, get) => ({
         void (async () => {
           const fresh = await freshAccessToken();
           if (!fresh || get().ws !== ws) return;
-          await ws.reauthenticate(fresh).catch(() => {});
+          await ws.authenticate(fresh).catch(() => {});
           if (get().ws === ws) scheduleReauth(ws);
         })();
       }, ms);

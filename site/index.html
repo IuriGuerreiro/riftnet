@@ -3,414 +3,314 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Riftnet · Voice calls and 60fps screen share</title>
+    <title>Riftnet · Voice chat and 1080p 60fps screen sharing</title>
     <meta
       name="description"
-      content="Riftnet is a free, open-source chat app for gamers and their squads: voice calls, 60fps screen share, Share Play remote control, servers and DMs."
+      content="Talk, play, and stream with your squad. Riftnet brings free 1080p 60fps screen sharing, voice chat, and messaging together in one open-source app."
     />
-    <meta name="theme-color" content="#0F0A1F" />
+    <meta name="theme-color" content="#0f0a1f" />
     <link rel="canonical" href="{{SITE_URL}}/" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="preload" href="/brand/twilight.webp" as="image" />
     <meta property="og:type" content="website" />
-    <meta property="og:title" content="Riftnet" />
+    <meta property="og:title" content="Riftnet · Talk. Play. Stream." />
     <meta
       property="og:description"
-      content="Talk, play and share your screen at 60fps. Free and open source."
+      content="Voice chat and free 1080p 60fps screen sharing for you and your squad."
     />
     <meta property="og:url" content="{{SITE_URL}}/" />
     <script type="module" src="/src/main.ts"></script>
   </head>
   <body>
+    <svg xmlns="http://www.w3.org/2000/svg" class="icons" aria-hidden="true">
+      <symbol id="github" viewBox="0 0 24 24">
+        <path
+          fill="currentColor"
+          stroke="none"
+          d="M12 .7a11.6 11.6 0 0 0-3.66 22.61c.57.1.78-.25.78-.56v-2.16c-3.22.7-3.9-1.37-3.9-1.37-.52-1.34-1.28-1.7-1.28-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.19 1.78 1.19 1.03 1.77 2.71 1.26 3.37.96.1-.75.4-1.26.74-1.55-2.57-.29-5.28-1.29-5.28-5.73 0-1.27.46-2.3 1.2-3.12-.12-.29-.52-1.47.12-3.08 0 0 .98-.31 3.19 1.19a11 11 0 0 1 5.79 0c2.21-1.5 3.18-1.19 3.18-1.19.64 1.61.24 2.79.12 3.08.75.82 1.2 1.85 1.2 3.12 0 4.46-2.71 5.43-5.3 5.72.42.36.79 1.07.79 2.16v3.19c0 .31.21.67.8.56A11.6 11.6 0 0 0 12 .7Z"
+        />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 24 24"><path d="M5 19 19 5M6 5h13v13" /></symbol>
+      <symbol id="down" viewBox="0 0 24 24"><path d="M12 3v18m-7-7 7 7 7-7" /></symbol>
+      <symbol id="mic" viewBox="0 0 24 24">
+        <rect x="9" y="2" width="6" height="13" rx="3" />
+        <path d="M5 10v2a7 7 0 0 0 14 0v-2m-7 9v3" />
+      </symbol>
+      <symbol id="audio" viewBox="0 0 24 24">
+        <path d="M3 16v-4a9 9 0 1 1 18 0v4" />
+        <rect x="3" y="12" width="5" height="9" rx="2" />
+        <rect x="16" y="12" width="5" height="9" rx="2" />
+      </symbol>
+      <symbol id="screen" viewBox="0 0 24 24">
+        <rect x="2" y="3" width="20" height="15" rx="3" />
+        <path d="M12 18v4m-4 0h8M9 10l3-3 3 3m-3-3v7" />
+      </symbol>
+      <symbol id="pad" viewBox="0 0 24 24">
+        <path
+          d="M9 6h6c4-2 6 1 7 10 1 6-4 4-6 1H8c-2 3-7 5-6-1C3 7 5 4 9 6ZM6 11h4m-2-2v4m7-1h.1m2.8-2h.1"
+        />
+      </symbol>
+      <symbol id="message" viewBox="0 0 24 24">
+        <path d="M6 4h12a4 4 0 0 1 4 4v7a4 4 0 0 1-4 4H9l-6 3V8a4 4 0 0 1 3-4ZM8 10h9m-9 4h5" />
+      </symbol>
+      <symbol id="close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6" /></symbol>
+      <symbol id="menu" viewBox="0 0 24 24"><path d="M3 6h18M3 12h18M3 18h18" /></symbol>
+    </svg>
     <a class="skip" href="#main">Skip to content</a>
-
-    <header class="nav-wrap">
-      <nav class="nav" aria-label="Main">
-        <a class="brand" href="/" aria-label="Riftnet home">
-          <img src="/brand/riftnet-mark.svg" alt="" width="28" height="28" />
-          <span class="wordmark">Riftnet</span>
-        </a>
-        <ul class="nav__links">
-          <li><a href="#features">Features</a></li>
-          <li><a href="#coming-soon">Coming soon</a></li>
-          <li><a href="#open-source">Open source</a></li>
-        </ul>
-        <a class="nav__cta" href="{{GITHUB_URL}}" rel="noopener">GitHub</a>
-      </nav>
+    <header>
+      <div class="wrap">
+        <nav aria-label="Main">
+          <a class="brand" href="/" aria-label="Riftnet home"
+            ><img src="/brand/riftnet-mark.svg" width="44" height="44" alt="" />Riftnet</a
+          >
+          <button
+            type="button"
+            class="menu"
+            aria-label="Navigation menu"
+            aria-controls="links"
+            aria-expanded="false"
+          >
+            <svg aria-hidden="true"><use href="#menu" /></svg>
+          </button>
+          <div class="links" id="links">
+            <a href="#features">Features</a>
+            <a href="#roadmap">Roadmap</a>
+            <a href="#open-source">Open source</a>
+            <a href="#faq">FAQ</a>
+          </div>
+          <a href="{{GITHUB_URL}}" class="button github"
+            ><svg aria-hidden="true"><use href="#github" /></svg>GitHub<svg aria-hidden="true">
+              <use href="#arrow" /></svg
+          ></a>
+        </nav>
+      </div>
     </header>
 
     <main id="main">
-      <!-- Hero -->
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero__copy">
-          <h1 class="split" id="hero-title" aria-label="Talk, play, and share at 60fps.">
-            <span class="split__half split__top" aria-hidden="true"
-              >Talk, play,<br />and share<br />at 60fps.</span
-            >
-            <span class="split__half split__bottom" aria-hidden="true"
-              >Talk, play,<br />and share<br />at 60fps.</span
-            >
-          </h1>
-
-          <p class="lede">
-            Riftnet is voice calls, chat and 60fps screen sharing for gamers and their squads. It's
-            free, and the code is public.
-          </p>
-
-          <div class="actions">
-            <a class="btn btn--primary" href="{{GITHUB_URL}}" rel="noopener">
-              <span>View on GitHub</span>
-              <span class="btn__icon" aria-hidden="true">
-                <svg viewBox="0 0 16 16"><path d="M5 11 11 5m0 0H6m5 0v5" /></svg>
-              </span>
-            </a>
+      <section class="hero" aria-labelledby="headline">
+        <div class="wrap hero-inner">
+          <div class="hero-copy">
+            <p class="beta">Now in beta</p>
+            <h1 id="headline">Talk. Play.<br /><span>Stream.</span></h1>
+            <p class="intro">
+              Riftnet brings voice chat, group DMs, and smooth <strong>1080p 60fps</strong> screen
+              sharing to your squad. Free and open source.
+            </p>
+            <a class="button primary" href="#features"
+              >Explore features<svg aria-hidden="true"><use href="#down" /></svg
+            ></a>
           </div>
-          <p class="fineprint mono">Riftnet is in beta. Downloads open at launch.</p>
-        </div>
-
-        <div class="hero__art" aria-hidden="true">
-          <div class="glow"></div>
-          <svg class="loopi" viewBox="0 0 200 200" data-loopi>
-            <defs>
-              <clipPath id="loopi-hole">
-                <path d="M0 0H200V158H0Z" />
-                <ellipse cx="100" cy="160" rx="56" ry="12" />
-              </clipPath>
-            </defs>
-            <g class="lp-portal">
-              <polygon
-                class="lp-ring lp-ring--outer"
-                points="180.2,162.0 195.7,168.7 170.9,172.6 172.7,180.4 145.3,180.7 134.1,187.7 109.6,184.7 88.2,189.8 72.0,183.1 44.6,184.9 40.8,177.0 12.7,175.1 23.4,167.4 11.4,162.0 20.0,156.4 20.8,150.1 38.5,146.4 48.8,140.8 70.8,140.0 89.3,136.8 109.9,138.6 131.3,138.4 146.7,142.7 167.3,145.0 172.8,151.1 186.6,155.9"
-                fill="#7B2FFF"
-                stroke="#2A1650"
-                stroke-width="3"
-                stroke-linejoin="round"
-              />
-              <polygon
-                class="lp-ring lp-ring--inner"
-                points="167.3,161.0 176.4,165.8 159.3,169.0 159.6,174.6 138.1,175.2 128.1,180.1 108.2,178.3 90.4,181.2 76.2,177.1 54.4,178.0 50.0,172.4 31.5,170.2 34.1,165.2 26.2,161.0 32.8,156.7 34.8,152.2 48.1,149.2 58.9,145.7 75.6,144.4 91.1,142.2 108.3,143.3 126.2,143.2 139.2,146.4 154.4,148.6 161.0,152.8 171.6,156.5"
-                fill="#FF6BD6"
-              />
-              <ellipse cx="100" cy="160" rx="56" ry="12" fill="#0F0A1F" />
-            </g>
-            <g class="lp-sparks">
-              <g transform="translate(34 150)">
-                <path
-                  class="lp-spark"
-                  style="--d: 0s"
-                  d="M0 -6 L3.6 0 L0 6 L-3.6 0Z"
-                  fill="#FF6BD6"
+          <div class="stage" aria-hidden="true">
+            <div class="stream">
+              <div class="game">
+                <img
+                  src="/brand/alpine-drive.webp"
+                  width="1672"
+                  height="941"
+                  fetchpriority="high"
+                  alt=""
                 />
-              </g>
-              <g transform="translate(62 142)">
-                <path
-                  class="lp-spark"
-                  style="--d: 1.1s"
-                  d="M0 -6 L3.6 0 L0 6 L-3.6 0Z"
-                  fill="#C9B5FF"
-                />
-              </g>
-              <g transform="translate(140 141)">
-                <path
-                  class="lp-spark"
-                  style="--d: 0.5s"
-                  d="M0 -6 L3.6 0 L0 6 L-3.6 0Z"
-                  fill="#FF6BD6"
-                />
-              </g>
-              <g transform="translate(170 149)">
-                <path
-                  class="lp-spark"
-                  style="--d: 1.7s"
-                  d="M0 -6 L3.6 0 L0 6 L-3.6 0Z"
-                  fill="#8B45FF"
-                />
-              </g>
-              <g transform="translate(100 138)">
-                <path
-                  class="lp-spark"
-                  style="--d: 2.2s"
-                  d="M0 -6 L3.6 0 L0 6 L-3.6 0Z"
-                  fill="#C9B5FF"
-                />
-              </g>
-            </g>
-            <g clip-path="url(#loopi-hole)">
-              <g class="lp-rise">
-                <g class="lp-bob">
-                  <g class="lp-poke">
-                    <g class="lp-squash">
-                      <g class="lp-arm lp-arm--l">
-                        <ellipse
-                          cx="48"
-                          cy="120"
-                          rx="26"
-                          ry="15"
-                          transform="rotate(-18 48 120)"
-                          fill="#C9B5FF"
-                          stroke="#2A1650"
-                          stroke-width="3.5"
-                        />
-                      </g>
-                      <g class="lp-arm lp-arm--r">
-                        <g class="lp-wave-back">
-                          <ellipse
-                            cx="152"
-                            cy="118"
-                            rx="26"
-                            ry="15"
-                            transform="rotate(18 152 118)"
-                            fill="#C9B5FF"
-                            stroke="#2A1650"
-                            stroke-width="3.5"
-                          />
-                        </g>
-                      </g>
-                      <circle
-                        cx="100"
-                        cy="106"
-                        r="56"
-                        fill="#C9B5FF"
-                        stroke="#2A1650"
-                        stroke-width="3.5"
-                      />
-                      <!-- Raised arm, drawn in front of the body, only shown while waving -->
-                      <g class="lp-wave-front">
-                        <ellipse
-                          cx="166"
-                          cy="94"
-                          rx="23"
-                          ry="13.5"
-                          transform="rotate(-52 166 94)"
-                          fill="#C9B5FF"
-                          stroke="#2A1650"
-                          stroke-width="3.5"
-                        />
-                      </g>
-                      <g class="lp-boing">
-                        <path
-                          class="lp-antenna"
-                          d="M99 51 C95 28 114 16 125 25 C134 33 126 46 116 42 C109 39 111 30 118 31"
-                          fill="none"
-                          stroke="#FF6BD6"
-                          stroke-width="9"
-                          stroke-linecap="round"
-                        />
-                      </g>
-                      <g class="lp-look" data-loopi-look>
-                        <ellipse cx="72" cy="117" rx="9" ry="5.5" fill="#FF6BD6" opacity=".85" />
-                        <ellipse cx="128" cy="117" rx="9" ry="5.5" fill="#FF6BD6" opacity=".85" />
-                        <g class="lp-blink">
-                          <circle cx="83" cy="103" r="5.5" fill="#2A1650" />
-                          <circle cx="117" cy="103" r="5.5" fill="#2A1650" />
-                        </g>
-                        <path
-                          d="M92 114 Q100 122 108 114"
-                          fill="none"
-                          stroke="#2A1650"
-                          stroke-width="3.5"
-                          stroke-linecap="round"
-                        />
-                      </g>
-                    </g>
-                  </g>
-                </g>
-              </g>
-            </g>
-          </svg>
+                <div class="stats">
+                  <span>Live</span><span>1080p <b>60 FPS</b></span>
+                </div>
+              </div>
+              <div class="toolbar">
+                <div class="friends">
+                  <i class="avatar kai"></i><i class="avatar mia"></i><i class="avatar jo"></i>
+                </div>
+                <span class="wave"><i></i><i></i><i></i><i></i><i></i></span>
+                <span class="control"
+                  ><svg><use href="#mic" /></svg
+                ></span>
+                <span class="control"
+                  ><svg><use href="#audio" /></svg
+                ></span>
+                <span class="control sharing"
+                  ><svg><use href="#screen" /></svg
+                ></span>
+                <span class="control leave"
+                  ><svg viewBox="0 0 24 24">
+                    <path
+                      fill="currentColor"
+                      stroke="none"
+                      d="M1 12c4-6 18-6 22 0a2 2 0 0 1 .2 2l-1 2q-.5 1-2 .5l-3.6-1.8q-.6-.3-.6-1.1V12a12 12 0 0 0-8 0v1.6q0 .8-.6 1.1L3.8 16.5q-1.5.5-2-.5l-1-2a2 2 0 0 1 .2-2Z"
+                    /></svg
+                ></span>
+              </div>
+            </div>
+            <div class="reaction">
+              <i class="avatar nova"></i><span>that corner <span class="flame">🔥</span></span>
+            </div>
+            <picture class="loopi">
+              <source media="(prefers-reduced-motion: reduce)" srcset="/brand/loopi.svg#still" />
+              <img src="/brand/loopi.svg" width="300" height="296" alt="" />
+            </picture>
+          </div>
         </div>
       </section>
 
-      <!-- Features -->
-      <section class="features" id="features" aria-labelledby="features-title">
-        <header class="section-head reveal">
-          <h2 id="features-title">Here's what works today.</h2>
-        </header>
-
-        <div class="bento">
-          <!-- Screen share -->
-          <article class="shell bento__share reveal">
-            <div class="core">
-              <div class="card-copy">
-                <h3>Screen share that keeps up</h3>
-                <p>
-                  Share your game at up to 1080p and 60 frames a second, so whoever's watching sees
-                  every frame, not a smeared replay.
-                </p>
-              </div>
-              <div class="stream" aria-hidden="true">
-                <div class="stream__bar">
-                  <span class="dot"></span><span class="dot"></span><span class="dot"></span>
-                  <span class="stream__title">Kai's screen</span>
-                </div>
-                <div class="stream__view">
-                  <div class="stream__scene"></div>
-                  <span class="live">LIVE</span>
-                  <span class="crosshair"></span>
-                  <span class="stream__meta mono">1920×1080 · 60 fps · 16.7 ms</span>
-                </div>
-                <div class="stream__viewers">
-                  <span class="av av--a">M</span><span class="av av--b">J</span
-                  ><span class="av av--c">R</span>
-                  <span class="mono">3 watching</span>
-                </div>
-              </div>
+      <section class="wrap features" id="features" aria-labelledby="feature-title">
+        <h2 id="feature-title">Built for <em>game night.</em></h2>
+        <div class="showcase">
+          <div class="choices">
+            <details name="feature" open>
+              <summary>
+                <svg aria-hidden="true"><use href="#screen" /></svg>Screen sharing
+              </summary>
+              <p>
+                Stream a game or your whole screen at up to 1080p and 60fps with stereo sound. Zoom
+                in on the action or use the laser pointer to call out a play.
+              </p>
+            </details>
+            <details name="feature">
+              <summary>
+                <svg aria-hidden="true"><use href="#audio" /></svg>Voice chat
+              </summary>
+              <p>
+                Call a friend or bring up to five people together in a group DM. Cut background
+                noise, set each friend’s volume, and let the game audio dip when someone speaks.
+              </p>
+            </details>
+            <details name="feature">
+              <summary>
+                <svg aria-hidden="true"><use href="#pad" /></svg>Share Play
+              </summary>
+              <p>
+                Stuck on a boss? Share your whole screen from the desktop app and let a friend take
+                over your mouse and keyboard. Either of you can stop at any time.
+              </p>
+            </details>
+            <details name="feature">
+              <summary>
+                <svg aria-hidden="true"><use href="#message" /></svg>Servers and DMs
+              </summary>
+              <p>
+                Give your community a server with text channels for every game. Make plans in a
+                group DM, then share clips, files, and reactions after the match.
+              </p>
+            </details>
+          </div>
+          <div class="examples" aria-hidden="true">
+            <div class="example zoom">
+              <img loading="lazy" src="/brand/alpine-drive.webp" alt="" width="1672" height="941" />
+              <span class="laser"></span>
+              <span class="zoom-label">2×</span>
             </div>
-          </article>
-
-          <!-- Voice -->
-          <article class="shell bento__voice reveal">
-            <div class="core">
-              <img
-                class="card-loopi"
-                src="/brand/loopi-game.webp"
-                alt=""
-                width="220"
-                height="205"
-                loading="lazy"
-              />
-              <div class="card-copy">
-                <h3>Voice calls in DMs and groups</h3>
-                <p>Call a friend or a whole group DM and keep talking while you play.</p>
-              </div>
-              <ul class="voice" aria-hidden="true">
-                <li class="voice__row is-speaking"><span class="av av--a">M</span>Mia</li>
-                <li class="voice__row"><span class="av av--b">Jo</span>Jonah</li>
-                <li class="voice__row is-muted">
-                  <span class="av av--c">R</span>Rui
-                  <svg class="voice__muted" viewBox="0 0 16 16">
-                    <path d="M6 3.5a2 2 0 0 1 4 0V8M4 7.5a4 4 0 0 0 6.6 3M8 12v2M2.5 2.5l11 11" />
-                  </svg>
-                </li>
-              </ul>
+            <div class="example panel voice">
+              <strong
+                >Squad call <span class="wave"><i></i><i></i><i></i><i></i><i></i></span
+              ></strong>
+              <div><i class="avatar kai"></i>Kai <span></span></div>
+              <div><i class="avatar mia"></i>Mia <span></span></div>
+              <div><i class="avatar jo"></i>Jo <span></span></div>
             </div>
-          </article>
-
-          <!-- Share Play -->
-          <article class="shell bento__play reveal">
-            <div class="core">
-              <div class="card-copy">
-                <h3>Share Play: hand over the mouse</h3>
-                <p>
-                  Ask to control a friend's shared screen. They allow it, you drive their keyboard
-                  and mouse. Either of you can stop it at any time. The host shares a whole screen
-                  from the desktop app.
-                </p>
-              </div>
-              <div class="request" aria-hidden="true">
-                <p><strong>Mia</strong> wants to control your screen</p>
-                <div class="request__btns">
-                  <span class="chip">Deny</span><span class="chip chip--yes">Allow</span>
-                </div>
-              </div>
+            <div class="example panel play">
+              <i class="avatar nova"></i>
+              <strong>Nova has control</strong>
+              <span>You’re sharing your screen with Nova.</span>
+              <span class="stop">Stop sharing</span>
             </div>
-          </article>
-
-          <!-- Chat -->
-          <article class="shell bento__chat reveal">
-            <div class="core">
-              <div class="card-copy">
-                <h3>Servers, channels and DMs</h3>
-                <p>Text channels, DMs and group DMs, with replies, reactions and file sharing.</p>
+            <div class="example panel chat">
+              <strong># &nbsp;game-night</strong>
+              <div>
+                <i class="avatar mia"></i>
+                <p><b>Mia</b>One more race?</p>
               </div>
-              <div class="chat" aria-hidden="true">
-                <ul class="chat__channels mono">
-                  <li># general</li>
-                  <li class="is-active"># clips</li>
-                  <li># scrims</li>
-                </ul>
-                <div class="chat__msgs">
-                  <p>
-                    <span class="av av--b">Jo</span><span><b>Jonah</b> that clutch was clean</span>
-                  </p>
-                  <p>
-                    <span class="av av--a">M</span
-                    ><span><b>Mia</b> watch it at 60, not 30 <i class="react">🔥 3</i></span>
-                  </p>
-                </div>
+              <div>
+                <i class="avatar jo"></i>
+                <p><b>Jo</b>Only if you let me win this time</p>
               </div>
+              <span>😂 &nbsp;3</span>
             </div>
-          </article>
+          </div>
         </div>
       </section>
 
-      <!-- Coming soon -->
-      <section class="soon" id="coming-soon" aria-labelledby="soon-title">
-        <header class="section-head reveal">
-          <h2 id="soon-title">Coming soon</h2>
-        </header>
-        <ul class="soon__list">
-          <li class="soon__item reveal">
-            <span class="soon__tag mono">Soon</span>
-            <h3>Coaching</h3>
-            <p>Tools for coaches and the players they train.</p>
+      <section class="wrap roadmap" id="roadmap" aria-labelledby="roadmap-title">
+        <div>
+          <p class="eyebrow">Roadmap</p>
+          <h2 id="roadmap-title">Up <em>next.</em></h2>
+        </div>
+        <ul>
+          <li>
+            <h3>Coaching tools</h3>
+            <p>More ways for coaches and players to review a session together.</p>
           </li>
-          <li class="soon__item reveal">
-            <span class="soon__tag mono">Soon</span>
-            <h3>Camera video</h3>
-            <p>Turn your camera on in calls.</p>
+          <li>
+            <h3>Video calls</h3>
+            <p>Turn on your camera so your friends can see your reactions.</p>
           </li>
-          <li class="soon__item reveal">
-            <span class="soon__tag mono">Soon</span>
-            <h3>Linux desktop app</h3>
-            <p>A desktop build for Linux, next to the Windows one.</p>
+          <li>
+            <h3>Linux desktop release</h3>
+            <p>A Linux download alongside the Windows app.</p>
           </li>
         </ul>
       </section>
 
-      <!-- Open source -->
-      <section class="oss" id="open-source" aria-labelledby="oss-title">
-        <div class="oss__copy reveal">
-          <h2 id="oss-title">Fast, light, and yours.</h2>
+      <section class="wrap source" id="open-source" aria-labelledby="source-title">
+        <div>
+          <p class="eyebrow">Open source</p>
+          <h2 id="source-title">Make it yours.</h2>
           <p>
-            The whole thing is on GitHub under AGPL-3.0: the desktop app, the servers and the media
-            stack. Read it, fork it, or run your own.
+            Riftnet is open source under AGPL-3.0. Read the code, contribute a feature, or run your
+            own server.
           </p>
-          <a class="btn btn--ghost" href="{{GITHUB_URL}}" rel="noopener">
-            <span>View on GitHub</span>
-            <span class="btn__icon" aria-hidden="true">
-              <svg viewBox="0 0 16 16"><path d="M5 11 11 5m0 0H6m5 0v5" /></svg>
-            </span>
-          </a>
+          <a href="{{GITHUB_URL}}" class="button github"
+            ><svg aria-hidden="true"><use href="#github" /></svg>View on GitHub<svg
+              aria-hidden="true"
+            >
+              <use href="#arrow" /></svg
+          ></a>
         </div>
-        <div class="oss__art reveal">
-          <img src="/brand/loopi-wave.webp" alt="" width="300" height="250" loading="lazy" />
-          <div class="shell">
-            <div class="core term mono">
-              <span class="term__prompt">$</span> git clone {{GITHUB_URL}}
-            </div>
-          </div>
-        </div>
+        <picture>
+          <source media="(prefers-reduced-motion: reduce)" srcset="/brand/loopi.svg#wave-still" />
+          <img src="/brand/loopi.svg#wave-still" loading="lazy" alt="" width="300" height="296" />
+        </picture>
       </section>
 
-      <!-- Closing -->
-      <section class="final" aria-labelledby="final-title">
-        <div class="final__inner reveal">
-          <h2 id="final-title">Launching soon.</h2>
-          <p>Riftnet is in beta. Follow along on GitHub.</p>
-          <div class="actions actions--center">
-            <a class="btn btn--ink" href="{{GITHUB_URL}}" rel="noopener">
-              <span>View on GitHub</span>
-              <span class="btn__icon" aria-hidden="true">
-                <svg viewBox="0 0 16 16"><path d="M5 11 11 5m0 0H6m5 0v5" /></svg>
-              </span>
-            </a>
-          </div>
+      <section class="wrap faq" id="faq" aria-labelledby="faq-title">
+        <h2 id="faq-title">FAQ</h2>
+        <div>
+          <details>
+            <summary>Can I download Riftnet yet?</summary>
+            <p>
+              Riftnet is in beta. Public downloads open at launch. In the meantime, you can follow
+              development on <a href="{{GITHUB_URL}}">GitHub</a>.
+            </p>
+          </details>
+          <details>
+            <summary>Is 1080p 60fps streaming free?</summary>
+            <p>
+              Yes. You can share at up to 1080p and 60fps without a subscription. Actual quality
+              depends on your hardware and connection.
+            </p>
+          </details>
+          <details>
+            <summary>Where can I start a call?</summary>
+            <p>
+              You can start a voice call in a direct message or a group DM with up to five people,
+              including you. Community servers currently support text channels.
+            </p>
+          </details>
+          <details>
+            <summary>Can I save clips from my stream?</summary>
+            <p>
+              Yes. While sharing, turn on the clip buffer to keep the last 15, 30, or 60 seconds on
+              your device. You can then post a clip to chat.
+            </p>
+          </details>
         </div>
       </section>
     </main>
-
-    <footer class="footer">
-      <a class="brand" href="/" aria-label="Riftnet home">
-        <img src="/brand/riftnet-mark.svg" alt="" width="24" height="24" />
-        <span class="wordmark">Riftnet</span>
-      </a>
-      <ul class="footer__links">
-        <li><a href="#features">Features</a></li>
-        <li><a href="#coming-soon">Coming soon</a></li>
-        <li><a href="{{GITHUB_URL}}" rel="noopener">GitHub</a></li>
-      </ul>
-      <p class="mono footer__note">AGPL-3.0 · Riftnet contributors</p>
+    <footer class="wrap">
+      <a class="brand" href="/" aria-label="Riftnet home"
+        ><img src="/brand/riftnet-mark.svg" width="44" height="44" alt="" />Riftnet</a
+      >
+      <span>AGPL-3.0 · Riftnet contributors</span>
+      <a href="{{GITHUB_URL}}"
+        >GitHub <svg aria-hidden="true"><use href="#arrow" /></svg
+      ></a>
     </footer>
   </body>
 </html>

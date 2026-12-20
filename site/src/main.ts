@@ -1,62 +1,63 @@
 import "@fontsource-variable/rubik";
 import "@fontsource-variable/figtree";
-import "@fontsource-variable/jetbrains-mono";
 import "./styles.css";
 
-document.documentElement.classList.add("js");
+function required<T extends Element>(match: T | null) {
+  if (!match) throw new Error("Missing required page element");
+  return match;
+}
 
-const loopi = document.querySelector<SVGSVGElement>("[data-loopi]");
-const look = loopi?.querySelector<SVGGElement>("[data-loopi-look]");
-const motionOk = matchMedia("(prefers-reduced-motion: no-preference)").matches;
+const menu = required(document.querySelector<HTMLButtonElement>(".menu"));
+const links = required(document.querySelector("#links"));
+const menuIcon = required(document.querySelector(".menu use"));
 
-if (loopi && look && motionOk) {
-  if (matchMedia("(pointer: fine)").matches) {
-    let frame = 0;
-    window.addEventListener("pointermove", (event) => {
-      if (frame) return;
-      frame = requestAnimationFrame(() => {
-        frame = 0;
-        const box = loopi.getBoundingClientRect();
-        const dx = event.clientX - (box.left + box.width / 2);
-        const dy = event.clientY - (box.top + box.height * 0.5);
-        const reach = Math.min(1, Math.hypot(dx, dy) / 400);
-        const angle = Math.atan2(dy, dx);
-        look.style.transform = `translate(${(Math.cos(angle) * 5 * reach).toFixed(2)}px, ${(Math.sin(angle) * 3.5 * reach).toFixed(2)}px)`;
-      });
-    });
-    document.addEventListener("pointerleave", () => {
-      look.style.transform = "";
-    });
+function setMenu(open: boolean) {
+  menu.setAttribute("aria-expanded", String(open));
+  menuIcon.setAttribute("href", open ? "#close" : "#menu");
+}
+
+menu.addEventListener("click", () => setMenu(menu.getAttribute("aria-expanded") !== "true"));
+document.addEventListener("click", (event) => {
+  if (event.target instanceof Node && !menu.contains(event.target)) setMenu(false);
+});
+document.addEventListener("focusin", (event) => {
+  if (event.target instanceof Node && event.target !== menu && !links.contains(event.target))
+    setMenu(false);
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && menu.getAttribute("aria-expanded") === "true") {
+    setMenu(false);
+    menu.focus();
   }
+});
 
-  const waveParts = loopi.querySelectorAll<SVGGElement>(".lp-wave-front, .lp-wave-back");
-  loopi.addEventListener("pointerdown", () => {
-    // WARN: the wave already ran on load, so it only replays if switched off, reflowed, then on.
-    for (const el of [loopi, ...waveParts]) el.style.animation = "none";
-    loopi.classList.remove("is-poked");
-    void loopi.getBoundingClientRect();
-    loopi.classList.add("is-poked");
-    for (const el of [loopi, ...waveParts]) el.style.animation = "";
-    for (const part of waveParts) part.style.animationDelay = "150ms";
-  });
-  loopi.addEventListener("animationend", (event) => {
-    if (event.animationName === "lp-poke") loopi.classList.remove("is-poked");
-  });
+const stage = required(document.querySelector<HTMLElement>(".stage"));
+const tilt = matchMedia(
+  "(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)",
+);
+
+function resetTilt() {
+  stage.style.removeProperty("--tilt-x");
+  stage.style.removeProperty("--tilt-y");
 }
 
-const reveals = document.querySelectorAll(".reveal");
-if ("IntersectionObserver" in window) {
-  const io = new IntersectionObserver(
-    (entries) => {
-      for (const entry of entries) {
-        if (!entry.isIntersecting) continue;
-        entry.target.classList.add("is-in");
-        io.unobserve(entry.target);
-      }
-    },
-    { rootMargin: "0px 0px -10% 0px" },
-  );
-  for (const el of reveals) io.observe(el);
-} else {
-  for (const el of reveals) el.classList.add("is-in");
-}
+stage.addEventListener("pointermove", (event) => {
+  if (!tilt.matches || event.pointerType !== "mouse") return;
+  const { left, top, width, height } = stage.getBoundingClientRect();
+  const axis = (position: number) => String(Math.max(-1, Math.min(1, position * 2 - 1)));
+  stage.style.setProperty("--tilt-x", axis((event.clientX - left) / width));
+  stage.style.setProperty("--tilt-y", axis((event.clientY - top) / height));
+});
+stage.addEventListener("pointerleave", resetTilt);
+tilt.addEventListener("change", resetTilt);
+
+const greeting = required(document.querySelector<HTMLImageElement>(".source img"));
+const observer = new IntersectionObserver(
+  ([entry]) => {
+    if (entry.intersectionRatio < 0.5) return;
+    greeting.src = "/brand/loopi.svg#wave";
+    observer.disconnect();
+  },
+  { threshold: 0.5 },
+);
+observer.observe(greeting);

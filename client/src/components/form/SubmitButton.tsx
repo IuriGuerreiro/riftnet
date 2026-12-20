@@ -14,6 +14,7 @@ export function SubmitButton({
 }) {
   return (
     <Button
+      variant="default"
       type="submit"
       size="lg"
       disabled={pending || disabled}

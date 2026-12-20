@@ -16,6 +16,7 @@ use crate::common::mailer::{Email, Mailer};
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
 
+#[derive(serde::Serialize)]
 pub struct Session {
     pub access_token: String,
     pub access_expires_at: i64,
@@ -241,15 +242,20 @@ impl AuthService {
         new: &str,
     ) -> Result<(), ApiError> {
         validate_password(new)?;
-        let stored = self.repo.find_password_hash(user_id).await?;
-        let verdict = self
-            .passwords
-            .verify(current, stored.as_deref())
-            .await
-            .map_err(password_error)?;
-        if verdict == Verdict::Invalid {
-            tracing::Span::current().record("outcome", "wrong_password");
-            return Err(wrong_password());
+        let Some(account) = self.repo.find_account(user_id).await? else {
+            return Err(ApiError::NotFound);
+        };
+        if account.has_password {
+            let stored = self.repo.find_password_hash(user_id).await?;
+            let verdict = self
+                .passwords
+                .verify(current, stored.as_deref())
+                .await
+                .map_err(password_error)?;
+            if verdict == Verdict::Invalid {
+                tracing::Span::current().record("outcome", "wrong_password");
+                return Err(wrong_password());
+            }
         }
         let hash = self.passwords.hash(new).await.map_err(password_error)?;
         self.repo.set_password_hash(user_id, &hash).await?;
@@ -440,6 +446,16 @@ impl AuthService {
         }
     }
 
+    pub async fn session_for(&self, user_id: i64, device: NewDevice) -> Result<Session, ApiError> {
+        let device = validate_device(device)?;
+        let user = self
+            .users
+            .find_by_id(user_id)
+            .await?
+            .ok_or(ApiError::Unauthorized("invalid_credentials"))?;
+        self.start_session(user, device).await
+    }
+
     async fn start_session(&self, user: User, device: NewDevice) -> Result<Session, ApiError> {
         let device_id = self.next_id();
         let span = tracing::Span::current();
@@ -470,6 +486,13 @@ impl AuthService {
 
     fn next_id(&self) -> i64 {
         self.ids.next_id() as i64
+    }
+}
+
+#[cfg(test)]
+impl AuthService {
+    pub(crate) fn for_tests() -> Self {
+        tests::revoke::setup().0
     }
 }
 
@@ -552,7 +575,7 @@ fn validate_email(raw: &str) -> Result<String, ApiError> {
 }
 
 // INVARIANT: same rules as PASSWORD_RULES in client/src/schemas/auth.ts.
-fn validate_password(password: &str) -> Result<(), ApiError> {
+pub(crate) fn validate_password(password: &str) -> Result<(), ApiError> {
     let len = password.chars().count();
     let strong = (8..=128).contains(&len)
         && password.chars().any(|c| c.is_ascii_uppercase())
@@ -658,7 +681,7 @@ mod tests {
         );
     }
 
-    mod revoke {
+    pub(crate) mod revoke {
         use std::sync::Mutex;
 
         use async_trait::async_trait;
@@ -712,7 +735,7 @@ mod tests {
         }
 
         #[derive(Default)]
-        struct FakeRepo {
+        pub(crate) struct FakeRepo {
             revoked: Mutex<Vec<i64>>,
             token: Mutex<Option<RefreshTokenRecord>>,
         }
@@ -807,7 +830,7 @@ mod tests {
         }
 
         #[derive(Default)]
-        struct FakeEvents {
+        pub(crate) struct FakeEvents {
             revoked: Mutex<Vec<i64>>,
         }
         #[async_trait]
@@ -824,7 +847,7 @@ mod tests {
             }
         }
 
-        fn setup() -> (AuthService, Arc<FakeRepo>, Arc<FakeEvents>) {
+        pub(crate) fn setup() -> (AuthService, Arc<FakeRepo>, Arc<FakeEvents>) {
             let repo = Arc::new(FakeRepo::default());
             let events = Arc::new(FakeEvents::default());
             let service = AuthService::new(

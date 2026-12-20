@@ -8,3 +8,5 @@ allowBuilds:
   esbuild: true
   "@bufbuild/buf": true
   workerd: false
+  electron: true
+  electron-winstaller: false
