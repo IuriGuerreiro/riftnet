@@ -38,7 +38,7 @@ services/api/src/
     ├── messages/        DM/group messages, replies, edits, deletes, reactions
     ├── presence/        online/idle/DND/invisible + manual game activity
     ├── safety/          user blocks and account/message reports
-    ├── servers/         hub-hosted community servers, text channels, invites, bans
+    ├── servers/         hub-hosted community servers, text channels, roles, invites, bans
     ├── settings/        notification preferences, conversation mutes, presence prefs
     ├── typing/          ephemeral typing indicators
     └── users/           /me, profiles, avatars, banners, /users/search

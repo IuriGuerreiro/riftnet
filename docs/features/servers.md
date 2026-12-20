@@ -6,18 +6,51 @@ Community servers let a group of people organize text channels under one roof wi
 
 What is supported today:
 
-- **Server creation and channels:** Creating a server automatically creates `#general`. The owner can create and rename text channels (up to 100 per server).
-- **Invites and membership:** The owner can generate or revoke invite links, view the member list, and ban or unban members. Non-owner members can leave from the server menu.
+- **Server creation and channels:** Creating a server automatically creates `#general`. Channels can be created, edited and deleted (up to 100 per server).
+- **Invites and membership:** One invite link per server. Members can be kicked, banned and unbanned. Anyone except the owner can leave from the server menu.
+- **Roles:** Each server has an owner, a built-in Admin role, an Everyone role and up to 50 custom roles. See [roles](#roles).
+- **Private and read-only channels:** Each channel picks which roles can see it and which can post. See [channel access](#channel-access).
 - **Channel chat:** Send and receive live text messages and scroll through channel history.
 
 Current limits:
 
 - Channel chat is text only. Attachments, replies, edits, deletes, and emoji reactions are not wired up for server channels yet.
 - There are no server voice channels yet. Calls live in DMs and group DMs.
-- Permissions are owner vs member only (no custom roles yet).
+- There is no ownership transfer, and no way to delete a server.
+- Deleting a channel makes its messages unreachable, but the message rows stay in ScyllaDB.
 - Channel messages do not trigger desktop or in-app [notifications](notifications.md#platform-limits) yet.
 
+## Roles
+
+A member can hold several roles, and their permissions add up.
+
+| Role | What it can do |
+| --- | --- |
+| Owner | Everything. One per server, and nobody can kick or ban them. |
+| Admin | Everything except managing the owner or other admins. Only the owner can give it out. |
+| Custom | The permissions you pick: manage server, manage roles, manage channels, invite, kick, ban. |
+| Everyone | The default for all members. It starts with no permissions. |
+
+Roles have an order. These rules stop people from gaining power they were not given:
+
+- You can only manage roles and members ranked below your highest role.
+- You can only grant or remove permissions you have yourself.
+- Only the owner can change their own roles.
+
+## Channel access
+
+Each channel lists the roles that can see it and the roles that can post. A role that can post can also see. The owner and admins always have full access.
+
+- New channels are open to Everyone, and so are channels that existed before roles.
+- Hidden channels are left out of the channel list, history and live messages. Asking for one returns `channel_not_found`, the same as a channel that does not exist.
+- If you delete the only role that could see a channel, the channel becomes visible to the owner and admins only.
+- You cannot save a change that would hide the channel from yourself.
+
+Changes reach connected members live through the `ServerUpdated` event.
+
 ## Technical references
+
+Permission rules live in [permissions.rs](../../services/api/src/features/servers/permissions.rs) and [role_service.rs](../../services/api/src/features/servers/role_service.rs). The `server_channel_grants` view in [0019_server_roles.sql](../../services/api/migrations/0019_server_roles.sql) is the single place that decides who can open a channel.
 
 Server HTTP routes live in [services/api/src/features/servers/mod.rs](../../services/api/src/features/servers/mod.rs), and channel messaging logic lives in [services/api/src/features/servers/channel_service.rs](../../services/api/src/features/servers/channel_service.rs).
 
@@ -28,3 +61,5 @@ Server HTTP routes live in [services/api/src/features/servers/mod.rs](../../serv
 3. Open the same channel in both sessions, send a message, and confirm the other session receives it live. Reload and confirm it persists in history.
 4. As A, ban B from the member list. Confirm B loses access to the server, cannot reopen the channel, and cannot rejoin while banned.
 5. Unban B and confirm B can rejoin with a valid invite. Revoke the invite and confirm it no longer admits another account.
+6. Give B a custom role, then make a channel only that role can see. Confirm B sees it and a third account does not. Take the role away and confirm the channel disappears for B without a reload.
+7. Make a channel that Everyone can see but only one role can post in. Confirm other members can read it but not post.

@@ -1,14 +1,18 @@
 pub mod channel_service;
 mod controller;
 pub mod dto;
+mod edit;
 pub mod models;
+pub mod permissions;
 pub mod repository;
+mod role_controller;
+pub mod role_service;
 pub mod service;
 
 use crate::app::AppState;
 use axum::{
     Router,
-    routing::{get, patch, post},
+    routing::{delete, get, patch, post, put},
 };
 
 pub fn routes() -> Router<AppState> {
@@ -24,11 +28,32 @@ pub fn routes() -> Router<AppState> {
         )
         .route(
             "/servers/{server_id}/channels/{channel_id}",
-            patch(controller::rename_channel),
+            patch(controller::update_channel).delete(controller::delete_channel),
         )
         .route(
             "/servers/{server_id}/members",
             get(controller::list_members),
+        )
+        .route("/servers/{server_id}", patch(controller::rename))
+        .route(
+            "/servers/{server_id}/members/{user_id}",
+            delete(controller::kick_member),
+        )
+        .route(
+            "/servers/{server_id}/members/{user_id}/roles/{role_id}",
+            put(role_controller::assign).delete(role_controller::unassign),
+        )
+        .route(
+            "/servers/{server_id}/roles",
+            get(role_controller::list).post(role_controller::create),
+        )
+        .route(
+            "/servers/{server_id}/roles/order",
+            put(role_controller::order),
+        )
+        .route(
+            "/servers/{server_id}/roles/{role_id}",
+            patch(role_controller::update).delete(role_controller::delete),
         )
         .route(
             "/servers/{server_id}/bans/{user_id}",
