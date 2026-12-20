@@ -92,6 +92,14 @@ export function MessageText({ className, children }: { className?: string; child
   );
 }
 
+export function BotBadge() {
+  return (
+    <span className="rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand uppercase">
+      Bot
+    </span>
+  );
+}
+
 export function DayDivider({ children }: { children: ReactNode }) {
   return (
     <div

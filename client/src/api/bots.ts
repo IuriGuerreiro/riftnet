@@ -16,8 +16,11 @@ export type Bot = z.infer<typeof bot>;
 export type BotKey = z.infer<typeof botKey>;
 export type IssuedBotKey = z.infer<typeof issuedKey>;
 
+const botServer = z.object({ id: z.string(), name: z.string() });
+
 const botsKey = ["bots"] as const;
 const keysKey = (botId: string) => ["bots", botId, "keys"] as const;
+const serversKey = (botId: string) => ["bots", botId, "servers"] as const;
 
 export function useBots() {
   return useQuery({
@@ -63,5 +66,21 @@ export function useRevokeBotKey(botId: string) {
     mutationFn: (keyId: string) =>
       http<undefined>(`/bots/${botId}/keys/${keyId}`, { method: "DELETE" }),
     onSettled: () => queryClient.invalidateQueries({ queryKey: keysKey(botId) }),
+  });
+}
+
+export function useBotServers(botId: string) {
+  return useQuery({
+    queryKey: serversKey(botId),
+    queryFn: async () => z.array(botServer).parse(await http<unknown>(`/bots/${botId}/servers`)),
+  });
+}
+
+export function useSetBotServer(botId: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ serverId, member }: { serverId: string; member: boolean }) =>
+      http<undefined>(`/bots/${botId}/servers/${serverId}`, { method: member ? "PUT" : "DELETE" }),
+    onSettled: () => queryClient.invalidateQueries({ queryKey: serversKey(botId) }),
   });
 }

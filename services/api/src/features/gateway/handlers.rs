@@ -12,6 +12,9 @@ pub async fn dispatch(
     session: &Session,
     payload: Payload,
 ) -> Result<Payload, ApiError> {
+    if session.is_bot && !allowed_for_bots(&payload) {
+        return Err(ApiError::bad_request("not_for_bots", "bots can't do this"));
+    }
     let me = session.user_id;
     let conversations = &state.conversations;
     let calls = &state.calls;
@@ -236,6 +239,13 @@ pub async fn dispatch(
             "request type not implemented yet",
         )),
     }
+}
+
+fn allowed_for_bots(payload: &Payload) -> bool {
+    matches!(
+        payload,
+        Payload::Ping(_) | Payload::SendChannelMessage(_) | Payload::GetChannelHistory(_)
+    )
 }
 
 async fn react(

@@ -28,7 +28,7 @@ services/api/src/
 └── features/
     ├── attachments/     chunked uploads, S3 presigned downloads, cleanup
     ├── auth/            register, login, refresh, logout, password reset, sessions
-    ├── bots/            bot records, API keys, /bot/me lookup
+    ├── bots/            bot records, API keys, adding bots to servers, /bot/* for bots
     ├── calls/           call signaling, Share Play authorization, NATS media client
     ├── conversations/   1:1 DMs, group DMs (3 to 5), read states
     ├── embeds/          Redis-cached link preview fetching (/embeds/preview)
@@ -85,7 +85,7 @@ flowchart LR
 ## Shutdown and limits
 
 - **Graceful shutdown (`main.rs`, `common/shutdown.rs`):** On SIGTERM or Ctrl-C, `axum::serve` stops accepting new connections and drains in-flight HTTP requests. `Shutdown::trigger()` notifies active WebSocket sessions over a Tokio `watch` channel to close with code `1012` so clients reconnect. Each socket holds a `SocketGuard`, and `main` waits up to 10 seconds for all sockets to finish.
-- **Body size:** Standard JSON extractors cap requests at 1 MiB. Attachment upload handlers read raw chunk bodies under `ATTACHMENT_MAX_BYTES`.
+- **Body size:** Standard JSON extractors cap requests at 1 MiB. Attachment chunks and avatar or banner uploads can be up to 8 MiB each. `ATTACHMENT_MAX_BYTES` limits the whole file.
 - **Rate limits:** In-memory per-instance limits live in `middleware/rate_limit.rs`. Shared per-user limits live in `user_limits.rs` using atomic Redis Lua scripts; HTTP returns `429` with `Retry-After`, and WebSocket returns `error { code: "rate_limited", retry_after_ms }`.
 
 ## Testing

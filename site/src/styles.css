@@ -137,9 +137,20 @@ nav {
   width: 1.5em;
 }
 .links {
+  margin-inline: auto;
   gap: clamp(26px, 3vw, 52px);
   font-weight: 650;
   font-size: 16px;
+}
+.docs-link {
+  padding: 12px 0;
+  margin-right: clamp(20px, 3vw, 52px);
+  font-weight: 700;
+  font-size: 16px;
+}
+.docs-link:hover,
+.docs-link:focus-visible {
+  color: var(--pink);
 }
 .links a,
 footer a:not(.brand) {
@@ -821,7 +832,7 @@ footer .brand {
     margin-left: 12px;
     font-size: 17px;
   }
-  nav .github {
+  .docs-link {
     margin-left: auto;
   }
   .links {
@@ -983,6 +994,18 @@ footer .brand {
     width: 100%;
   }
 }
+@media (max-width: 380px) {
+  nav .github {
+    padding: 10px;
+    font-size: 0;
+    gap: 0;
+  }
+  nav .github svg {
+    width: 18px;
+    height: 18px;
+  }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .stream {
     animation: settle 0.85s cubic-bezier(0.2, 0.85, 0.25, 1) backwards;

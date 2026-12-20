@@ -19,7 +19,7 @@ Using Protobuf for the WebSocket gives both Rust and TypeScript one shared schem
 
 ### HTTP vs WebSocket split
 
-- **HTTP + JSON:** Request/reply operations that do not need server pushes: `/auth/*`, `/me`, `/me/username`, `/me/avatar`, `/me/banner`, `/me/settings/*`, `/users/*`, `/friends/*`, `/blocks/*`, `/reports`, `/servers/*`, `/attachments/*`, `/embeds/preview`, `/bots/*`, `/bot/me`, `/health`, and `/metrics`.
+- **HTTP + JSON:** Request/reply operations that do not need server pushes: `/auth/*`, `/me`, `/me/username`, `/me/avatar`, `/me/banner`, `/me/settings/*`, `/users/*`, `/friends/*`, `/blocks/*`, `/reports`, `/servers/*`, `/attachments/*`, `/embeds/preview`, `/bots/*`, `/bot/*`, `/health`, and `/metrics`.
 - **WebSocket (`/ws`):** Live messaging, reconnect sync, server pushes (`message_created`, `presence_updated`, `friend_updated`, `call_incoming`, etc.), typing indicators, and call signaling. After the HTTP `101` upgrade, every message is a binary Protobuf `Envelope` dispatched by its `oneof` payload in `services/api/src/features/gateway/handlers.rs`.
 
 ### Selected user-search endpoint
@@ -47,13 +47,14 @@ sequenceDiagram
     App->>API: {id: 1, authenticate {access_token}}
     alt token valid
         API-->>App: {id: 1, auth_ok {user}}
-    else invalid / missing / 10s timeout
-        API-->>App: {id: 0, error {invalid_token}}
+    else bad token / wrong first frame / 10s timeout
+        API-->>App: {id: 0, error {code}}
         API-->>App: close 4001
     end
 ```
 
 - Because browsers cannot attach custom headers to WebSockets, the first frame must be `authenticate`.
+- **Bots** send their API key (`rift_bot_...`) as the `access_token`. They can only `ping`, `send_channel_message`, and `get_channel_history`. Other requests answer `not_for_bots`. See [Bots and API keys](../features/bots.md).
 - **Re-auth:** Before the 15-minute access token expires (~25s early), the client sends `authenticate` again on the open socket for the same user and device.
 - **Revocation:** On connect, the socket subscribes to NATS `device.<device_id>.revoked` and checks `devices.revoked_at` in Postgres. Logging out or revoking the device closes the socket with `4003`.
 
@@ -61,7 +62,7 @@ Close codes (preceded by `{id: 0, error {code}}`):
 
 | Code | Reason | When | Client action |
 | --- | --- | --- | --- |
-| `4001` | `invalid_token` | Bad, missing, or late `authenticate` | Stop and surface error |
+| `4001` | `invalid_token`, `not_authenticated`, `auth_timeout`, `bad_frame`, or `unavailable` | Bad, missing, or late `authenticate` | Stop and surface error |
 | `4002` | `token_expired` | Access token expired without re-auth | Refresh token and reconnect |
 | `4003` | `session_revoked` | Device logged out or revoked | Clear session, go to `/login` |
 | `1011` | `unavailable` | Could not check revocation (DB down) | Reconnect with backoff |
@@ -81,8 +82,11 @@ Close codes (preceded by `{id: 0, error {code}}`):
 | `send_message` | 10 / 10s | `send_message` |
 | `group_change` | 20 / 1 min | `create_group`, `add_member`, `leave_group`, `rename_group` |
 | `friend_request` | 10 / 1 min | `POST /friends/requests` (in addition to 20/hour limit) |
+| `p2p_signal` | 30 / 1 min | `call_p2p_signal` |
+| `call_watch` | 90 / 1 min | `call_watch` |
+| `report` | 10 / 1 hour | `POST /reports` |
 
-If Redis is unavailable, the server logs a warning and falls back to in-memory limits.
+If Redis is unavailable, the server logs a warning and lets the request or socket through.
 
 ### WebSocket frame map
 
@@ -101,8 +105,8 @@ If Redis is unavailable, the server logs a warning and falls back to in-memory l
 | `start_typing` (id 0) | none | Fire-and-forget; server pushes `typing_started` |
 | `set_idle` / `get_presence` | `pong` / `presences` | Presence updates (`presence_updated` push) |
 | `set_activity` / `get_activities` | `pong` / `activities` | Manual game/stream labels |
-| `call_start` / `call_accept` / `call_decline` / `call_join` / `call_screen_share` / `call_leave` / `call_control` / `join_friend_call` | `call_result` / `call_joined` | Call signaling, screen share, and Share Play |
-| Server pushes (`id = 0`) | `message_created`, `message_updated`, `message_deleted`, `reaction_updated`, `conversation_updated`, `read_state_updated`, `channel_message`, `server_removed`, `friend_updated`, `user_updated`, `block_updated`, `typing_started`, `presence_updated`, `call_incoming`, `call_updated`, `call_ended` | Delivered over NATS `user.<id>` |
+| `call_start` / `call_accept` / `call_decline` / `call_join` / `call_screen_share` / `call_leave` / `call_control` / `call_watch` / `call_p2p` / `call_p2p_signal` / `join_friend_call` | `call_result` / `call_joined` | Call signaling, screen share, Share Play, Watch Together, and peer-to-peer |
+| Server pushes (`id = 0`) | `message_created`, `message_updated`, `message_deleted`, `reaction_updated`, `conversation_updated`, `read_state_updated`, `channel_message`, `server_removed`, `friend_updated`, `user_updated`, `block_updated`, `typing_started`, `presence_updated`, `call_incoming`, `call_updated`, `call_ended`, `call_p2p_signal` | Delivered over NATS `user.<id>` |
 
 ### Event sync on reconnect
 

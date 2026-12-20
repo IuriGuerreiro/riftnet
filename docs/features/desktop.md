@@ -2,16 +2,19 @@
 
 ## How it works
 
-The Riftnet desktop app runs the same React UI and Chromium WebRTC calling stack as the web app, wrapped in Electron with a small Rust native addon (`client/native`). Because it runs natively on your OS, it unlocks four things a regular browser tab cannot do:
+The Riftnet desktop app runs the same React UI and Chromium WebRTC calling stack as the web app, wrapped in Electron with a small Rust native addon (`client/native`). Because it runs natively on your OS, it can do things a regular browser tab cannot:
 
 - **App-owned screen and window picker:** Choose a monitor or window inside Riftnet's own UI instead of the browser's generic dialog.
 - **Global push-to-talk:** Hold your push-to-talk key (`F6` to `F10`) while playing a game or using another app.
 - **Share Play (remote control):** Let a viewer in your call control your keyboard and mouse on a shared monitor, with a local approval prompt and instant revoke hotkey.
-- **Signed desktop updates and native notifications:** Check GitHub Releases on Stable or Nightly channels (verified with Ed25519 signatures) and receive OS notification popups that clear automatically on sign-out.
+- **Graphics card capture (Windows):** The app captures and encodes your screen on the graphics card, and you can pick which card to use. See [Stream quality](calls.md#stream-quality).
+- **Windows Firewall fix:** If the firewall blocks a peer-to-peer call, the app can add a rule for Riftnet after Windows asks for permission.
+- **Signed updates:** The app checks GitHub Releases on the Stable or Nightly channel and verifies each download with an Ed25519 signature. Updates install only when you choose to restart. Find them in **Settings → About**.
+- **Native notifications:** Receive OS notification popups that clear automatically on sign-out.
 
 Current platform support and limits:
 
-- Packaged releases exist for **Windows x64** (NSIS installer and Microsoft Store MSIX) and **Linux x64** (AppImage). There is no macOS package yet.
+- Packaged releases exist for **Windows x64** (NSIS installer) and **Linux x64** (AppImage). There is no macOS package yet. A Microsoft Store package can be built, but it is not a public download.
 - There is no system tray icon yet.
 - Linux Wayland supports screen capture via PipeWire, but **Share Play remote input requires Windows or Linux X11**.
 

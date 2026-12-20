@@ -104,6 +104,8 @@ message Error {
   uint64 retry_after_ms = 3;
 }
 
+// Bots send their API key (rift_bot_...) as the token. They can only ping, send
+// channel messages and read channel history; the rest gets "not_for_bots".
 message Authenticate {
   string access_token = 1;
 }

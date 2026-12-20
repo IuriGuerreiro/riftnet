@@ -210,6 +210,7 @@ message ChannelMessage {
   uint64 author_id = 3;
   string author_name = 4;
   string text = 5;
+  bool author_is_bot = 6;
 }
 
 message ChannelHistory {

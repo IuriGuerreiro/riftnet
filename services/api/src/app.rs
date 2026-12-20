@@ -218,6 +218,7 @@ pub async fn build(
         bots: Arc::new(BotService::new(
             Arc::new(PgBotRepo::new(pool.clone())),
             ids.clone(),
+            events.clone(),
         )),
         servers: Arc::new(ServerService::new(
             Arc::new(PgServerRepo::new(pool.clone())),

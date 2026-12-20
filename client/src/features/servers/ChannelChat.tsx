@@ -12,7 +12,7 @@ import { formatDay } from "../../lib/time";
 import { useAuth } from "../../stores/auth";
 import { useConnection } from "../../stores/connection";
 import { groupMessages } from "../chat/groupMessages";
-import { DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
+import { BotBadge, DayDivider, MessageFrame, MessageText } from "../chat/MessageFrame";
 import { isNearBottom } from "../chat/nearBottom";
 import { Composer } from "../composer/Composer";
 import { BlockedMessage } from "../safety/BlockedMessage";
@@ -159,6 +159,7 @@ export function ChannelChat({
                       authorId={message.authorId}
                       authorName={message.authorName}
                       time={time}
+                      badge={message.authorIsBot && <BotBadge />}
                     >
                       <MessageText>
                         <Markdown text={message.text} />
