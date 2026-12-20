@@ -7,3 +7,5 @@ dist/
 client/src/features/emoji/subset.json
 client/electron-dist
 client/release
+site/.vitepress/cache/
+site/.vitepress/.temp/

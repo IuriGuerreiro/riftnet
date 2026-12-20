@@ -14,7 +14,7 @@ Everything is in **Settings → Developers → Bots**.
 2. Open the bot and click **New key**. Name the key after the place that will use it, like "Home server".
 3. Copy the key now. Riftnet shows it once and only stores a hash (a one-way fingerprint), so nobody can look it up later.
 4. Under **Servers**, pick a server from **Add to a server…**. You must own the server.
-5. Run your code with the key. The [bot SDK](../../libs/bot-sdk/README.md) does the hard parts.
+5. Run your code with the key. The [bot SDK](bot-sdk.md) does the hard parts.
 
 | New bot | Copy the key |
 | --- | --- |
@@ -63,6 +63,6 @@ The bot itself uses its key. See [Developers](../product/developers.md) for the 
 ## Verify bots
 
 1. Make a bot, add it to a server you own, and create two keys.
-2. Run the [ping example](../../libs/bot-sdk/README.md#start) with the first key. Send `!ping` in a channel and confirm the bot answers `pong` with a **Bot** badge.
+2. Run the [ping example](bot-sdk.md#start) with the first key. Send `!ping` in a channel and confirm the bot answers `pong` with a **Bot** badge.
 3. Revoke the second key. Confirm the bot still answers.
 4. Revoke the first key. Confirm the bot stops and prints "This API key is wrong or was revoked".

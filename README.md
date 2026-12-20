@@ -134,7 +134,7 @@ The two frontend packages have separate jobs:
 | Folder | Purpose | Local command |
 | --- | --- | --- |
 | `client/` | Main web and desktop app, connected to the API | `pnpm dev` |
-| `site/` | Public marketing website (`riftnet.app`) | `pnpm --filter site dev` |
+| `site/` | Public website (`riftnet.app`) and the docs at `/docs/`, built from [docs/](docs/README.md) | `pnpm --filter site dev` |
 
 Run both commands from the repository root. See [deployment](docs/architecture/deployment.md#6-landing-site-riftnetapp) for Cloudflare Workers deployment settings.
 

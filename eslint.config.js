@@ -21,6 +21,8 @@ export default tseslint.config(
       "client/native/index.d.ts",
       "client/electron-dist",
       "client/release",
+      "site/.vitepress/cache",
+      "site/.vitepress/.temp",
       "target",
       "tools/loadtest",
     ],

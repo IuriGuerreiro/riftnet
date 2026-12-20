@@ -1,0 +1,49 @@
+html.dark {
+  --vp-font-family-base: "Figtree Variable", system-ui, sans-serif;
+  --vp-font-family-mono: "JetBrains Mono Variable", monospace;
+
+  --vp-c-bg: #0f0a1f;
+  --vp-c-bg-alt: #0b0718;
+  --vp-c-bg-elv: #1d1434;
+  --vp-c-bg-soft: #191130;
+  --vp-c-text-1: #faf8ff;
+  --vp-c-text-2: #c9c3dd;
+  --vp-c-text-3: #9d95b8;
+  --vp-c-divider: #c9b5ff30;
+  --vp-c-gutter: #c9b5ff20;
+  --vp-c-border: #c9b5ff40;
+  --vp-c-brand-1: #c9b5ff;
+  --vp-c-brand-2: #a98aff;
+  --vp-c-brand-3: #7b2fff;
+  --vp-c-brand-soft: #7b2fff33;
+}
+
+.brand-mark {
+  width: 34px;
+  margin-right: 8px;
+}
+.VPNavBarTitle .title,
+.vp-doc h1,
+.vp-doc h2,
+.vp-doc h3 {
+  font-family: "Rubik Variable", sans-serif;
+}
+
+.vp-doc img {
+  border-radius: 10px;
+}
+.vp-doc td {
+  vertical-align: top;
+}
+.mermaid-diagram {
+  min-height: 120px;
+  margin: 20px 0;
+  overflow-x: auto;
+}
+.mermaid-diagram svg {
+  margin-inline: auto;
+}
+.medium-zoom-overlay,
+.medium-zoom-image--opened {
+  z-index: 100;
+}

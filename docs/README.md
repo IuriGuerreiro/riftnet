@@ -2,7 +2,7 @@
 
 Riftnet is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches.
 
-Every doc in this folder starts with a plain-English summary of how things work and what is supported today, followed by the technical details for contributors.
+Every page starts with a plain-English summary of how things work and what is supported today, followed by the technical details for contributors.
 
 ## Start here
 
@@ -20,6 +20,7 @@ Every doc in this folder starts with a plain-English summary of how things work 
 | [features/messaging.md](features/messaging.md) | DMs, group DMs, Markdown, replies, reactions, media embeds |
 | [features/servers.md](features/servers.md) | Hub-hosted community servers, text channels, invites, bans |
 | [features/bots.md](features/bots.md) | Bot settings, API keys, adding bots to servers |
+| [features/bot-sdk.md](features/bot-sdk.md) | Writing bots in TypeScript or JavaScript |
 | [features/calls.md](features/calls.md) | Voice calls, 1080p60 screen share, noise suppression, clips, laser pointer, voice mixer |
 | [features/desktop.md](features/desktop.md) | Electron desktop app, screen picker, push-to-talk, Share Play, updates |
 | [features/attachments.md](features/attachments.md) | Chunked file uploads, previews, 100 MiB default cap, 7-day retention |

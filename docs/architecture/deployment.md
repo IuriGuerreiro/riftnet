@@ -195,7 +195,7 @@ MakeAppx validates the manifest and package. The script unpacks the result and c
 
 ## 6. Landing site (riftnet.app)
 
-`site/` is a static page on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
+`site/` is the landing page plus the docs at `/docs/`, served as static files on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
 
 ### Set up (once)
 
@@ -208,7 +208,7 @@ In Cloudflare: **Workers & Pages → Create → Import a repository**, pick `Iur
 | Root directory | leave empty (repository root) |
 | Build command | `pnpm install --frozen-lockfile --filter site && pnpm --filter site build` |
 | Deploy command | `pnpm --filter site exec wrangler deploy` |
-| Build watch paths | include `site/*` and `pnpm-lock.yaml` |
+| Build watch paths | include `site/*`, `docs/*` and `pnpm-lock.yaml` |
 
 Run everything from the repository root with `--filter site`. Running `pnpm build` at the root builds every package, and `wrangler deploy` refuses to run in a workspace root.
 
@@ -216,7 +216,15 @@ Turn off non-production branch builds, or keep them for preview URLs.
 
 ### Deploy
 
-Merge `main` into `prod`. Cloudflare builds and deploys when `site/` changes. To deploy from a laptop: `pnpm --filter site deploy` after `wrangler login`.
+Merge `main` into `prod`. Cloudflare builds and deploys when `site/` or `docs/` changes. To deploy from a laptop: `pnpm --filter site deploy` after `wrangler login`.
+
+### Docs
+
+[VitePress](https://vitepress.dev) turns the Markdown files in `docs/` into pages at `riftnet.app/docs/`.
+
+- A new file in `docs/features/` or `docs/architecture/` shows up in the sidebar by itself. Its `# Title` is the menu name.
+- Links to other docs, images and Mermaid diagrams work the same as on GitHub. Links to code go to GitHub.
+- `site/.vitepress/published.ts` lists what stays off the site: `product/`, `brand/`, `decisions.md` and this page.
 
 ### Design preview (retired)
 
