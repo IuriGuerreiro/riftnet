@@ -1,46 +1,52 @@
 # Tech stack
 
-## Backend
+## In plain terms
 
-- **Rust:** `tokio` (async runtime), `axum` (HTTP/WebSocket).
-- **Postgres:** users, friends, settings, permissions.
-- **Redis:** presence, caches (e.g. permissions).
-- **ScyllaDB + NATS:** the hub's DM messages from day 1, and the Big node profile. See [messaging.md](messaging.md).
-- **Zitadel:** auth provider, self-hosted. See [identity-auth.md](identity-auth.md).
-- **coturn:** TURN relay for P2P calls that can't connect directly (after the MVP).
-- **Object storage:** MinIO or Cloudflare R2 for the file relay/cache.
+Riftnet uses Rust for the backend and native desktop helpers so the servers stay fast and predictable, and React with TypeScript for the user interface so the web app and desktop app share the same code. Electron wraps the React app on Windows and Linux so both platforms use the exact same Chromium audio and video engine.
 
-## Client
+## Backend (Rust)
 
-- **React + TypeScript + Vite**, one UI codebase for desktop (Tauri), web and mobile (Tauri 2). Never Electron.
-- A `Platform` interface hides the difference: desktop/mobile use the Rust core; web uses browser APIs (WebSocket, browser WebRTC, `getDisplayMedia`). Web screen share is lower quality; desktop is the real 60fps.
-- **Rust core** inside the app does the heavy work: networking, media, capture, encode, decode.
+- **Runtime and HTTP/WS:** `tokio` and `axum` (`services/api`).
+- **Media SFU:** `str0m` (`services/media`), a sans-IO WebRTC library in Rust.
+- **Postgres 17:** Accounts, sessions, friends, profiles, safety blocks/reports, community servers/channels, attachment metadata, and user settings.
+- **ScyllaDB 2025.1:** DM and group DM conversations, messages, reactions, and read states.
+- **Redis 8:** Online presence, gaming activity labels, distributed per-user rate limits, WebSocket slot caps, and link-embed preview cache.
+- **NATS 2.11:** Event bus for live WebSocket fan-out and internal `api` <-> `media` signaling.
+- **Object storage:** S3-compatible storage (MinIO in dev/prod; compatible with Cloudflare R2) for attachments, avatars, and banners.
+- **Authentication:** Managed directly by `services/api` with Argon2id password hashing and Ed25519 access tokens (no external identity provider; see [identity-auth.md](identity-auth.md)).
+- **Email:** Optional SMTP via `lettre` (Mailpit in local dev; logs to stdout if unset).
+- **Planned (not running today):** `coturn` TURN relay once peer-to-peer calls are added.
 
-### Tauri vs Electron
+## Client (web and desktop)
 
-- Tauri: ~5–15 MB install vs ~100–200 MB, and less RAM. It uses the OS webview instead of shipping Chromium.
-- The webview still costs RAM. Keeping "<1 GB" is on **our UI code**, not just Tauri.
-- Each OS uses a different engine: WebView2 (Windows), WKWebView (macOS), WebKitGTK (Linux, weak WebRTC/video). So we test on 3 engines.
-- **Rule: media never runs in the webview.** It lives in the Rust core, and video is rendered natively. See [voice-video.md](voice-video.md).
-- Tauri 2 supports iOS and Android, so mobile is possible later.
+- **UI:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod (`client/src/`). There is no mobile app workspace in this repository.
+- **Desktop shell:** Electron (`client/electron/`) with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, a custom `app://riftnet` protocol, and an allow-listed preload bridge (`window.riftnet`).
+- **Native Rust addon:** `client/native` (N-API) wraps `libs/share-play` for Share Play keyboard/mouse injection and `global-hotkey` for system-wide push-to-talk.
+- **Audio denoising:** `client/denoise` compiles DeepFilterNet 3 to WebAssembly (`deepFilter.wasm.gz`), paired with `@sapphi-red/web-noise-suppressor` (RNNoise) as a fallback.
+
+### Why Electron replaced Tauri (2026-12-06)
+
+We initially started with Tauri for smaller binary size and lower RAM. Because Tauri relies on each OS's system webview, WebKitGTK on Linux could not deliver reliable WebRTC audio and screen sharing. Moving to Electron gave us one Chromium WebRTC engine across Windows and Linux, while keeping Rust as a small native addon where OS integration is required. Keeping memory usage low is now handled in our React UI and media lifecycle code.
 
 ## Media
 
-- **WebRTC:** client = Google libwebrtc via LiveKit's Rust crates; SFU = `str0m`.
-- Native capture: DXGI (Windows), ScreenCaptureKit (macOS), PipeWire (Linux).
-- Hardware encode: NVENC / AMF / QSV / VideoToolbox (macOS). AV1 when available, H.264 fallback.
-- Audio: `cpal` (capture/playback), Opus, libwebrtc's audio processing (AEC, noise suppression).
+- **WebRTC:** Standard Chromium/browser WebRTC APIs on web and Electron; `str0m` SFU on the server (`services/media`).
+- **Screen capture:** `getDisplayMedia`, backed by Riftnet's own source picker in Electron.
+- **Audio:** Browser capture and playback, 48 kHz Opus, DeepFilterNet/RNNoise suppression, per-person Web Audio mixing, adaptive voice leveling, and 5-band per-friend EQ.
+- Earlier native capture and `libwebrtc` experiments were retired when the app moved to Electron.
 
 ## Protocol
 
-- **Protobuf** for everything except media. See [protocol.md](protocol.md).
+- **Protobuf (`proto/v1/*.proto`):** Used for all WebSocket frames and internal `api` <-> `media` NATS messages. Compiled by `protox`/`prost` in Rust and `buf`/`@bufbuild/protobuf` in TypeScript.
+- **HTTP + JSON:** Used for auth, profiles, friends, servers, settings, attachments, embeds, bots, `/health`, and `/metrics`.
 
-## Observability (from day 1, not optional)
+## Observability
 
-- `tracing` crate for structured logs and spans.
-- Prometheus metrics at `/metrics`.
-- OpenTelemetry (OTLP) export of logs, traces and metrics to SigNoz. See [observability.md](observability.md).
+- `tracing` for structured logs and spans.
+- Prometheus `/metrics` on both `api` and `media`.
+- Optional OpenTelemetry (OTLP/gRPC) export for logs, traces, and metrics (tested locally with SigNoz). See [observability.md](observability.md).
 
 ## Hosting
 
-- Hetzner / OVH. **Never AWS for media**: bandwidth is 50–90x more expensive.
+- Production currently runs on a self-hosted main server behind Cloudflare Tunnel plus a separate VPS with a public UDP port for `services/media`, linked over Tailscale. See [deployment.md](deployment.md).
+- For future scaling, prefer bandwidth-efficient bare metal or VPS hosts (such as Hetzner or OVH) rather than AWS for media egress.

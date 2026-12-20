@@ -1,0 +1,148 @@
+name: Nightly
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-nightly
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.decide.outputs.version }}
+      tag: ${{ steps.decide.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Require main and name the build
+        id: decide
+        run: |
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Nightly builds run from main only." >&2
+            exit 1
+          fi
+          version=$(node tools/release/electron.mjs nightly-version)
+          {
+            echo "version=$version"
+            echo "tag=v$version"
+          } >> "$GITHUB_OUTPUT"
+          echo "Nightly $version"
+
+  ci:
+    needs: gate
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    needs: [gate, ci]
+    environment: desktop-nightly
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+          - runner: ubuntu-24.04
+            platform: linux
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
+      VITE_API_WS: ${{ vars.PROD_API_WS }}
+      VITE_DESKTOP_UPDATES: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check production API URLs
+        shell: bash
+        run: |
+          node <<'JS'
+          for (const [name, value, protocol] of [
+            ['PROD_API_HTTP', process.env.VITE_API_HTTP, 'https:'],
+            ['PROD_API_WS', process.env.VITE_API_WS, 'wss:'],
+          ]) {
+            if (URL.parse(value)?.protocol !== protocol) {
+              throw new Error(`Set ${name} to the production ${protocol.slice(0, -1).toUpperCase()} URL.`);
+            }
+          }
+          JS
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package the installer and update feed
+        shell: bash
+        env:
+          VERSION: ${{ needs.gate.outputs.version }}
+          TAG: ${{ needs.gate.outputs.tag }}
+          RIFTNET_UPDATE_SIGNING_KEY: ${{ secrets.RIFTNET_UPDATE_SIGNING_KEY }}
+        run: node tools/release/electron.mjs pack --channel nightly --platform ${{ matrix.platform }} --version "$VERSION" --tag "$TAG" --out nightly-assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nightly-${{ matrix.platform }}
+          path: nightly-assets/*
+          if-no-files-found: error
+
+  release:
+    needs: [gate, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERSION: ${{ needs.gate.outputs.version }}
+      TAG: ${{ needs.gate.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: nightly-*
+          path: nightly-assets
+          merge-multiple: true
+      - name: Publish the nightly pre-release
+        working-directory: nightly-assets
+        run: |
+          shopt -s nullglob
+          gh release create "$TAG" ./*.exe ./*.AppImage ./*.blockmap ./*.sig \
+            --target "$GITHUB_SHA" \
+            --prerelease \
+            --latest=false \
+            --title "Nightly $VERSION" \
+            --notes "Automatic nightly build of ${GITHUB_SHA::12} from main. Nightly installs update to the next nightly."
+      - name: Point the update feed at this nightly
+        working-directory: nightly-assets
+        run: |
+          if ! gh release view update-feed > /dev/null 2>&1; then
+            gh release create update-feed \
+              --target "$GITHUB_SHA" \
+              --prerelease \
+              --latest=false \
+              --title "Nightly update feed" \
+              --notes "Holds nightly.yml and nightly-linux.yml for nightly installs. Do not delete."
+          fi
+          gh release upload update-feed nightly.yml nightly-linux.yml --clobber

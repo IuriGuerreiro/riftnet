@@ -1,82 +1,12 @@
 use std::collections::HashMap;
 
-use async_trait::async_trait;
 use sqlx::PgPool;
 
 use super::models::{
     ChannelWrite, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
 };
 use crate::common::error::RepoError;
-
-#[async_trait]
-pub trait ServerRepo: Send + Sync {
-    async fn unban_member(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepoError>;
-    async fn list_bans(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        after_id: i64,
-    ) -> Result<Option<Vec<ServerMember>>, RepoError>;
-
-    async fn ban_member(
-        &self,
-        owner_id: i64,
-        server_id: i64,
-        user_id: i64,
-    ) -> Result<bool, RepoError>;
-    async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError>;
-
-    async fn create_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<ChannelWrite, RepoError>;
-    async fn rename_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<Option<Server>, RepoError>;
-    async fn list_members(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        after_id: i64,
-    ) -> Result<Option<Vec<ServerMember>>, RepoError>;
-
-    async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError>;
-    async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError>;
-    async fn member_server(&self, user_id: i64, channel_id: i64) -> Result<Option<i64>, RepoError>;
-    async fn create(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<(), RepoError>;
-    async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError>;
-    async fn list_channels(
-        &self,
-        user_id: i64,
-        server_id: i64,
-    ) -> Result<Option<Vec<Server>>, RepoError>;
-    async fn invite(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        candidate: &str,
-    ) -> Result<Option<String>, RepoError>;
-    async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError>;
-    async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError>;
-}
+use crate::sql;
 
 pub struct PgServerRepo {
     pool: PgPool,
@@ -86,107 +16,78 @@ impl PgServerRepo {
     pub fn new(pool: PgPool) -> Self {
         Self { pool }
     }
-}
 
-#[async_trait]
-impl ServerRepo for PgServerRepo {
-    async fn ban_member(
+    pub async fn ban_member(
         &self,
         owner_id: i64,
         server_id: i64,
         user_id: i64,
     ) -> Result<bool, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
+        let sql = "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
              WHERE s.id = $1 AND m.user_id = $2 AND m.role = 'owner'
-             FOR NO KEY UPDATE OF s FOR SHARE OF m",
-        )
-        .bind(server_id)
-        .bind(owner_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+             FOR NO KEY UPDATE OF s FOR SHARE OF m";
+        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, owner_id)?;
         if owner.is_none() {
             return Ok(false);
         }
-        sqlx::query(
-            "INSERT INTO server_bans (server_id, user_id)
+        let sql = "INSERT INTO server_bans (server_id, user_id)
              SELECT $1, id FROM users WHERE id = $2 AND id <> $3
-             ON CONFLICT DO NOTHING",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .bind(owner_id)
-        .execute(&mut *tx)
-        .await?;
-        sqlx::query(
-            "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'member'",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+             ON CONFLICT DO NOTHING";
+        sql!(&mut *tx, exec, sql, server_id, user_id, owner_id)?;
+        let sql =
+            "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'member'";
+        sql!(&mut *tx, exec, sql, server_id, user_id)?;
         tx.commit().await?;
         Ok(true)
     }
 
-    async fn unban_member(
+    pub async fn unban_member(
         &self,
         owner_id: i64,
         server_id: i64,
         user_id: i64,
     ) -> Result<bool, RepoError> {
-        let owner: Option<i64> = sqlx::query_scalar(
-            "WITH owner AS (
+        let sql = "WITH owner AS (
                 SELECT server_id FROM server_members
                 WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE
              ), unbanned AS (
                 DELETE FROM server_bans WHERE server_id IN (SELECT server_id FROM owner) AND user_id = $3
-             ) SELECT server_id FROM owner",
-        ).bind(server_id).bind(owner_id).bind(user_id).fetch_optional(&self.pool).await?;
+             ) SELECT server_id FROM owner";
+        let owner: Option<i64> = sql!(&self.pool, scalar_opt, sql, server_id, owner_id, user_id)?;
         Ok(owner.is_some())
     }
 
-    async fn list_bans(
+    pub async fn list_bans(
         &self,
         owner_id: i64,
         server_id: i64,
         after_id: i64,
     ) -> Result<Option<Vec<ServerMember>>, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT server_id FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE",
-        ).bind(server_id).bind(owner_id).fetch_optional(&mut *tx).await?;
+        let sql = "SELECT server_id FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE";
+        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, owner_id)?;
         if owner.is_none() {
             return Ok(None);
         }
-        let rows = sqlx::query_as(
+        let sql =
             "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
              false AS is_owner FROM server_bans b JOIN users u ON u.id = b.user_id
-             WHERE b.server_id = $1 AND b.user_id > $2 ORDER BY b.user_id LIMIT 101",
-        )
-        .bind(server_id)
-        .bind(after_id)
-        .fetch_all(&mut *tx)
-        .await?;
+             WHERE b.server_id = $1 AND b.user_id > $2 ORDER BY b.user_id LIMIT 101";
+        let rows = sql!(&mut *tx, all, sql, server_id, after_id)?;
         tx.commit().await?;
         Ok(Some(rows))
     }
 
-    async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError> {
-        let role: Option<String> = sqlx::query_scalar(
-            "WITH membership AS (
+    pub async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError> {
+        let sql = "WITH membership AS (
                 SELECT role FROM server_members WHERE server_id = $1 AND user_id = $2 FOR UPDATE
              ), removed AS (
                 DELETE FROM server_members WHERE server_id = $1 AND user_id = $2
                 AND role = 'member' AND EXISTS (SELECT 1 FROM membership)
              )
-             SELECT role FROM membership",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?;
+             SELECT role FROM membership";
+        let role: Option<String> = sql!(&self.pool, scalar_opt, sql, server_id, user_id)?;
         Ok(match role.as_deref() {
             Some("member") => LeaveOutcome::Left,
             Some(_) => LeaveOutcome::Owner,
@@ -194,7 +95,7 @@ impl ServerRepo for PgServerRepo {
         })
     }
 
-    async fn create_channel(
+    pub async fn create_channel(
         &self,
         user_id: i64,
         server_id: i64,
@@ -202,32 +103,20 @@ impl ServerRepo for PgServerRepo {
         name: &str,
     ) -> Result<ChannelWrite, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let owner: Option<i64> = sqlx::query_scalar(
-            "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
+        let sql = "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
              WHERE s.id = $1 AND m.user_id = $2 AND m.role = 'owner'
-             FOR UPDATE OF s FOR SHARE OF m",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+             FOR UPDATE OF s FOR SHARE OF m";
+        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, user_id)?;
         if owner.is_none() {
             return Ok(ChannelWrite::NotFound);
         }
-        let count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM server_channels WHERE server_id = $1")
-                .bind(server_id)
-                .fetch_one(&mut *tx)
-                .await?;
+        let sql = "SELECT count(*) FROM server_channels WHERE server_id = $1";
+        let count: i64 = sql!(&mut *tx, scalar, sql, server_id)?;
         if count >= 100 {
             return Ok(ChannelWrite::LimitReached);
         }
-        sqlx::query("INSERT INTO server_channels (id, server_id, name) VALUES ($1, $2, $3)")
-            .bind(channel_id)
-            .bind(server_id)
-            .bind(name)
-            .execute(&mut *tx)
-            .await?;
+        let sql = "INSERT INTO server_channels (id, server_id, name) VALUES ($1, $2, $3)";
+        sql!(&mut *tx, exec, sql, channel_id, server_id, name)?;
         tx.commit().await?;
         Ok(ChannelWrite::Saved(Server {
             id: channel_id,
@@ -235,54 +124,46 @@ impl ServerRepo for PgServerRepo {
         }))
     }
 
-    async fn rename_channel(
+    pub async fn rename_channel(
         &self,
         user_id: i64,
         server_id: i64,
         channel_id: i64,
         name: &str,
     ) -> Result<Option<Server>, RepoError> {
-        let row: Option<(i64, String)> = sqlx::query_as(
-            "WITH owner AS (
+        let sql = "WITH owner AS (
                 SELECT server_id FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE
              ) UPDATE server_channels SET name = $4
-             WHERE id = $3 AND server_id IN (SELECT server_id FROM owner) RETURNING id, name",
-        ).bind(server_id).bind(user_id).bind(channel_id).bind(name).fetch_optional(&self.pool).await?;
+             WHERE id = $3 AND server_id IN (SELECT server_id FROM owner) RETURNING id, name";
+        let row: Option<(i64, String)> =
+            sql!(&self.pool, opt, sql, server_id, user_id, channel_id, name)?;
         Ok(row.map(|(id, name)| Server { id, name }))
     }
 
-    async fn list_members(
+    pub async fn list_members(
         &self,
         user_id: i64,
         server_id: i64,
         after_id: i64,
     ) -> Result<Option<Vec<ServerMember>>, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let member: Option<i64> = sqlx::query_scalar(
-            "SELECT user_id FROM server_members WHERE server_id = $1 AND user_id = $2 FOR SHARE",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let sql =
+            "SELECT user_id FROM server_members WHERE server_id = $1 AND user_id = $2 FOR SHARE";
+        let member: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, user_id)?;
         if member.is_none() {
             return Ok(None);
         }
-        let rows = sqlx::query_as(
+        let sql =
             "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
              m.role = 'owner' AS is_owner
              FROM server_members m JOIN users u ON u.id = m.user_id
-             WHERE m.server_id = $1 AND m.user_id > $2 ORDER BY m.user_id LIMIT 101",
-        )
-        .bind(server_id)
-        .bind(after_id)
-        .fetch_all(&mut *tx)
-        .await?;
+             WHERE m.server_id = $1 AND m.user_id > $2 ORDER BY m.user_id LIMIT 101";
+        let rows = sql!(&mut *tx, all, sql, server_id, after_id)?;
         tx.commit().await?;
         Ok(Some(rows))
     }
 
-    async fn create(
+    pub async fn create(
         &self,
         user_id: i64,
         server_id: i64,
@@ -290,33 +171,25 @@ impl ServerRepo for PgServerRepo {
         name: &str,
     ) -> Result<(), RepoError> {
         let mut transaction = self.pool.begin().await.map_err(RepoError::from)?;
-        sqlx::query("INSERT INTO servers (id, name) VALUES ($1, $2)")
-            .bind(server_id)
-            .bind(name)
-            .execute(&mut *transaction)
-            .await
-            .map_err(RepoError::from)?;
-        sqlx::query(
-            "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'owner')",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .execute(&mut *transaction)
-        .await
-        .map_err(RepoError::from)?;
-        sqlx::query("INSERT INTO server_channels (id, server_id, name) VALUES ($1, $2, $3)")
-            .bind(channel_id)
-            .bind(server_id)
-            .bind("general")
-            .execute(&mut *transaction)
-            .await
-            .map_err(RepoError::from)?;
+        let sql = "INSERT INTO servers (id, name) VALUES ($1, $2)";
+        sql!(&mut *transaction, exec, sql, server_id, name)?;
+        let sql = "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'owner')";
+        sql!(&mut *transaction, exec, sql, server_id, user_id)?;
+        let sql = "INSERT INTO server_channels (id, server_id, name) VALUES ($1, $2, $3)";
+        sql!(
+            &mut *transaction,
+            exec,
+            sql,
+            channel_id,
+            server_id,
+            "general"
+        )?;
         transaction.commit().await.map_err(RepoError::from)?;
 
         Ok(())
     }
 
-    async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
+    pub async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
         let servers = sqlx::query_as::<_, (i64, String, bool)>(
             "SELECT s.id, s.name, m.role = 'owner'
              FROM server_members m JOIN servers s ON s.id = m.server_id
@@ -334,7 +207,7 @@ impl ServerRepo for PgServerRepo {
             .collect())
     }
 
-    async fn list_channels(
+    pub async fn list_channels(
         &self,
         user_id: i64,
         server_id: i64,
@@ -364,114 +237,78 @@ impl ServerRepo for PgServerRepo {
         ))
     }
 
-    async fn invite(
+    pub async fn invite(
         &self,
         user_id: i64,
         server_id: i64,
         candidate: &str,
     ) -> Result<Option<String>, RepoError> {
-        let token = sqlx::query_scalar(
-            "INSERT INTO server_invites (server_id, token)
+        let sql = "INSERT INTO server_invites (server_id, token)
              SELECT server_id, $3 FROM server_members
              WHERE server_id = $1 AND user_id = $2 AND role = 'owner'
              FOR SHARE
              ON CONFLICT (server_id) DO UPDATE SET token = server_invites.token
-             RETURNING token",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .bind(candidate)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(RepoError::from)?;
+             RETURNING token";
+        let token = sql!(&self.pool, scalar_opt, sql, server_id, user_id, candidate)?;
         Ok(token)
     }
 
-    async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError> {
-        let owner: Option<i64> = sqlx::query_scalar(
-            "WITH owner AS (
+    pub async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError> {
+        let sql = "WITH owner AS (
                  SELECT server_id FROM server_members
                  WHERE server_id = $1 AND user_id = $2 AND role = 'owner'
                  FOR SHARE
              ), revoked AS (
                  DELETE FROM server_invites WHERE server_id IN (SELECT server_id FROM owner)
              )
-             SELECT server_id FROM owner",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(RepoError::from)?;
+             SELECT server_id FROM owner";
+        let owner: Option<i64> = sql!(&self.pool, scalar_opt, sql, server_id, user_id)?;
         Ok(owner.is_some())
     }
 
-    async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError> {
+    pub async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let invited: Option<(i64, String)> = sqlx::query_as(
-            "SELECT s.id, s.name FROM server_invites i JOIN servers s ON s.id = i.server_id
-             WHERE i.token = $1 FOR SHARE OF s FOR KEY SHARE OF i",
-        )
-        .bind(token)
-        .fetch_optional(&mut *tx)
-        .await?;
+        let sql = "SELECT s.id, s.name FROM server_invites i JOIN servers s ON s.id = i.server_id
+             WHERE i.token = $1 FOR SHARE OF s FOR KEY SHARE OF i";
+        let invited: Option<(i64, String)> = sql!(&mut *tx, opt, sql, token)?;
         let Some((server_id, name)) = invited else {
             return Ok(JoinOutcome::NotFound);
         };
-        let banned: bool = sqlx::query_scalar(
-            "SELECT EXISTS(SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2)",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .fetch_one(&mut *tx)
-        .await?;
+        let sql = "SELECT EXISTS(SELECT 1 FROM server_bans WHERE server_id = $1 AND user_id = $2)";
+        let banned: bool = sql!(&mut *tx, scalar, sql, server_id, user_id)?;
         if banned {
             return Ok(JoinOutcome::Banned);
         }
-        sqlx::query(
-            "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')
-             ON CONFLICT (server_id, user_id) DO NOTHING",
-        )
-        .bind(server_id)
-        .bind(user_id)
-        .execute(&mut *tx)
-        .await?;
+        let sql = "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')
+             ON CONFLICT (server_id, user_id) DO NOTHING";
+        sql!(&mut *tx, exec, sql, server_id, user_id)?;
         tx.commit().await?;
         Ok(JoinOutcome::Joined(Server {
             id: server_id,
             name,
         }))
     }
-    async fn member_server(&self, user_id: i64, channel_id: i64) -> Result<Option<i64>, RepoError> {
-        Ok(sqlx::query_scalar(
-            "SELECT c.server_id FROM server_channels c
+    pub async fn member_server(
+        &self,
+        user_id: i64,
+        channel_id: i64,
+    ) -> Result<Option<i64>, RepoError> {
+        let sql = "SELECT c.server_id FROM server_channels c
              JOIN server_members m ON m.server_id = c.server_id
-             WHERE c.id = $1 AND m.user_id = $2",
-        )
-        .bind(channel_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await?)
+             WHERE c.id = $1 AND m.user_id = $2";
+        sql!(&self.pool, scalar_opt, sql, channel_id, user_id)
     }
-    async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError> {
+    pub async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let names = sqlx::query_as(
-            "SELECT id, COALESCE(display_name, username, 'Unknown user') FROM users WHERE id = ANY($1)",
-        )
-        .bind(ids)
-        .fetch_all(&self.pool)
-        .await?;
+        let sql = "SELECT id, COALESCE(display_name, username, 'Unknown user') FROM users WHERE id = ANY($1)";
+        let names = sql!(&self.pool, all, sql, ids)?;
         Ok(names.into_iter().collect())
     }
-    async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
-        Ok(
-            sqlx::query_scalar("SELECT user_id FROM server_members WHERE server_id = $1")
-                .bind(server_id)
-                .fetch_all(&self.pool)
-                .await?,
-        )
+    pub async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
+        let sql = "SELECT user_id FROM server_members WHERE server_id = $1";
+        sql!(&self.pool, scalar_all, sql, server_id)
     }
 }
 
@@ -483,7 +320,7 @@ mod tests {
     use std::sync::Arc;
 
     struct NoEvents;
-    #[async_trait]
+    #[async_trait::async_trait]
     impl crate::common::events::EventBus for NoEvents {
         async fn publish_to_users(&self, _: &[i64], _: bytes::Bytes) -> anyhow::Result<()> {
             Ok(())
@@ -499,6 +336,10 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn channel_management_and_member_visibility() {
+        with_database(verify_channel_management).await;
+    }
+
+    async fn with_database(check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>) {
         let admin_url = std::env::var("IT_DATABASE_URL")
             .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
         let admin = PgPool::connect(&admin_url).await.unwrap();
@@ -511,7 +352,11 @@ mod tests {
         let pool = PgPool::connect(&format!("{base}/{database}"))
             .await
             .unwrap();
-        let result = verify_channel_management(pool.clone()).await;
+        let result: anyhow::Result<()> = async {
+            sqlx::migrate!("./migrations").run(&pool).await?;
+            check(pool.clone(), &database).await
+        }
+        .await;
         pool.close().await;
         sqlx::query(&format!("DROP DATABASE {database}"))
             .execute(&admin)
@@ -521,9 +366,8 @@ mod tests {
         result.unwrap();
     }
 
-    async fn verify_channel_management(pool: PgPool) -> anyhow::Result<()> {
-        sqlx::migrate!("./migrations").run(&pool).await?;
-        sqlx::query("INSERT INTO users (id, zitadel_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
+    async fn verify_channel_management(pool: PgPool, _: &str) -> anyhow::Result<()> {
+        sqlx::query("INSERT INTO users (id, legacy_identity_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
             .execute(&pool).await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
         repo.create(1, 10, 11, "First").await?;
@@ -667,40 +511,15 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn invite_join_waits_for_pending_ban() {
-        let admin_url = std::env::var("IT_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
-        let admin = PgPool::connect(&admin_url).await.unwrap();
-        let database = format!("ban_lock_{}", rand::random::<u32>());
-        sqlx::query(&format!("CREATE DATABASE {database}"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let base = admin_url.rsplit_once('/').unwrap().0;
-        let pool = PgPool::connect(&format!("{base}/{database}"))
-            .await
-            .unwrap();
-        let result = verify_pending_ban(pool.clone(), &database).await;
-        pool.close().await;
-        sqlx::query(&format!("DROP DATABASE {database}"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin.close().await;
-        result.unwrap();
+        with_database(verify_pending_ban).await;
     }
 
     async fn verify_pending_ban(pool: PgPool, database: &str) -> anyhow::Result<()> {
-        for schema in [
-            include_str!("../../../migrations/0001_auth.sql"),
-            include_str!("../../../migrations/0006_servers.sql"),
-            include_str!("../../../migrations/0007_server_invites.sql"),
-            include_str!("../../../migrations/0011_server_bans.sql"),
-        ] {
-            sqlx::raw_sql(schema).execute(&pool).await?;
-        }
-        sqlx::query("INSERT INTO users (id, zitadel_id) VALUES (1, 'owner'), (2, 'member')")
-            .execute(&pool)
-            .await?;
+        sqlx::query(
+            "INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member')",
+        )
+        .execute(&pool)
+        .await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
         repo.create(1, 10, 11, "Server").await?;
         repo.invite(1, 10, "invite").await?;

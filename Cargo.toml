@@ -6,12 +6,13 @@ members = [
     "libs/client-core",
     "libs/common",
     "libs/protocol",
-    "client/src-tauri",
+    "libs/share-play",
+    "client/native",
     "tools/loadtest",
 ]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.0.1"
 edition = "2024"
 license = "AGPL-3.0-only"
 

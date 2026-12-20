@@ -2,8 +2,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bytes::Bytes;
-use protocol::Message as _;
-use protocol::v1::{Envelope, UserUpdated, envelope::Payload};
+use protocol::v1::{UserUpdated, envelope::Payload};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::image::{self, IMAGE_CONTENT_TYPE, ProfileImage};
@@ -15,6 +14,8 @@ use crate::common::storage::FileStore;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
+use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
@@ -23,7 +24,7 @@ pub const MAX_PRONOUNS_CHARS: usize = 40;
 const IMAGE_URL_TTL: Duration = Duration::from_secs(5 * 60);
 const IMAGES_IN_FLIGHT: usize = 2;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub struct ProfileChanges {
     pub display_name: Option<String>,
     pub bio: Option<String>,
@@ -37,6 +38,7 @@ pub struct UserService {
     store: Arc<dyn FileStore>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
     image_slots: Arc<Semaphore>,
 }
@@ -47,6 +49,7 @@ impl UserService {
         store: Arc<dyn FileStore>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        blocks: Arc<dyn BlockRepo>,
         events: Arc<dyn EventBus>,
     ) -> Self {
         Self {
@@ -54,6 +57,7 @@ impl UserService {
             store,
             friends,
             conversations,
+            blocks,
             events,
             image_slots: Arc::new(Semaphore::new(IMAGES_IN_FLIGHT)),
         }
@@ -84,38 +88,31 @@ impl UserService {
 
     #[tracing::instrument(name = "users.update_profile", skip_all, fields(user.id = me))]
     pub async fn update_profile(&self, me: i64, changes: ProfileChanges) -> Result<User, ApiError> {
-        let display_name = changes
-            .display_name
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_DISPLAY_NAME_CHARS, false, "invalid_display_name"))
-            .transpose()?;
-        let bio = changes
-            .bio
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_BIO_CHARS, true, "invalid_bio"))
-            .transpose()?;
-
-        let custom_status = changes
-            .custom_status
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_CUSTOM_STATUS_CHARS, false, "invalid_custom_status"))
-            .transpose()?;
-        let pronouns = changes
-            .pronouns
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_PRONOUNS_CHARS, false, "invalid_pronouns"))
-            .transpose()?;
-        let accent_color = changes
-            .accent_color
-            .as_deref()
-            .map(parse_accent_color)
-            .transpose()?;
         let update = ProfileUpdate {
-            display_name: display_name.as_ref().map(Option::as_deref),
-            bio: bio.as_ref().map(Option::as_deref),
-            custom_status: custom_status.as_ref().map(Option::as_deref),
-            pronouns: pronouns.as_ref().map(Option::as_deref),
-            accent_color,
+            display_name: clean_text(
+                changes.display_name.as_deref(),
+                MAX_DISPLAY_NAME_CHARS,
+                false,
+                "invalid_display_name",
+            )?,
+            bio: clean_text(changes.bio.as_deref(), MAX_BIO_CHARS, true, "invalid_bio")?,
+            custom_status: clean_text(
+                changes.custom_status.as_deref(),
+                MAX_CUSTOM_STATUS_CHARS,
+                false,
+                "invalid_custom_status",
+            )?,
+            pronouns: clean_text(
+                changes.pronouns.as_deref(),
+                MAX_PRONOUNS_CHARS,
+                false,
+                "invalid_pronouns",
+            )?,
+            accent_color: changes
+                .accent_color
+                .as_deref()
+                .map(parse_accent_color)
+                .transpose()?,
         };
         let user = self
             .repo
@@ -242,7 +239,7 @@ impl UserService {
 
     async fn announce(&self, user: &User) {
         let mut receivers: Vec<i64> =
-            match audience(&*self.friends, &*self.conversations, user.id).await {
+            match audience(&*self.friends, &*self.conversations, &*self.blocks, user.id).await {
                 Ok(set) => set.into_iter().collect(),
                 Err(err) => {
                     tracing::warn!(error = ?err, "profile push skipped: audience lookup failed");
@@ -250,19 +247,10 @@ impl UserService {
                 }
             };
         receivers.push(user.id);
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::UserUpdated(UserUpdated {
-                user: Some(user.into()),
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&receivers, envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "profile push failed");
-        }
+        let payload = Payload::UserUpdated(UserUpdated {
+            user: Some(user.into()),
+        });
+        notify!(self.events, &receivers, payload, "profile push failed");
     }
 
     #[tracing::instrument(name = "users.search", skip_all, fields(user.id = me))]
@@ -295,13 +283,16 @@ fn search_limit(requested: Option<u32>) -> i64 {
         .into()
 }
 
+fn valid_username(name: &str, min_len: usize) -> bool {
+    (min_len..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'.'))
+}
+
 fn normalize_search_query(raw: &str) -> Result<String, ApiError> {
     let query = raw.trim().to_lowercase();
-    let len_ok = (1..=32).contains(&query.chars().count());
-    let chars_ok = query
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&query, 1) {
         return Err(ApiError::bad_request(
             "invalid_query",
             "1–32 characters: letters, numbers, _ and .",
@@ -339,12 +330,13 @@ fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
     i32::from_str_radix(digits, 16).map(Some).map_err(|_| bad())
 }
 
-fn clean_text(
-    raw: &str,
+fn clean_text<'a>(
+    raw: Option<&'a str>,
     max: usize,
     multiline: bool,
     code: &'static str,
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<Option<&'a str>>, ApiError> {
+    let Some(raw) = raw else { return Ok(None) };
     let text = raw.trim();
     if text.chars().count() > max {
         return Err(ApiError::bad_request(
@@ -358,16 +350,12 @@ fn clean_text(
     {
         return Err(ApiError::bad_request(code, "no control characters"));
     }
-    Ok((!text.is_empty()).then(|| text.to_string()))
+    Ok(Some((!text.is_empty()).then_some(text)))
 }
 
 pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
     let username = raw.trim().to_lowercase();
-    let len_ok = (3..=32).contains(&username.chars().count());
-    let chars_ok = username
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&username, 3) {
         return Err(ApiError::bad_request(
             "invalid_username",
             "3–32 characters: letters, numbers, _ and .",
@@ -378,106 +366,24 @@ pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::collections::HashMap;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use chrono::Utc;
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
-    use crate::features::friends::models::{Friendship, FriendshipStatus, ordered_pair};
+    use crate::features::conversations::tests::FakeConversations;
+    use crate::features::friends::models::FriendshipStatus;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
+    use crate::features::users::repository::tests::FakeUsers;
 
     const ANA: i64 = 10;
     const BOB: i64 = 20;
     const CAT: i64 = 30;
     const DAN: i64 = 40;
-
-    #[derive(Default)]
-    struct FakeUsers(Mutex<HashMap<i64, User>>);
-
-    #[async_trait]
-    impl UserRepo for FakeUsers {
-        async fn find_by_email(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn remember_email(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.0.lock().unwrap().get(&id).cloned())
-        }
-        async fn find_by_zitadel_id(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn find_by_username(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn create(&self, _: i64, _: &str) -> Result<User, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, id: i64, name: &str) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                u.username = Some(name.into());
-                u.clone()
-            }))
-        }
-        async fn set_profile(
-            &self,
-            id: i64,
-            up: ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                if let Some(v) = up.display_name {
-                    u.display_name = v.map(String::from);
-                }
-                if let Some(v) = up.bio {
-                    u.bio = v.map(String::from);
-                }
-                if let Some(v) = up.custom_status {
-                    u.custom_status = v.map(String::from);
-                }
-                if let Some(v) = up.pronouns {
-                    u.pronouns = v.map(String::from);
-                }
-                if let Some(v) = up.accent_color {
-                    u.accent_color = v;
-                }
-                u.clone()
-            }))
-        }
-        async fn set_image(
-            &self,
-            id: i64,
-            kind: ProfileImage,
-            hash: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                let field = match kind {
-                    ProfileImage::Avatar => &mut u.avatar_hash,
-                    ProfileImage::Banner => &mut u.banner_hash,
-                };
-                let old = std::mem::replace(field, hash.map(<[u8]>::to_vec));
-                (u.clone(), old)
-            }))
-        }
-    }
 
     #[derive(Default)]
     struct FakeStore(Mutex<HashMap<String, Bytes>>);
@@ -529,80 +435,6 @@ mod tests {
         }
     }
 
-    struct FakeFriends(Vec<Friendship>);
-
-    #[async_trait]
-    impl FriendRepo for FakeFriends {
-        async fn find(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_request(&self, _: i64, _: i64) -> Result<Friendship, RepoError> {
-            unimplemented!()
-        }
-        async fn accept(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn delete(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-    }
-
-    struct FakeConversations(Vec<ConversationRecord>);
-
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|c| c.member_ids.contains(&user_id))
-                .cloned()
-                .collect())
-        }
-        async fn get(&self, _: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(Default)]
     struct FakeEvents(Mutex<Vec<(Vec<i64>, protocol::v1::User)>>);
 
@@ -621,34 +453,6 @@ mod tests {
         }
     }
 
-    fn user(id: i64) -> User {
-        User {
-            id,
-            zitadel_id: format!("z{id}"),
-            username: Some(format!("u{id}")),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
-    fn friendship(a: i64, b: i64, status: FriendshipStatus) -> Friendship {
-        let (user_low, user_high) = ordered_pair(a, b);
-        Friendship {
-            user_low,
-            user_high,
-            requester_id: a,
-            status,
-            created_at: Utc::now(),
-            accepted_at: None,
-        }
-    }
-
     struct Setup {
         svc: UserService,
         store: Arc<FakeStore>,
@@ -662,27 +466,19 @@ mod tests {
     }
 
     fn setup() -> Setup {
-        let users = FakeUsers::default();
-        for id in [ANA, BOB, CAT, DAN] {
-            users.0.lock().unwrap().insert(id, user(id));
-        }
+        let users = FakeUsers::new(&[(ANA, "u10"), (BOB, "u20"), (CAT, "u30"), (DAN, "u40")]);
         let store = Arc::new(FakeStore::default());
         let events = Arc::new(FakeEvents::default());
         let svc = UserService::new(
             Arc::new(users),
             store.clone(),
-            Arc::new(FakeFriends(vec![
-                friendship(ANA, BOB, FriendshipStatus::Accepted),
-                friendship(DAN, ANA, FriendshipStatus::Pending),
-            ])),
-            Arc::new(FakeConversations(vec![ConversationRecord {
-                id: 1,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: vec![ANA, CAT],
-                last_message_at: 0,
-            }])),
+            Arc::new(
+                FakeFriendRepo::default()
+                    .with(ANA, BOB, FriendshipStatus::Accepted)
+                    .with(DAN, ANA, FriendshipStatus::Pending),
+            ),
+            Arc::new(FakeConversations::dm(1, vec![ANA, CAT])),
+            Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
         Setup { svc, store, events }

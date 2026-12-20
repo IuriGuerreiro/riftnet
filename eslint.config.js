@@ -17,9 +17,11 @@ export default tseslint.config(
       "**/dist",
       "**/node_modules",
       "client/src/gen",
-      "client/src-tauri",
+      "client/native/index.d.ts",
+      "client/electron-dist",
+      "client/release",
       "target",
-      "spikes",
+      "tools/loadtest",
     ],
   },
 
@@ -37,6 +39,7 @@ export default tseslint.config(
           "./client/tsconfig.app.json",
           "./client/tsconfig.node.json",
           "./tools/mock/tsconfig.json",
+          "./site/tsconfig.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },
@@ -110,6 +113,11 @@ export default tseslint.config(
         },
       ],
     },
+  },
+
+  {
+    files: ["client/src/components/ui/**/*.tsx"],
+    rules: { "react-refresh/only-export-components": "off" },
   },
 
   {

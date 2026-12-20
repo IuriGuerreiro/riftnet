@@ -1,6 +1,9 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 
+import { seedOwnPresence } from "@/api/presence-settings";
+import { usePresenceSettings } from "@/api/presence-settings-query";
+
 import { forgetServer, onServerRemoved, refreshServerAccess } from "../../api/server-access";
 import { useAuth } from "../../stores/auth";
 import { useCalls } from "../../stores/calls";
@@ -9,6 +12,7 @@ import { useConnection } from "../../stores/connection";
 import { useFriends } from "../../stores/friends";
 import { usePresence } from "../../stores/presence";
 import { fromJson, fromProto, nameOf, useProfiles } from "../../stores/profiles";
+import { useSafety } from "../../stores/safety";
 import { useTyping } from "../../stores/typing";
 
 export function useRealtime() {
@@ -29,6 +33,7 @@ export function useRealtime() {
     return () => {
       disconnect();
       useTyping.getState().reset();
+      useSafety.getState().reset();
     };
   }, [connect, disconnect]);
 
@@ -37,6 +42,7 @@ export function useRealtime() {
     if (me) void useChat.getState().attach(ws, me.id);
     useCalls.getState().attach(ws, me?.id);
     void useFriends.getState().attach(ws);
+    void useSafety.getState().attach(ws);
     if (me) useTyping.getState().attach(ws, me.id);
     usePresence.getState().attach(ws);
     useProfiles.getState().attach(ws);
@@ -45,20 +51,20 @@ export function useRealtime() {
 
 export function useKnownUsers() {
   const { ws, user: me } = useConnection();
+  const self = useAuth((s) => s.user);
   const conversations = useChat((s) => s.conversations);
   const friendList = useFriends((s) => s.list);
 
   useEffect(() => {
-    useProfiles
-      .getState()
-      .put([
-        ...(me ? [fromProto(me)] : []),
-        ...conversations.flatMap((c) => c.members.map(fromProto)),
-        ...[...friendList.friends, ...friendList.incoming, ...friendList.outgoing].map((f) =>
-          fromJson(f.user),
-        ),
-      ]);
-  }, [me, conversations, friendList]);
+    useProfiles.getState().put([
+      ...conversations.flatMap((c) => c.members.map(fromProto)),
+      ...[...friendList.friends, ...friendList.incoming, ...friendList.outgoing].map((f) =>
+        fromJson(f.user),
+      ),
+      // WARN: the connection user is stale; the auth user stays current, so it goes last.
+      ...(self ? [fromJson(self)] : []),
+    ]);
+  }, [self, conversations, friendList]);
 
   const watchedIds = [
     ...friendList.friends.map((f) => f.user.id),
@@ -76,4 +82,13 @@ export function useNameFor() {
   const profiles = useProfiles((s) => s.byId);
   return (id: bigint | string | undefined) =>
     id === undefined ? "Someone" : nameOf(profiles[id.toString()]);
+}
+
+export function useOwnPresence() {
+  const { ws, user: me } = useConnection();
+  const userId = me?.id.toString();
+  const settings = usePresenceSettings(userId, ws !== null);
+  useEffect(() => {
+    if (userId && settings.data) seedOwnPresence(userId, settings.data);
+  }, [userId, settings.data]);
 }

@@ -1,7 +1,9 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
 import { Check, Copy } from "lucide-react";
-import { type ReactNode, useId, useState } from "react";
+import { useState } from "react";
+
+import { Button, ConfirmDialog, ErrorText, Input, Modal, PromptDialog } from "@/components/form";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import {
@@ -10,74 +12,15 @@ import {
   createServer,
   createServerInvite,
   leaveServer,
-  listServerBans,
   renameChannel,
   revokeServerInvite,
   unbanServerMember,
+  useServerMembers,
 } from "../../api/servers";
 import { Avatar } from "../../components/Avatar";
-import { Button, ErrorText, Input, Modal } from "../../components/ui";
 import { platform } from "../../platform";
 import { useAuth } from "../../stores/auth";
 import type { ServerChannel, ServerSummary } from "./useMyServers";
-
-function NameDialog({
-  title,
-  label,
-  initial = "",
-  submitLabel,
-  pending,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  initial?: string;
-  submitLabel: string;
-  pending: boolean;
-  error: unknown;
-  onSubmit: (name: string) => void;
-  onClose: () => void;
-}) {
-  const [value, setValue] = useState(initial);
-  const formId = useId();
-  return (
-    <Modal
-      open
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button type="submit" form={formId} disabled={pending || !value.trim()}>
-            {pending ? "Saving…" : submitLabel}
-          </Button>
-        </>
-      }
-    >
-      <form
-        id={formId}
-        className="space-y-3"
-        onSubmit={(event) => {
-          event.preventDefault();
-          if (value.trim() && !pending) onSubmit(value.trim());
-        }}
-      >
-        <Input
-          autoFocus
-          label={label}
-          value={value}
-          disabled={pending}
-          onChange={(event) => setValue(event.target.value)}
-        />
-        <ErrorText error={error} />
-      </form>
-    </Modal>
-  );
-}
 
 export function CreateServerDialog({ onClose }: { onClose: () => void }) {
   const navigate = useNavigate({ from: "/" });
@@ -98,12 +41,11 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
     },
   });
   return (
-    <NameDialog
+    <PromptDialog
       title="Create a server"
       label="Server name"
       submitLabel="Create"
-      pending={create.isPending}
-      error={create.error}
+      mutation={create}
       onSubmit={(name) => create.mutate(name)}
       onClose={onClose}
     />
@@ -137,13 +79,12 @@ export function ChannelDialog({
     },
   });
   return (
-    <NameDialog
+    <PromptDialog
       title={channel ? "Edit channel" : "Create channel"}
       label="Channel name"
       initial={channel?.name}
       submitLabel={channel ? "Save" : "Create channel"}
-      pending={save.isPending}
-      error={save.error}
+      mutation={save}
       onSubmit={(name) => save.mutate(name)}
       onClose={onClose}
     />
@@ -224,45 +165,6 @@ export function InviteDialog({ serverId, onClose }: { serverId: string; onClose:
   );
 }
 
-function ActionDialog({
-  title,
-  confirmLabel,
-  pending,
-  error,
-  onConfirm,
-  onClose,
-  children,
-}: {
-  title: string;
-  confirmLabel: string;
-  pending: boolean;
-  error: unknown;
-  onConfirm: () => void;
-  onClose: () => void;
-  children: ReactNode;
-}) {
-  return (
-    <Modal
-      open
-      title={title}
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose} disabled={pending}>
-            Cancel
-          </Button>
-          <Button variant="danger" autoFocus disabled={pending} onClick={onConfirm}>
-            {confirmLabel}
-          </Button>
-        </>
-      }
-    >
-      <p className="text-sm text-fg-muted">{children}</p>
-      <ErrorText error={error} />
-    </Modal>
-  );
-}
-
 export function LeaveServerDialog({
   server,
   onUnavailable,
@@ -286,16 +188,15 @@ export function LeaveServerDialog({
     },
   });
   return (
-    <ActionDialog
+    <ConfirmDialog
       title={`Leave ${server.name}`}
       confirmLabel="Leave server"
-      pending={leave.isPending}
-      error={leave.error}
+      mutation={leave}
       onConfirm={() => leave.mutate()}
       onClose={onClose}
     >
       You won't be able to rejoin unless someone invites you again.
-    </ActionDialog>
+    </ConfirmDialog>
   );
 }
 
@@ -324,36 +225,29 @@ export function BanMemberDialog({
     },
   });
   return (
-    <ActionDialog
+    <ConfirmDialog
       title={`Ban ${member.name}`}
       confirmLabel="Ban"
-      pending={ban.isPending}
-      error={ban.error}
+      mutation={ban}
       onConfirm={() => ban.mutate()}
       onClose={onClose}
     >
       They'll be removed and can't rejoin until you unban them.
-    </ActionDialog>
+    </ConfirmDialog>
   );
 }
 
 export function BansDialog({ serverId, onClose }: { serverId: string; onClose: () => void }) {
   const userId = useAuth((state) => state.user?.id);
   const queryClient = useQueryClient();
-  const bans = useInfiniteQuery({
-    queryKey: ["server-bans", userId, serverId],
-    queryFn: ({ pageParam }) => listServerBans(serverId, pageParam),
-    initialPageParam: "0",
-    getNextPageParam: (page) => page.next_after_id ?? undefined,
-    retry: false,
-  });
+  const bans = useServerMembers(serverId, "bans");
   const unban = useMutation({
     mutationFn: (memberId: string) => unbanServerMember(serverId, memberId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["server-bans", userId, serverId] });
     },
   });
-  const members = bans.data?.pages.flatMap((page) => page.members) ?? [];
+  const members = bans.data ?? [];
 
   return (
     <Modal open title="Banned members" onClose={onClose}>

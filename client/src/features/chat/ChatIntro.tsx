@@ -1,4 +1,4 @@
-import { Hash } from "lucide-react";
+import { Users } from "lucide-react";
 
 import { Avatar } from "../../components/Avatar";
 import type { Conversation } from "../../gen/v1/conversations_pb";
@@ -13,11 +13,11 @@ export function ChatIntro({ conversation: c }: { conversation: Conversation }) {
   if (isGroup(c)) {
     return (
       <div className="space-y-2">
-        <span className="flex size-16 items-center justify-center rounded-full bg-surface-3">
-          <Hash size={36} className="text-fg" />
+        <span className="grid size-16 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
+          <Users className="size-8 text-foreground" />
         </span>
-        <h2 className="text-3xl font-bold text-fg">Welcome to #{c.name}!</h2>
-        <p className="text-fg-muted">This is the start of the #{c.name} group.</p>
+        <h2 className="font-display text-3xl font-bold">Welcome to {c.name}</h2>
+        <p className="text-muted-foreground">This is the start of the {c.name} group.</p>
       </div>
     );
   }
@@ -27,10 +27,10 @@ export function ChatIntro({ conversation: c }: { conversation: Conversation }) {
       <span className="block [&>*]:size-20! [&>*]:text-3xl">
         <Avatar userId={other?.id} size="lg" />
       </span>
-      <h2 className="text-3xl font-bold text-fg">{nameFor(other?.id)}</h2>
-      <p className="text-fg-muted">
+      <h2 className="font-display text-3xl font-bold">{nameFor(other?.id)}</h2>
+      <p className="text-muted-foreground">
         This is the beginning of your direct message history with{" "}
-        <strong className="text-fg">{nameFor(other?.id)}</strong>.
+        <strong className="text-foreground">{nameFor(other?.id)}</strong>.
       </p>
     </div>
   );

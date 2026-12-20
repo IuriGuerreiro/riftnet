@@ -1,5 +1,7 @@
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { z } from "zod";
 
+import { useAuth } from "../stores/auth";
 import { http } from "./http";
 
 const namedResource = z.object({ id: z.string(), name: z.string() });
@@ -56,10 +58,21 @@ const membersPage = z.object({
   next_after_id: z.string().nullable(),
 });
 
-export async function listServerMembers(serverId: string, afterId: string) {
-  return membersPage.parse(
-    await http<unknown>(`/servers/${serverId}/members?after_id=${encodeURIComponent(afterId)}`),
-  );
+export function useServerMembers(serverId: string, kind: "members" | "bans") {
+  const userId = useAuth((state) => state.user?.id);
+  return useInfiniteQuery({
+    queryKey: [`server-${kind}`, userId, serverId],
+    queryFn: async ({ pageParam }) => {
+      const cursor = encodeURIComponent(pageParam);
+      return membersPage.parse(
+        await http<unknown>(`/servers/${serverId}/${kind}?after_id=${cursor}`),
+      );
+    },
+    initialPageParam: "0",
+    getNextPageParam: (page) => page.next_after_id ?? undefined,
+    select: (data) => data.pages.flatMap((page) => page.members),
+    retry: false,
+  });
 }
 
 export function banServerMember(serverId: string, userId: string) {
@@ -72,10 +85,4 @@ export function leaveServer(serverId: string) {
 
 export function unbanServerMember(serverId: string, userId: string) {
   return http<undefined>(`/servers/${serverId}/bans/${userId}`, { method: "DELETE" });
-}
-
-export async function listServerBans(serverId: string, afterId: string) {
-  return membersPage.parse(
-    await http<unknown>(`/servers/${serverId}/bans?after_id=${encodeURIComponent(afterId)}`),
-  );
 }

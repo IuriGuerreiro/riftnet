@@ -4,6 +4,7 @@ use sqlx::PgPool;
 
 use super::models::Attachment;
 use crate::common::error::RepoError;
+use crate::{pg, sql};
 
 #[async_trait]
 pub trait AttachmentRepo: Send + Sync {
@@ -57,42 +58,39 @@ impl PgAttachmentRepo {
 
 #[async_trait]
 impl AttachmentRepo for PgAttachmentRepo {
-    #[tracing::instrument(name = "db INSERT attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "attachments"))]
     async fn insert(&self, a: &Attachment) -> Result<(), RepoError> {
-        sqlx::query(
-            "INSERT INTO attachments (id, conversation_id, uploader_id, message_id, filename, content_type, \
+        let sql = "INSERT INTO attachments (id, conversation_id, uploader_id, message_id, filename, content_type, \
              size, chunk_size, chunk_count, object_key, upload_id, blake3, status, created_at, expires_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)",
-        )
-        .bind(a.id)
-        .bind(a.conversation_id)
-        .bind(a.uploader_id)
-        .bind(a.message_id)
-        .bind(&a.filename)
-        .bind(&a.content_type)
-        .bind(a.size)
-        .bind(a.chunk_size)
-        .bind(a.chunk_count)
-        .bind(&a.object_key)
-        .bind(&a.upload_id)
-        .bind(&a.blake3)
-        .bind(&a.status)
-        .bind(a.created_at)
-        .bind(a.expires_at)
-        .execute(&self.pool)
-        .await?;
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)";
+        pg!(
+            &self.pool,
+            exec,
+            "INSERT attachments",
+            sql,
+            a.id,
+            a.conversation_id,
+            a.uploader_id,
+            a.message_id,
+            &a.filename,
+            &a.content_type,
+            a.size,
+            a.chunk_size,
+            a.chunk_count,
+            &a.object_key,
+            &a.upload_id,
+            &a.blake3,
+            &a.status,
+            a.created_at,
+            a.expires_at
+        )?;
         Ok(())
     }
 
-    #[tracing::instrument(name = "db SELECT attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "attachments"))]
     async fn get(&self, id: i64) -> Result<Option<Attachment>, RepoError> {
-        Ok(sqlx::query_as("SELECT * FROM attachments WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&self.pool)
-            .await?)
+        let sql = "SELECT * FROM attachments WHERE id = $1";
+        pg!(&self.pool, opt, "SELECT attachments", sql, id)
     }
 
-    #[tracing::instrument(name = "db INSERT attachment_chunks", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "attachment_chunks"))]
     async fn put_chunk(
         &self,
         id: i64,
@@ -100,27 +98,24 @@ impl AttachmentRepo for PgAttachmentRepo {
         blake3: &[u8],
         etag: &str,
     ) -> Result<(), RepoError> {
-        sqlx::query(
-            "INSERT INTO attachment_chunks (attachment_id, idx, blake3, etag) VALUES ($1, $2, $3, $4) \
-             ON CONFLICT (attachment_id, idx) DO UPDATE SET blake3 = EXCLUDED.blake3, etag = EXCLUDED.etag",
-        )
-        .bind(id)
-        .bind(idx)
-        .bind(blake3)
-        .bind(etag)
-        .execute(&self.pool)
-        .await?;
+        let sql = "INSERT INTO attachment_chunks (attachment_id, idx, blake3, etag) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT (attachment_id, idx) DO UPDATE SET blake3 = EXCLUDED.blake3, etag = EXCLUDED.etag";
+        pg!(
+            &self.pool,
+            exec,
+            "INSERT attachment_chunks",
+            sql,
+            id,
+            idx,
+            blake3,
+            etag
+        )?;
         Ok(())
     }
 
-    #[tracing::instrument(name = "db UPDATE attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "attachments"))]
     async fn mark_ready(&self, id: i64) -> Result<bool, RepoError> {
-        let done = sqlx::query(
-            "UPDATE attachments SET status = 'ready' WHERE id = $1 AND status = 'uploading'",
-        )
-        .bind(id)
-        .execute(&self.pool)
-        .await?;
+        let sql = "UPDATE attachments SET status = 'ready' WHERE id = $1 AND status = 'uploading'";
+        let done = pg!(&self.pool, exec, "UPDATE attachments", sql, id)?;
         Ok(done.rows_affected() == 1)
     }
 
@@ -133,19 +128,20 @@ impl AttachmentRepo for PgAttachmentRepo {
         message_id: i64,
     ) -> Result<Option<Vec<Attachment>>, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let claimed: Vec<Attachment> = sqlx::query_as(
-            "UPDATE attachments SET message_id = $1 \
+        let sql = "UPDATE attachments SET message_id = $1 \
              WHERE id = ANY($2) AND uploader_id = $3 AND conversation_id = $4 \
                AND status = 'ready' AND expires_at > now() \
                AND (message_id IS NULL OR message_id = $1) \
-             RETURNING *",
-        )
-        .bind(message_id)
-        .bind(ids)
-        .bind(uploader_id)
-        .bind(conversation_id)
-        .fetch_all(&mut *tx)
-        .await?;
+             RETURNING *";
+        let claimed: Vec<Attachment> = sql!(
+            &mut *tx,
+            all,
+            sql,
+            message_id,
+            ids,
+            uploader_id,
+            conversation_id
+        )?;
         if claimed.len() != ids.len() {
             tx.rollback().await?;
             return Ok(None);
@@ -154,73 +150,73 @@ impl AttachmentRepo for PgAttachmentRepo {
         Ok(Some(claimed))
     }
 
-    #[tracing::instrument(name = "db UPDATE attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "attachments"))]
     async fn expire_for_message(
         &self,
         message_id: i64,
         uploader_id: i64,
         conversation_id: i64,
     ) -> Result<(), RepoError> {
-        sqlx::query(
-            "UPDATE attachments SET expires_at = LEAST(expires_at, now()) \
-             WHERE message_id = $1 AND uploader_id = $2 AND conversation_id = $3",
-        )
-        .bind(message_id)
-        .bind(uploader_id)
-        .bind(conversation_id)
-        .execute(&self.pool)
-        .await?;
+        let sql = "UPDATE attachments SET expires_at = LEAST(expires_at, now()) \
+             WHERE message_id = $1 AND uploader_id = $2 AND conversation_id = $3";
+        pg!(
+            &self.pool,
+            exec,
+            "UPDATE attachments",
+            sql,
+            message_id,
+            uploader_id,
+            conversation_id
+        )?;
         Ok(())
     }
 
-    #[tracing::instrument(name = "db SELECT attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "attachments"))]
     async fn find_dead(
         &self,
         now: DateTime<Utc>,
         stale_before: DateTime<Utc>,
         limit: i64,
     ) -> Result<Vec<Attachment>, RepoError> {
-        Ok(sqlx::query_as(
-            "SELECT * FROM attachments WHERE expires_at <= $1 \
+        let sql = "SELECT * FROM attachments WHERE expires_at <= $1 \
              UNION \
              SELECT * FROM attachments WHERE message_id IS NULL AND created_at <= $2 \
              UNION \
              SELECT * FROM attachments WHERE status = 'deleting' \
-             LIMIT $3",
+             LIMIT $3";
+        pg!(
+            &self.pool,
+            all,
+            "SELECT attachments",
+            sql,
+            now,
+            stale_before,
+            limit
         )
-        .bind(now)
-        .bind(stale_before)
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?)
     }
 
-    #[tracing::instrument(name = "db UPDATE attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "attachments"))]
     async fn mark_deleting(
         &self,
         id: i64,
         now: DateTime<Utc>,
         stale_before: DateTime<Utc>,
     ) -> Result<bool, RepoError> {
-        let done = sqlx::query(
-            "UPDATE attachments SET status = 'deleting' WHERE id = $1 AND ( \
+        let sql = "UPDATE attachments SET status = 'deleting' WHERE id = $1 AND ( \
                status = 'deleting' OR expires_at <= $2 \
-               OR (message_id IS NULL AND created_at <= $3))",
-        )
-        .bind(id)
-        .bind(now)
-        .bind(stale_before)
-        .execute(&self.pool)
-        .await?;
+               OR (message_id IS NULL AND created_at <= $3))";
+        let done = pg!(
+            &self.pool,
+            exec,
+            "UPDATE attachments",
+            sql,
+            id,
+            now,
+            stale_before
+        )?;
         Ok(done.rows_affected() == 1)
     }
 
-    #[tracing::instrument(name = "db DELETE attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "DELETE", db.collection.name = "attachments"))]
     async fn delete(&self, id: i64) -> Result<(), RepoError> {
-        sqlx::query("DELETE FROM attachments WHERE id = $1")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
+        let sql = "DELETE FROM attachments WHERE id = $1";
+        pg!(&self.pool, exec, "DELETE attachments", sql, id)?;
         Ok(())
     }
 }

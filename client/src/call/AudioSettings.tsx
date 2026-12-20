@@ -1,16 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { Button, ErrorText, Modal } from "../components/ui";
-import { activeAudioDevices, peerConnection, useCalls } from "../stores/calls";
+import { Button, ErrorText, fieldClass } from "@/components/form";
+
+import { windowsDesktop } from "../platform/desktop";
+import { activeAudioDevices, mediaConnection, useCalls } from "../stores/calls";
 import {
   audioDefaults,
   type AudioPreferences,
+  clipLengths,
   pushKeys,
   useAudioSettings,
 } from "./audioPreferences";
-import { canSelectOutput, captureMicrophone, routeOutput } from "./callAudio";
+import { canSelectOutput, captureMicrophone, type Microphone, routeOutput } from "./callAudio";
+import { ControllerSetup } from "./ControllerSetup";
+import { GraphicsCardSetting } from "./GraphicsCardSetting";
+import { qualities, qualityNames } from "./streamQuality";
+import { type ActiveSuppressor, suppressionNotice, suppressorNames } from "./suppression";
 
-const selectClass = "w-full rounded-control bg-surface-1 px-3 py-2 text-sm text-fg";
+const selectClass = `${fieldClass} h-9 py-1`;
 
 export function VolumeControl({
   label,
@@ -27,7 +34,7 @@ export function VolumeControl({
     <label className="block text-sm">
       <span className="flex justify-between gap-2">
         {label}
-        <span className="font-mono tabular-nums text-fg-subtle">{value}%</span>
+        <span className="font-mono text-muted-foreground tabular-nums">{value}%</span>
       </span>
       <input
         type="range"
@@ -36,46 +43,17 @@ export function VolumeControl({
         value={value}
         aria-valuetext={`${value}%`}
         onChange={(event) => onChange(event.currentTarget.valueAsNumber)}
-        className="mt-1 w-full accent-current"
+        className="mt-1 w-full accent-[var(--rift-violet)]"
       />
     </label>
   );
 }
 
-export function AudioSettings({ onClose }: { onClose: () => void }) {
-  const {
-    inputId,
-    outputId,
-    inputVolume,
-    voiceVolume,
-    suppression,
-    echoCancellation,
-    autoGainControl,
-    inputMode,
-    automaticSensitivity,
-    sensitivity,
-    pushKey,
-    releaseDelay,
-    update,
-  } = useAudioSettings();
-  const shareAudio = useAudioSettings((state) => state.shareAudio);
-  const joined = useCalls((state) => state.joined);
-  const shortcutStatus = useCalls((state) => state.shortcutStatus);
-  const activeError = useCalls((state) => (state.current ? state.audioError : null));
-  const activeStatus = useCalls((state) => (state.current ? state.audioStatus : null));
+function useAudioDevices() {
   const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
-  const [test, setTest] = useState(false);
-  const [level, setLevel] = useState(0);
-  const [error, setError] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const gainRef = useRef<GainNode | null>(null);
-  const monitorRef = useRef<HTMLAudioElement>(null);
-  const conRef = useRef<AudioContext | null>(null);
-  const sinkSupported = canSelectOutput(HTMLAudioElement.prototype);
-
-  async function refreshDevices() {
+  const refreshDevices = useCallback(async () => {
     setDevices(await navigator.mediaDevices.enumerateDevices());
-  }
+  }, []);
 
   useEffect(() => {
     const refresh = () => void refreshDevices().catch(() => {});
@@ -83,8 +61,209 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
     if (!window.isSecureContext) return;
     navigator.mediaDevices.addEventListener("devicechange", refresh);
     return () => navigator.mediaDevices.removeEventListener("devicechange", refresh);
-  }, []);
+  }, [refreshDevices]);
 
+  return { devices, refreshDevices };
+}
+
+function AudioControls({
+  input = false,
+  devices,
+  onSuppressionChange,
+}: {
+  input?: boolean;
+  devices: MediaDeviceInfo[];
+  onSuppressionChange?: () => void;
+}) {
+  const { inputId, outputId, inputVolume, voiceVolume, suppression, suppressionStrength, update } =
+    useAudioSettings();
+  const sinkSupported = canSelectOutput(HTMLAudioElement.prototype);
+
+  function options(kind: MediaDeviceKind, selected: string) {
+    const available = devices.filter(
+      (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
+    );
+    return (
+      <>
+        <option value="">System default</option>
+        {selected && !available.some((device) => device.deviceId === selected) && (
+          <option value={selected}>Saved device unavailable</option>
+        )}
+        {available.map((device, index) => (
+          <option key={device.deviceId} value={device.deviceId}>
+            {device.label || `Device ${index + 1}`}
+          </option>
+        ))}
+      </>
+    );
+  }
+
+  return input ? (
+    <>
+      <label className="block space-y-1 text-sm">
+        <span>Input device</span>
+        <select
+          className={selectClass}
+          value={inputId}
+          onChange={(event) => update({ inputId: event.currentTarget.value })}
+        >
+          {options("audioinput", inputId)}
+        </select>
+      </label>
+      <VolumeControl
+        label="Input volume"
+        value={inputVolume}
+        max={200}
+        onChange={(value) => update({ inputVolume: value })}
+      />
+      <label className="block space-y-1 text-sm">
+        <span>Noise suppression</span>
+        <select
+          className={selectClass}
+          value={suppression}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (
+              value === "off" ||
+              value === "standard" ||
+              value === "enhanced" ||
+              value === "deep"
+            ) {
+              onSuppressionChange?.();
+              update({ suppression: value });
+            }
+          }}
+        >
+          <option value="deep">Best · DeepFilterNet</option>
+          <option value="enhanced">Enhanced · RNNoise</option>
+          <option value="standard">Standard</option>
+          <option value="off">Off</option>
+        </select>
+      </label>
+      {suppression === "deep" && (
+        <VolumeControl
+          label="Suppression strength"
+          value={suppressionStrength}
+          max={100}
+          onChange={(value) => update({ suppressionStrength: value })}
+        />
+      )}
+    </>
+  ) : (
+    <>
+      <label className="block space-y-1 text-sm">
+        <span>Output device</span>
+        <select
+          className={selectClass}
+          disabled={!sinkSupported}
+          value={sinkSupported ? outputId : ""}
+          onChange={(event) => update({ outputId: event.currentTarget.value })}
+        >
+          {options("audiooutput", outputId)}
+        </select>
+      </label>
+      {!sinkSupported && (
+        <p className="text-xs text-muted-foreground">This client uses the system output.</p>
+      )}
+      <VolumeControl
+        label="Call volume"
+        value={voiceVolume}
+        onChange={(value) => update({ voiceVolume: value })}
+      />
+    </>
+  );
+}
+
+function InputMode() {
+  const { inputMode, automaticSensitivity, sensitivity, update } = useAudioSettings();
+  return (
+    <>
+      <label className="block space-y-1 text-sm">
+        <span>When to transmit</span>
+        <select
+          className={selectClass}
+          value={inputMode}
+          onChange={(event) => {
+            const value = event.currentTarget.value;
+            if (value === "open" || value === "voice" || value === "push")
+              update({ inputMode: value });
+          }}
+        >
+          <option value="open">Open mic</option>
+          <option value="voice">Voice activation</option>
+          <option value="push">Push to talk</option>
+        </select>
+      </label>
+      {inputMode === "voice" && (
+        <>
+          <Toggle
+            label="Automatic sensitivity"
+            checked={automaticSensitivity}
+            onChange={(value) => update({ automaticSensitivity: value })}
+          />
+          {!automaticSensitivity && (
+            <VolumeControl
+              label="Sensitivity"
+              value={sensitivity}
+              onChange={(value) => update({ sensitivity: value })}
+            />
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+export function QuickAudioSettings({ input }: { input: boolean }) {
+  const { devices } = useAudioDevices();
+  const { streamVolume, update } = useAudioSettings();
+  return (
+    <>
+      <AudioControls input={input} devices={devices} />
+      {input ? (
+        <InputMode />
+      ) : (
+        <VolumeControl
+          label="Stream volume"
+          value={streamVolume}
+          onChange={(value) => update({ streamVolume: value })}
+        />
+      )}
+    </>
+  );
+}
+
+export function VoiceSettings() {
+  const {
+    inputId,
+    outputId,
+    inputVolume,
+    voiceVolume,
+    suppression,
+    suppressionStrength,
+    echoCancellation,
+    autoGainControl,
+    inputMode,
+    pushKey,
+    releaseDelay,
+    update,
+  } = useAudioSettings();
+  const shareQuality = useAudioSettings((state) => state.shareQuality);
+  const shareAudio = useAudioSettings((state) => state.shareAudio);
+  const clipSeconds = useAudioSettings((state) => state.clipSeconds);
+  const joined = useCalls((state) => state.joined);
+  const shortcutStatus = useCalls((state) => state.shortcutStatus);
+  const activeError = useCalls((state) => (state.current ? state.audioError : null));
+  const activeStatus = useCalls((state) => (state.current ? state.audioStatus : null));
+  const { devices, refreshDevices } = useAudioDevices();
+  const [test, setTest] = useState(false);
+  const [level, setLevel] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [running, setRunning] = useState<ActiveSuppressor | null>(null);
+  const micRef = useRef<Microphone | null>(null);
+  const monitorRef = useRef<HTMLAudioElement>(null);
+  const conRef = useRef<AudioContext | null>(null);
   useEffect(() => {
     const monitor = monitorRef.current;
     if (!test || !monitor) return;
@@ -105,10 +284,16 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           return;
         }
         dispose = mic.close;
-        gainRef.current = mic.gain;
-        if (mic.gain) mic.gain.gain.value = useAudioSettings.getState().inputVolume / 100;
-        if (suppression === "enhanced" && !mic.enhanced)
-          setStatus("Enhanced suppression is unavailable. Using Standard.");
+        micRef.current = mic;
+        mic.setVolume(useAudioSettings.getState().inputVolume);
+        mic.setStrength(useAudioSettings.getState().suppressionStrength);
+        const showSuppressor = () => {
+          if (cancelled) return;
+          setRunning(mic.suppressor);
+          setStatus(suppressionNotice(suppression, mic.suppressor) || null);
+        };
+        mic.onSuppressorChange = showSuppressor;
+        showSuppressor();
         monitor.srcObject = new MediaStream([mic.track]);
         await monitor.play();
         await refreshDevices();
@@ -136,15 +321,20 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
     return () => {
       cancelled = true;
       cancelAnimationFrame(frame);
-      gainRef.current = null;
+      micRef.current = null;
+      setRunning(null);
       monitor.srcObject = null;
       dispose();
     };
-  }, [test, inputId, suppression, echoCancellation, autoGainControl]);
+  }, [test, inputId, suppression, echoCancellation, autoGainControl, refreshDevices]);
 
   useEffect(() => {
-    if (gainRef.current) gainRef.current.gain.value = inputVolume / 100;
+    micRef.current?.setVolume(inputVolume);
   }, [inputVolume]);
+
+  useEffect(() => {
+    micRef.current?.setStrength(suppressionStrength);
+  }, [suppressionStrength]);
 
   useEffect(() => {
     if (monitorRef.current)
@@ -194,63 +384,11 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
     }
   }
 
-  function options(kind: MediaDeviceKind, selected: string) {
-    const available = devices.filter(
-      (device) => device.kind === kind && device.deviceId && device.deviceId !== "default",
-    );
-    return (
-      <>
-        <option value="">System default</option>
-        {selected && !available.some((device) => device.deviceId === selected) && (
-          <option value={selected}>Saved device unavailable</option>
-        )}
-        {available.map((device, index) => (
-          <option key={device.deviceId} value={device.deviceId}>
-            {device.label || `Device ${index + 1}`}
-          </option>
-        ))}
-      </>
-    );
-  }
-
   return (
-    <Modal open title="Voice & Audio" onClose={onClose}>
+    <div className="space-y-6 [&_h3]:text-[15px] [&_h3]:font-semibold">
       <section className="space-y-3">
         <h3 className="font-semibold">Microphone</h3>
-        <label className="block space-y-1 text-sm">
-          <span>Input device</span>
-          <select
-            className={selectClass}
-            value={inputId}
-            onChange={(event) => update({ inputId: event.currentTarget.value })}
-          >
-            {options("audioinput", inputId)}
-          </select>
-        </label>
-        <VolumeControl
-          label="Input volume"
-          value={inputVolume}
-          max={200}
-          onChange={(value) => update({ inputVolume: value })}
-        />
-        <label className="block space-y-1 text-sm">
-          <span>Noise suppression</span>
-          <select
-            className={selectClass}
-            value={suppression}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              if (value === "off" || value === "standard" || value === "enhanced") {
-                setStatus(null);
-                update({ suppression: value });
-              }
-            }}
-          >
-            <option value="off">Off</option>
-            <option value="standard">Standard</option>
-            <option value="enhanced">Enhanced · RNNoise</option>
-          </select>
-        </label>
+        <AudioControls input devices={devices} onSuppressionChange={() => setStatus(null)} />
         <div className="flex items-center gap-3">
           <Button
             variant="secondary"
@@ -273,69 +411,23 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
           />
         </div>
         {test && (
-          <p className="text-xs text-fg-subtle">Use headphones to listen for background noise.</p>
+          <p className="text-xs text-muted-foreground">
+            Use headphones to listen for background noise.
+            {running && ` Running: ${suppressorNames[running]}.`}
+          </p>
         )}
         <audio ref={monitorRef} />
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Speakers</h3>
-        <label className="block space-y-1 text-sm">
-          <span>Output device</span>
-          <select
-            className={selectClass}
-            disabled={!sinkSupported}
-            value={sinkSupported ? outputId : ""}
-            onChange={(event) => update({ outputId: event.currentTarget.value })}
-          >
-            {options("audiooutput", outputId)}
-          </select>
-        </label>
-        {!sinkSupported && (
-          <p className="text-xs text-fg-subtle">This client uses the system output.</p>
-        )}
-        <VolumeControl
-          label="Call volume"
-          value={voiceVolume}
-          onChange={(value) => update({ voiceVolume: value })}
-        />
+        <AudioControls devices={devices} />
         <Button variant="secondary" size="sm" onClick={() => void testSpeaker()}>
           Play test sound
         </Button>
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Input mode</h3>
-        <label className="block space-y-1 text-sm">
-          <span>When to transmit</span>
-          <select
-            className={selectClass}
-            value={inputMode}
-            onChange={(event) => {
-              const value = event.currentTarget.value;
-              if (value === "open" || value === "voice" || value === "push")
-                update({ inputMode: value });
-            }}
-          >
-            <option value="open">Open mic</option>
-            <option value="voice">Voice activation</option>
-            <option value="push">Push to talk</option>
-          </select>
-        </label>
-        {inputMode === "voice" && (
-          <>
-            <Toggle
-              label="Automatic sensitivity"
-              checked={automaticSensitivity}
-              onChange={(value) => update({ automaticSensitivity: value })}
-            />
-            {!automaticSensitivity && (
-              <VolumeControl
-                label="Sensitivity"
-                value={sensitivity}
-                onChange={(value) => update({ sensitivity: value })}
-              />
-            )}
-          </>
-        )}
+        <InputMode />
         {inputMode === "push" && (
           <>
             <label className="block space-y-1 text-sm">
@@ -364,26 +456,72 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
                 step={25}
                 value={releaseDelay}
                 onChange={(event) => update({ releaseDelay: event.currentTarget.valueAsNumber })}
-                className="mt-1 w-full accent-current"
+                className="mt-1 w-full accent-[var(--rift-violet)]"
               />
             </label>
             {shortcutStatus && (
-              <p role="status" className="text-xs text-fg-subtle">
+              <p role="status" className="text-xs text-muted-foreground">
                 {shortcutStatus}
               </p>
             )}
           </>
         )}
       </section>
-      <section className="space-y-3 border-t border-surface-3 pt-4">
+      <section className="space-y-3 border-t border-border pt-4">
         <h3 className="font-semibold">Screen sharing</h3>
+        <label className="block space-y-1 text-sm">
+          <span>Stream quality</span>
+          <select
+            className={selectClass}
+            value={shareQuality}
+            onChange={(event) => {
+              const quality = qualityNames.find((name) => name === event.currentTarget.value);
+              if (quality) update({ shareQuality: quality });
+            }}
+          >
+            {qualityNames.map((name) => (
+              <option key={name} value={name}>
+                {qualities[name].height}p · {qualities[name].framerate} FPS
+                {qualities[name].framerate === 120 ? " (experimental)" : ""}
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            Applies to your next share. Up to {qualities[shareQuality].bitrate / 1e6} Mbps,
+            depending on your display, graphics card and connection. Settings above 1080p · 60 FPS
+            need a strong graphics card.
+          </span>
+        </label>
+        {windowsDesktop && <GraphicsCardSetting />}
         <Toggle
           label="Include screen audio when available"
           checked={shareAudio}
           onChange={(value) => update({ shareAudio: value })}
         />
+        <label className="block space-y-1 text-sm">
+          <span>Clip length</span>
+          <select
+            className={selectClass}
+            value={clipSeconds}
+            onChange={(event) => {
+              const seconds = clipLengths.find((n) => String(n) === event.currentTarget.value);
+              if (seconds) update({ clipSeconds: seconds });
+            }}
+          >
+            {clipLengths.map((seconds) => (
+              <option key={seconds} value={seconds}>
+                {seconds} seconds
+              </option>
+            ))}
+          </select>
+          <span className="block text-xs text-muted-foreground">
+            A clip keeps at least this much, and up to twice as much. Applies the next time you turn
+            on Clips.
+          </span>
+        </label>
       </section>
-      <details className="space-y-3 border-t border-surface-3 pt-4">
+      {windowsDesktop && <ControllerSetup />}
+      <details className="space-y-3 border-t border-border pt-4">
         <summary className="cursor-pointer font-semibold">Advanced microphone</summary>
         <div className="flex flex-wrap gap-2" aria-label="Microphone presets">
           {Object.entries(presets).map(([label, prefs]) => (
@@ -420,7 +558,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
         <AudioDiagnostics output={devices.find((device) => device.deviceId === outputId)?.label} />
       )}
       {(status ?? activeStatus) && (
-        <p role="status" className="text-sm text-fg-subtle">
+        <p role="status" className="text-sm text-muted-foreground">
           {status ?? activeStatus}
         </p>
       )}
@@ -428,7 +566,7 @@ export function AudioSettings({ onClose }: { onClose: () => void }) {
       <Button size="sm" variant="ghost" onClick={() => update(audioDefaults)}>
         Reset audio defaults
       </Button>
-    </Modal>
+    </div>
   );
 }
 
@@ -436,14 +574,14 @@ const presets: Record<string, Partial<AudioPreferences>> = {
   Headset: {
     echoCancellation: false,
     autoGainControl: true,
-    suppression: "standard",
+    suppression: "deep",
     inputMode: "open",
     inputVolume: 100,
   },
   Speakers: {
     echoCancellation: true,
     autoGainControl: true,
-    suppression: "standard",
+    suppression: "deep",
     inputMode: "open",
     inputVolume: 100,
   },
@@ -491,7 +629,7 @@ function AudioDiagnostics({ output }: { output?: string }) {
     let alive = true;
     let lastSent: number | undefined;
     async function sample() {
-      const stats = await peerConnection()?.getStats();
+      const stats = await mediaConnection()?.getStats();
       if (!stats || !alive) return;
       const snapshot: NonNullable<typeof readout> = { sending: false };
       let sent = 0;
@@ -541,7 +679,7 @@ function AudioDiagnostics({ output }: { output?: string }) {
   const { input } = activeAudioDevices();
   return (
     <details
-      className="space-y-3 border-t border-surface-3 pt-4"
+      className="space-y-3 border-t border-border pt-4"
       onToggle={(event) => setOpen(event.currentTarget.open)}
     >
       <summary className="cursor-pointer font-semibold">Call diagnostics</summary>

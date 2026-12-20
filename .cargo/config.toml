@@ -1,0 +1,3 @@
+[build]
+# RUSTSEC-2026-0620: keep curve25519-dalek off the affected AVX-512 backend.
+rustflags = ['--cfg=curve25519_dalek_backend="serial"']

@@ -1,42 +1,30 @@
-# MVP
+# MVP plan (historical reference)
 
-## Focus: DMs only
+## In plain terms
 
-Servers (nodes) come later. The MVP proves the core promise in DMs and small groups.
+This document records the original MVP plan and build order from the start of the project. Most of the core MVP items (accounts, friends, DMs, group DMs, SFU voice calls, 1080p60 screen sharing, and S3 attachments) have since shipped, along with hub-hosted [community text servers](../features/servers.md), Share Play, clips, laser pointer, and notifications.
+
+Peer-to-peer transport, end-to-end encrypted DMs, independently hosted nodes, SDKs/plugins, and mobile remain future work.
+
+## Original build order
+
+1. Accounts and login (local Argon2id auth in `services/api`)
+2. Friends, 1-on-1 DMs, and group DMs (max 5) with real-time text
+3. Voice calls over WebRTC through the Rust SFU (`services/media`)
+4. Screen sharing through the SFU targeting 1080p60
+5. File attachments through server object storage
 
 ## Server-only first
 
-The MVP sends everything through our servers: calls via our SFU, files via our relay. **No P2P in the MVP.**
-P2P comes after, one feature at a time (calls 1-on-1 → group calls → files), behind the same transport traits.
+The MVP intentionally routed all calls through the SFU and all files through server storage so there was one reliable path to build and debug before adding peer-to-peer transport (direct calls, TURN fallback, and P2P file transfers).
 
-## Scope, in order
+## Original out-of-scope list
 
-1. Accounts and login (Zitadel)
-2. Friends + DMs + group DMs (max 5), real-time text
-3. Voice calls over WebRTC through the SFU
-4. Screen sharing through the SFU, with 1080p60 at source quality as a target
-5. File sharing through the relay
+- Independently hosted / federated community nodes (hub-hosted text servers have since shipped)
+- End-to-end encryption for DM text (planned with MLS; see [dms.md](../architecture/dms.md))
+- Official SDKs, WASM plugins, and marketplace
+- Mobile app
 
-## Out of scope for the MVP
+## Prototype history
 
-- Community servers and independently hosted nodes
-- E2E for text (planned, see [dms.md](../architecture/dms.md))
-- Plugins, SDKs, marketplace
-- Mobile
-
-## Team
-
-| Who      | Area                                               |
-| -------- | -------------------------------------------------- |
-| **G**    | Backend: hub, gateway, signaling, Rust core, media |
-| **José** | UI/UX: Tauri + TypeScript app, design system       |
-
-**How to work in parallel:** agree the protobuf schemas first. José builds against fake data while G builds the real backend.
-
-## First spikes (before full build)
-
-Small throwaway prototypes to remove the biggest risks:
-
-1. **Native video rendering in Tauri:** get decoded 60fps frames from Rust onto the screen.
-2. **Zitadel:** run in Docker, log in from the Tauri app, hub issues our token.
-3. **Call through our SFU:** libwebrtc client → `str0m` SFU → client, carrying our hardware-encoded 60fps screen. This is the go/no-go gate for the media stack.
+The initial audio spike (`7e874e8`) became `services/media` and API call signaling. The early Tauri/`libwebrtc` desktop gate spike (`e632626`) is retired in git history; the shipped desktop client uses Electron/Chromium WebRTC instead. See [calls.md](../architecture/calls.md).

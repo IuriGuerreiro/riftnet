@@ -1,11 +1,25 @@
 # Deployment (prod)
 
+## In plain terms
+
+Production runs across two machines plus Cloudflare:
+
+- **Main server (at home):** Runs the web app, API, databases (Postgres, ScyllaDB, Redis), NATS, and MinIO inside Docker. It opens no public ports; traffic enters through a Cloudflare Tunnel.
+- **Media VPS:** Runs the Rust voice/screen-share server (`services/media`) with one public UDP port, connected privately to the main server's NATS over Tailscale.
+- **Marketing site (`riftnet.app`):** Static site deployed automatically on Cloudflare Workers.
+- **Desktop installers:** Built by GitHub Actions for Windows (NSIS and Microsoft Store MSIX) and Linux (AppImage), signed with an Ed25519 key for auto-updates.
+
+## Machine layout
+
 Two machines:
 
 | Machine | Runs | Compose project |
 |---|---|---|
-| **Server** (main box, at home) | web, api, zitadel, postgres, scylla, redis, nats, minio, cloudflared | `adept-prod` |
-| **VPS** | media (voice/video SFU) | `adept-media` |
+| **Server** (main box, at home) | web, api, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
+| **VPS** | media (voice/video SFU) | `discord2-media` |
+
+The Compose projects keep the old `discord2-*` names. Renaming them would start
+a second, empty stack.
 
 - The server opens **no public ports**. Cloudflare Tunnel is the only way in.
 - The VPS opens **one public UDP port** for voice/video, because Cloudflare
@@ -19,7 +33,7 @@ flowchart LR
     CF -- tunnel --> CFD[cloudflared]
     subgraph Server
       CFD --> WEB[web] & API[api] & MINIO[minio]
-      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats] & Z[zitadel]
+      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
     end
     subgraph VPS
       MEDIA[media SFU]
@@ -35,7 +49,7 @@ flowchart LR
 | `files.<domain>` | `http://minio:9000` (file downloads) |
 
 Write the service literally as `web:80`. cloudflared runs inside the same
-Docker network, so Docker service names resolve. Zitadel stays internal.
+Docker network, so Docker service names resolve.
 
 ## Secrets
 
@@ -44,8 +58,8 @@ Docker network, so Docker service names resolve. Zitadel stays internal.
 - Git-ignored. Never commit. `chmod 600`.
 - Generate passwords with `openssl rand -hex 24`.
 - `NATS_PASSWORD` must be **the same** in both files.
-- The api's PAT and signing key are made automatically on first boot
-  (`secrets-init` + Zitadel) and live in the `secrets` volume.
+- The api's signing key is made automatically on first boot
+  (`secrets-init`) and lives in the `secrets` volume.
   Losing that volume logs everyone out.
 
 ## 1. Cloudflare (once)
@@ -84,7 +98,7 @@ cp infra/prod/.env.example infra/prod/.env       # fill in, TAILSCALE_IP = serve
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env up -d --build
 docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
-First boot takes a few minutes: Zitadel sets itself up, then the api starts.
+First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
 Nightly backups: cron `infra/prod/backup.sh`.
 
@@ -96,14 +110,14 @@ Needs Docker + Compose, and the public IP on its own network interface
 **On the server** (building on the VPS is very slow, so build here):
 ```sh
 docker compose -f infra/prod/media/compose.yml --env-file infra/prod/media/.env build
-docker save adept-media-media:latest | gzip > ~/adept-media-image.tar.gz
+docker save discord2-media-media:latest | gzip > ~/adept-media-image.tar.gz
 tar czf ~/adept-media.tar.gz infra/prod/media     # first time: compose + .env
 scp ~/adept-media.tar.gz ~/adept-media-image.tar.gz root@<vps>:/opt/
 ```
 
 **On the VPS**:
 ```sh
-mkdir -p /opt/adept && cd /opt/adept
+mkdir -p /opt/discord2 && cd /opt/discord2
 tar xzf ../adept-media.tar.gz                     # first time / config change
 gunzip -c ../adept-media-image.tar.gz | docker load
 docker compose -f infra/prod/media/compose.yml --env-file infra/prod/media/.env up -d --force-recreate
@@ -116,36 +130,199 @@ Media `.env`: `MEDIA_IP` = VPS public IP, `MEDIA_PORT` = the UDP port,
 
 ## 5. Release the desktop app
 
-The Release app workflow builds a Windows x64 installer and a Linux x64 AppImage. The installed app checks GitHub Releases and asks the user before it installs a new version.
+The desktop app is Electron (`client/electron`) with a Rust Node addon (`client/native`). The **Release app** workflow builds a Windows x64 installer (NSIS) and a Linux x64 AppImage, and publishes them to this repository's GitHub Releases. Installed apps check GitHub Releases with `electron-updater` and ask the user before they install a new version. Installed apps download anonymously, so the repository must be public before you publish.
 
-### Set up release signing
+`tools/release/electron.mjs pack` does the packaging for both workflows. It bakes the update channel into the app (`package.json` → `riftnetUpdates`) and writes the feed file next to the installer.
 
-1. Create a public distribution repository if anyone with the app may download the builds. Give a fine-grained GitHub token `Contents: Read and write` access to that repository.
-2. Run `pnpm --filter client tauri signer generate --write-keys /secure/path/adept.key`. Back up the private key and password. Installed apps use the matching public key to verify future updates.
-3. In the source repository, set Actions variables `DESKTOP_RELEASE_REPO` to the distribution repository's `owner/name` and `TAURI_UPDATER_PUBLIC_KEY` to the contents of `adept.key.pub`. The workflow also uses `PROD_API_HTTP` and `PROD_API_WS`.
-4. Set `TAURI_SIGNING_PRIVATE_KEY`, `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`, and `DESKTOP_RELEASE_TOKEN` as secrets in the `desktop-release` Actions environment. Set the environment's deployment branches to the refs authorized to sign builds.
+### Set up
+
+Set the Actions variables `PROD_API_HTTP` and `PROD_API_WS`. Set the `desktop-release` environment's deployment branches to the refs allowed to publish. Both workflows sign every installer with an Ed25519 key, and installed apps refuse an update whose signature doesn't match `UPDATE_KEY` in `client/electron/updater.mjs`.
+
+Store the private key (PEM) as the secret `RIFTNET_UPDATE_SIGNING_KEY` in two environments: `desktop-release` (deployment branch `prod` only) and `desktop-nightly` (deployment branch `main` only). Do not store it as a repository secret: a workflow on any branch could read it.
+
+The installer has no Windows code signing yet, so SmartScreen warns on install.
 
 ### Build and publish
 
-1. Bump `version` in `client/src-tauri/tauri.conf.json` for each release. Promote the commit to `prod`.
-2. Run **Release app** from `prod` with `create_draft` selected. Enter the release notes to show in the app. Leave `create_draft` clear to generate signed workflow artifacts only.
-3. Verify the draft includes both bundles, their signatures, and `latest.json`. Publish it as the latest stable release when verification passes.
-4. For the first rollout, share the installer or AppImage with existing users for a manual upgrade. Later releases appear in **Check for updates**.
+1. Bump `version` in `client/package.json` for each release. Promote the commit to `prod`.
+2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft` and enter the release notes to show in the app. Leave `create_draft` clear to only build workflow artifacts.
+3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for each of them (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
+4. Installed apps find later releases with **Check for updates**.
 
-Use a separate release repository and signing key for an end-to-end test. Install the lower version on each platform, then expose the higher version on the test feed. Verify **Later**, the install and restart, settings persistence, and rejection of a mismatched signature. If a published build needs to be reverted, ship the previous working code with a higher version.
+On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases).
+
+### Nightly builds
+
+The **Nightly** workflow builds the same Windows and Linux packages from `main` and publishes them as a GitHub pre-release. Stable releases are unchanged.
+
+- **When:** only when you start it with **Actions → Nightly → Run workflow** on `main`. There is no schedule.
+- **Version:** the next patch plus `-nightly.<UTC date>.<run number>`, for example `0.0.3-nightly.20261206.12`. Each nightly gets its own tag and is never marked as the latest release.
+- **Assets:** `riftnet-nightly-windows-x64-setup.exe`, `riftnet-nightly-linux-x86_64.AppImage`, their `.sig` files, and blockmaps.
+- **Updates:** nightly installs read `nightly.yml` / `nightly-linux.yml` from the `update-feed` pre-release, which each nightly overwrites. Their download URLs point at the nightly's own tag. Stable installs read `releases/latest`, which never points at a pre-release, so they never receive a nightly. Do not delete the `update-feed` release.
+- **Switching channel:** **Settings → About → Updates** has a Stable / Nightly choice, saved on the device. A build starts on the channel it was built for. Switching from Nightly to Stable can install an older version on purpose. The next stable release then updates normally.
+
+### Moving from the Tauri build
+
+The Windows installer looks for the old Tauri build's uninstall entry (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\Riftnet`) and runs its uninstaller silently, so users end up with one Riftnet. Tauri installs don't auto-update to Electron: users install the new build once. Keep the `tauri://` CORS origins until those installs are gone.
+
+### Build an MSIX for Microsoft Store
+
+The **Build MSIX** workflow produces a Windows x64 package as the `riftnet-windows-x64-msix` Actions artifact. It runs when its workflow or packaging script changes and can also be started manually after it reaches the default branch. It does not publish to the Store.
+
+1. Reserve Riftnet in [Partner Center](https://partner.microsoft.com/dashboard) and open **Product management → Product identity**.
+2. Set the repository Actions variables `STORE_IDENTITY_NAME`, `STORE_PUBLISHER`, and `STORE_PUBLISHER_DISPLAY_NAME` to the exact `Package/Identity/Name`, `Package/Identity/Publisher`, and `Package/Properties/PublisherDisplayName` values. Without all three values, the workflow builds with a temporary development identity. A partially configured identity fails the build.
+3. Run **Build MSIX**. The package adds one to the app's major version and appends `.0`, so app `0.0.2` becomes package `1.0.2.0`. This preserves version order and meets the Store's requirement for a nonzero major version. Increase the app version before submitting subsequent Store updates.
+4. Download the artifact. Check `BUILD.txt`, the extracted `AppxManifest.xml`, and the `.sha256` checksum. A temporary identity must be replaced by rebuilding before submission.
+5. Upload the unsigned `.msix` to the Store submission. Microsoft signs MSIX packages after certification. This unsigned artifact is not a standalone installer.
+
+The MSIX targets Windows 11. It packages the unpacked Electron app and has no update feed, so Riftnet's GitHub updater stays off. Store installations receive Store updates.
+
+On Windows with the Windows SDK installed, reproduce the build from the repository root:
+
+```powershell
+$env:VITE_API_HTTP = 'https://api.riftnet.app'
+$env:VITE_API_WS = 'wss://api.riftnet.app/ws'
+$env:VITE_DESKTOP_UPDATES = '0'
+pnpm install --frozen-lockfile
+pnpm --filter client build
+node client/native/build.mjs --release
+node client/electron/build.mjs
+pnpm --filter client exec electron-builder --win dir --publish never
+./tools/release/msix.ps1
+```
+
+MakeAppx validates the manifest and package. The script unpacks the result and compares the executable with the original build. Before publishing, test installation, launch, login, microphone, camera, screen sharing, and a Store update on Windows. The `runFullTrust` capability needs an explanation during Store submission because Riftnet runs as a desktop application.
+
+## 6. Landing site (riftnet.app)
+
+`site/` is a static page on Cloudflare Workers. Cloudflare's Git integration (Workers Builds) builds and deploys it; there is no GitHub Action. `site/wrangler.jsonc` attaches it to `riftnet.app` and `www.riftnet.app` as custom domains, so neither hostname may have an existing DNS record.
+
+### Set up (once)
+
+In Cloudflare: **Workers & Pages → Create → Import a repository**, pick `IuriGuerreiro/riftnet`, then set:
+
+| Setting | Value |
+| --- | --- |
+| Project name | `riftnet-site` (must match `name` in `wrangler.jsonc`) |
+| Production branch | `prod` |
+| Root directory | leave empty (repository root) |
+| Build command | `pnpm install --frozen-lockfile --filter site && pnpm --filter site build` |
+| Deploy command | `pnpm --filter site exec wrangler deploy` |
+| Build watch paths | include `site/*` and `pnpm-lock.yaml` |
+
+Run everything from the repository root with `--filter site`. Running `pnpm build` at the root builds every package, and `wrangler deploy` refuses to run in a workspace root.
+
+Turn off non-production branch builds, or keep them for preview URLs.
+
+### Deploy
+
+Merge `main` into `prod`. Cloudflare builds and deploys when `site/` changes. To deploy from a laptop: `pnpm --filter site deploy` after `wrangler login`.
+
+### Design preview (retired)
+
+The `design/` mock app was removed after its screens moved into `client/`. Its Cloudflare Worker, `adept-design`, was deployed by hand and may still exist. Check whether anyone still uses its preview, then delete it in the Cloudflare dashboard or with `wrangler delete --name adept-design`.
 
 ## Update / redeploy
 
-- **Server**: pull the `prod` branch, then the same `up -d --build`.
-- **VPS**: repeat step 4 (build image → scp → load → `--force-recreate`).
-- Changing the domain: rebuild `web` and the desktop app (URLs baked in).
+- **API, web and media**: merge `main` into `prod`. The **Deploy** workflow does the rest.
+  Web needs a one-time setup on the main box (see below).
+  The web build reads the `PROD_API_HTTP` and `PROD_API_WS` repository variables.
+- **Desktop app**: see section 5.
+- **Landing site**: merge `main` into `prod`. Cloudflare Workers Builds does the rest.
+- Changing the domain: update `PROD_API_HTTP` and `PROD_API_WS`, then redeploy web and rebuild the desktop app (URLs baked in).
+
+Always pass `--no-deps <service>`. A plain `up -d --build` would replace the
+deployed API with a local build.
+
+### What a deploy does
+
+1. Run CI, then build both images and push them to private GHCR
+   (GitHub's image registry).
+2. Skip if `prod` already has a newer commit. Only one deploy runs at a time.
+3. Join Tailscale with a short-lived OIDC login. No key is stored.
+4. **API**: dump Postgres to `/var/backups/adept` (newest 14 kept), replace only
+   `api`, check the container, then the public `/health`.
+5. **Media**: only if the API deploy passed and the media fingerprint differs from
+   the running container's. The fingerprint (`scripts/media-fingerprint.sh`) covers
+   media code, its shared libs, protos and crates. A restart drops live calls.
+   The check is `/ready`, which does a real NATS round trip.
+6. If a check fails, put the old image back and fail the run.
+
+**Migrations are not undone.** The old API starts on the newer database, so every
+migration must work with the previous API version. Add columns first, remove them in
+a later release. API images built before this pipeline refuse to start after a newer
+migration, so ship no migration in the first automated deploy.
+
+A changed Compose file or `.env` is not deployed by CI. Run the setup script again, then
+`sudo /opt/adept-deploy/deploy.sh apply`. The workflow warns when the installed files are old.
+
+### Set up automatic deploys (once)
+
+1. **Server**. Use a checkout of this version and the live `.env`:
+
+   ```sh
+   sudo infra/prod/setup-deploy.sh api /path/to/live/infra/prod/.env
+   sudo infra/prod/setup-deploy.sh web /path/to/live/infra/prod/.env
+   ```
+
+   Web installs into `/opt/adept-deploy-web`, so the API setup is untouched.
+
+   The script also sets `ip_nonlocal_bind`, so NATS can start before Tailscale
+   after a reboot. `.env` is used where it is. Keep that folder.
+
+2. **VPS**. From the server checkout, then on the VPS:
+
+   ```sh
+   tar c infra/prod/setup-deploy.sh infra/prod/deploy.sh infra/prod/media/compose.yml infra/prod/media/compose.deploy.yml |
+     ssh root@<vps> 'mkdir -p /root/adept-setup && tar x -C /root/adept-setup'
+   ssh root@<vps> /root/adept-setup/infra/prod/setup-deploy.sh media /opt/discord2/infra/prod/media/.env
+   ```
+
+   Each script creates the `adept-deploy` user. Its only sudo right is running
+   `/opt/adept-deploy/deploy.sh` without arguments.
+
+3. **Tailscale policy**. Merge these in, keep the existing rules and `tests`:
+
+   ```jsonc
+   "tagOwners": { "tag:ci-deploy": ["autogroup:admin"] },
+   "acls": [
+     { "action": "accept", "src": ["tag:ci-deploy"], "dst": ["tag:servers:22", "tag:vps:22"] },
+   ],
+   "ssh": [
+     { "action": "accept", "src": ["tag:ci-deploy"], "dst": ["tag:servers", "tag:vps"], "users": ["adept-deploy"] },
+   ],
+   ```
+
+4. **Tailscale → Settings → Trust credentials → OpenID Connect → GitHub**:
+   - Scope **Auth Keys: Write**, tag `tag:ci-deploy`.
+   - Subject: `repo:IuriGuerreiro@128285759/riftnet@1456372594:ref:refs/heads/prod`
+   - Claim `workflow_ref`: `IuriGuerreiro/riftnet/.github/workflows/deploy.yml@refs/heads/prod`
+
+5. **GitHub repository variables**:
+
+   | Variable | Value |
+   |---|---|
+   | `PROD_TAILSCALE_CLIENT_ID` | from the credential |
+   | `PROD_TAILSCALE_AUDIENCE` | from the credential |
+   | `PROD_API_DEPLOY_HOST` | server's Tailscale name |
+   | `PROD_MEDIA_DEPLOY_HOST` | VPS's Tailscale name or IP |
+
+### Roll back by hand
+
+On the machine. The next push to `prod` deploys the new version again.
+
+```sh
+sudo /opt/adept-deploy/deploy.sh rollback
+sudo cat /opt/adept-deploy/last-deploy.log     # what the last run did
+```
 
 ## Troubleshooting
 
 | Symptom | Cause |
 |---|---|
+| NATS runs but port 4222 is closed after a reboot | Docker dropped its network: `docker network connect discord2-prod_nats discord2-prod-nats-1` |
+| Deploy: `Expected one ... container` | Wrong machine or project, or a hard-killed deploy left an extra `Created` container: remove only that one |
 | NATS logs `authentication error` every minute | VPS runs an old media image, or `NATS_PASSWORD` differs |
 | Media `Connection refused` to NATS | Tailscale down, or policy missing `tag:vps → tag:servers:4222` |
 | `ssh: tailnet policy does not permit you` | `ssh` section of the Tailscale policy is missing the rule |
-| Zitadel unhealthy on first boot | Half-finished setup: `down -v` (wipes data!) and start again |
 | api `signing key not found` | `secrets-init` didn't run; check its logs |

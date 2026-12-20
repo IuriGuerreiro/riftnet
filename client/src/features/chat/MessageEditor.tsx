@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export function MessageEditor({
   initial,
@@ -9,32 +9,55 @@ export function MessageEditor({
   onSave: (text: string) => void;
   onCancel: () => void;
 }) {
-  const [draft, setDraft] = useState(initial);
+  const [text, setText] = useState(initial);
+  const ref = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.setSelectionRange(el.value.length, el.value.length);
+  }, []);
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${el.scrollHeight}px`;
+  }, [text]);
+
   return (
-    <div className="space-y-1 py-1">
+    <div className="my-1">
       <textarea
-        autoFocus
-        value={draft}
+        ref={ref}
+        rows={1}
+        value={text}
         maxLength={4000}
-        rows={Math.min(8, draft.split("\n").length)}
-        onChange={(e) => setDraft(e.target.value)}
+        aria-label="Edit message"
+        onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && !e.shiftKey) {
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === "Escape") {
             e.preventDefault();
-            onSave(draft);
-          } else if (e.key === "Escape") {
             onCancel();
+          } else if (e.key === "Enter" && !e.shiftKey) {
+            e.preventDefault();
+            onSave(text);
           }
         }}
-        className="w-full resize-none rounded-control bg-surface-3 px-3 py-2 text-sm text-fg outline-none"
+        className="max-h-64 w-full resize-none rounded-lg border border-brand/50 bg-surface-2 px-3 py-2 text-[15px] leading-relaxed outline-none focus:ring-2 focus:ring-brand/30"
       />
-      <p className="text-xs text-fg-subtle">
-        Escape to{" "}
-        <button type="button" onClick={onCancel} className="text-brand hover:underline">
+      <p className="mt-1 text-xs text-muted-foreground">
+        Esc to{" "}
+        <button type="button" onClick={onCancel} className="text-brand-text hover:underline">
           cancel
         </button>{" "}
         · Enter to{" "}
-        <button type="button" onClick={() => onSave(draft)} className="text-brand hover:underline">
+        <button
+          type="button"
+          onClick={() => onSave(text)}
+          className="text-brand-text hover:underline"
+        >
           save
         </button>
       </p>

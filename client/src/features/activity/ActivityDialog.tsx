@@ -1,6 +1,8 @@
+import { useMutation } from "@tanstack/react-query";
 import { useId, useState } from "react";
 
-import { Button, ErrorText, Input, Modal } from "../../components/ui";
+import { Button, ErrorText, Input, Modal } from "@/components/form";
+
 import { useActivity } from "../../stores/activity";
 import { useConnection } from "../../stores/connection";
 
@@ -9,23 +11,17 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
   const { published, publish } = useActivity();
   const shared = published?.ws === ws ? published.label : "";
   const [label, setLabel] = useState(shared);
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
   const formId = useId();
-
-  async function save(next: string) {
-    if (!ws || busy) return;
-    setBusy(true);
-    setError(null);
-    try {
-      await publish(ws, next);
-      onClose();
-    } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't update your activity");
-    } finally {
-      setBusy(false);
-    }
-  }
+  const save = useMutation({
+    networkMode: "always",
+    mutationFn: ({ client, next }: { client: NonNullable<typeof ws>; next: string }) =>
+      publish(client, next),
+    onSuccess: onClose,
+  });
+  const busy = save.isPending;
+  const submit = (next: string) => {
+    if (ws && !busy) save.mutate({ client: ws, next });
+  };
 
   return (
     <Modal
@@ -39,7 +35,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
               variant="ghost"
               className="mr-auto text-danger"
               disabled={!ws || busy}
-              onClick={() => void save("")}
+              onClick={() => submit("")}
             >
               Stop sharing
             </Button>
@@ -58,7 +54,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (label.trim()) void save(label.trim());
+          if (label.trim()) submit(label.trim());
         }}
       >
         <Input
@@ -71,7 +67,7 @@ export function ActivityDialog({ onClose }: { onClose: () => void }) {
           onChange={(e) => setLabel(e.target.value)}
           hint="Only your friends can see this. It changes to Streaming while you share your screen."
         />
-        <ErrorText error={error} />
+        <ErrorText error={save.error} />
       </form>
     </Modal>
   );

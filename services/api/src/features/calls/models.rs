@@ -1,5 +1,7 @@
 use std::time::Duration;
 
+use super::h264::H264;
+
 pub const RING_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -23,7 +25,9 @@ pub struct Participant {
     pub peer_id: u64,
     pub sharing_screen: bool,
     pub controllable: bool,
+    pub laser: bool,
     pub share_id: i64,
+    pub h264: H264,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -55,6 +59,88 @@ pub enum ControlError {
     NotAllowed,
 }
 
+pub const MAX_WATCH_POSITION_MS: u64 = 48 * 60 * 60 * 1000;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchKind {
+    Load = 1,
+    Play = 2,
+    Pause = 3,
+    Seek = 4,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Watch {
+    pub id: i64,
+    pub video_id: String,
+    pub playing: bool,
+    pub position_ms: u64,
+    pub updated_at_ms: u64,
+    pub started_by: i64,
+    pub actor_id: i64,
+    pub last_action: WatchKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WatchAction {
+    Load { video_id: String, position_ms: u64 },
+    Play { position_ms: u64 },
+    Pause { position_ms: u64 },
+    Seek { position_ms: u64 },
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WatchError {
+    NotJoined,
+    NothingPlaying,
+    BadVideo,
+    LiveSeek,
+    ScreenShared,
+}
+
+pub fn valid_video_id(id: &str) -> bool {
+    if let Some(channel) = id
+        .strip_prefix("twitch:")
+        .or_else(|| id.strip_prefix("kick:"))
+    {
+        let kick = id.starts_with("kick:");
+        return (1..=if kick { 32 } else { 25 }).contains(&channel.len())
+            && channel.bytes().all(|b| {
+                b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_' || (kick && b == b'-')
+            });
+    }
+    if let Some(vod) = id.strip_prefix("twitch-vod:") {
+        return (1..=20).contains(&vod.len()) && vod.bytes().all(|b| b.is_ascii_digit());
+    }
+    id.len() == 11
+        && id
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct P2p {
+    pub requester_id: i64,
+    pub request_id: i64,
+    pub accepted: bool,
+    pub peer_ids: [u64; 2],
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pAction {
+    Request,
+    Accept { request_id: i64 },
+    Decline { request_id: i64 },
+    Stop { request_id: i64 },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum P2pError {
+    NotAvailable,
+    NotAllowed,
+}
+
 #[derive(Debug, Clone)]
 pub struct Call {
     pub revision: u64,
@@ -65,38 +151,42 @@ pub struct Call {
     pub member_ids: Vec<i64>,
     pub participants: Vec<Participant>,
     pub control: Option<Control>,
+    pub watch: Option<Watch>,
+    pub p2p: Option<P2p>,
 }
 
 impl Call {
-    pub fn participant_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self.participants.iter().map(|p| p.user_id).collect();
+    fn user_ids(&self, include: impl Fn(&Participant) -> bool) -> Vec<i64> {
+        let mut ids: Vec<_> = self
+            .participants
+            .iter()
+            .filter(|p| include(p))
+            .map(|p| p.user_id)
+            .collect();
         ids.sort_unstable();
         ids.dedup();
         ids
+    }
+
+    pub fn participant_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|_| true)
     }
 
     pub fn sharing_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen)
     }
 
     pub fn controllable_user_ids(&self) -> Vec<i64> {
-        let mut ids: Vec<i64> = self
-            .participants
-            .iter()
-            .filter(|p| p.sharing_screen && p.controllable)
-            .map(|p| p.user_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
+        self.user_ids(|p| p.sharing_screen && p.controllable)
+    }
+
+    pub fn laser_user_ids(&self) -> Vec<i64> {
+        self.user_ids(|p| p.sharing_screen && p.laser)
+    }
+
+    pub fn h264(&self) -> H264 {
+        let plays = self.participants.iter().map(|p| p.h264);
+        plays.min().unwrap_or_default()
     }
 
     fn joined(&self, user_id: i64, connection_id: u64) -> Option<&Participant> {
@@ -199,6 +289,155 @@ impl Call {
         }
     }
 
+    pub fn apply_watch(
+        &mut self,
+        me: i64,
+        connection_id: u64,
+        action: WatchAction,
+        id: i64,
+        now_ms: u64,
+    ) -> Result<(), WatchError> {
+        if self.joined(me, connection_id).is_none() {
+            return Err(WatchError::NotJoined);
+        }
+        let (kind, position_ms) = match action {
+            WatchAction::Stop => {
+                return match self.watch.take() {
+                    Some(_) => Ok(()),
+                    None => Err(WatchError::NothingPlaying),
+                };
+            }
+            WatchAction::Load {
+                video_id,
+                position_ms,
+            } => {
+                if !valid_video_id(&video_id) {
+                    return Err(WatchError::BadVideo);
+                }
+                let live = video_id.starts_with("twitch:") || video_id.starts_with("kick:");
+                if self.participants.iter().any(|p| p.sharing_screen) {
+                    return Err(WatchError::ScreenShared);
+                }
+                self.watch = Some(Watch {
+                    id,
+                    video_id,
+                    playing: true,
+                    position_ms: if live {
+                        0
+                    } else {
+                        position_ms.min(MAX_WATCH_POSITION_MS)
+                    },
+                    updated_at_ms: now_ms,
+                    started_by: me,
+                    actor_id: me,
+                    last_action: WatchKind::Load,
+                });
+                return Ok(());
+            }
+            WatchAction::Play { position_ms } => (WatchKind::Play, position_ms),
+            WatchAction::Pause { position_ms } => (WatchKind::Pause, position_ms),
+            WatchAction::Seek { position_ms } => (WatchKind::Seek, position_ms),
+        };
+        let w = self.watch.as_mut().ok_or(WatchError::NothingPlaying)?;
+        let live = w.video_id.starts_with("twitch:") || w.video_id.starts_with("kick:");
+        if live && kind == WatchKind::Seek {
+            return Err(WatchError::LiveSeek);
+        }
+        match kind {
+            WatchKind::Play => w.playing = true,
+            WatchKind::Pause => w.playing = false,
+            _ => {}
+        }
+        w.id = id;
+        w.position_ms = if live {
+            0
+        } else {
+            position_ms.min(MAX_WATCH_POSITION_MS)
+        };
+        w.updated_at_ms = now_ms;
+        w.actor_id = me;
+        w.last_action = kind;
+        Ok(())
+    }
+
+    pub fn apply_p2p(
+        &mut self,
+        me: i64,
+        connection_id: u64,
+        action: P2pAction,
+        new_id: i64,
+    ) -> Result<(), P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        match action {
+            P2pAction::Request => {
+                let [a, b] = self.participants.as_slice() else {
+                    return Err(P2pError::NotAvailable);
+                };
+                if self.member_ids.len() != 2 || self.state != CallState::Active {
+                    return Err(P2pError::NotAvailable);
+                }
+                let peer_ids = [a.peer_id, b.peer_id];
+                match self.p2p.as_mut() {
+                    Some(p) => p.accepted |= p.requester_id != me,
+                    None => {
+                        self.p2p = Some(P2p {
+                            requester_id: me,
+                            request_id: new_id,
+                            accepted: false,
+                            peer_ids,
+                        });
+                    }
+                }
+                Ok(())
+            }
+            P2pAction::Accept { request_id } => match self.p2p.as_mut() {
+                Some(p) if p.request_id == request_id && p.requester_id != me => {
+                    p.accepted = true;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Decline { request_id } => match self.p2p {
+                Some(p) if p.request_id == request_id && p.requester_id != me && !p.accepted => {
+                    self.p2p = None;
+                    Ok(())
+                }
+                _ => Err(P2pError::NotAllowed),
+            },
+            P2pAction::Stop { request_id } => {
+                self.p2p = self.p2p.filter(|p| p.request_id != request_id);
+                Ok(())
+            }
+        }
+    }
+
+    pub fn p2p_partner(
+        &self,
+        me: i64,
+        connection_id: u64,
+        request_id: i64,
+    ) -> Result<i64, P2pError> {
+        self.joined(me, connection_id)
+            .ok_or(P2pError::NotAvailable)?;
+        self.p2p
+            .filter(|p| p.accepted && p.request_id == request_id)
+            .ok_or(P2pError::NotAllowed)?;
+        self.participants
+            .iter()
+            .map(|p| p.user_id)
+            .find(|id| *id != me)
+            .ok_or(P2pError::NotAvailable)
+    }
+
+    pub fn settle(&mut self) {
+        self.settle_control();
+        let peers: Vec<u64> = self.participants.iter().map(|p| p.peer_id).collect();
+        self.p2p = self
+            .p2p
+            .filter(|p| peers.len() == 2 && p.peer_ids.iter().all(|id| peers.contains(id)));
+    }
+
     pub fn settle_control(&mut self) -> bool {
         let Some(c) = self.control else {
             return false;
@@ -243,7 +482,9 @@ mod tests {
             peer_id: user_id as u64 * 100,
             sharing_screen: sharing,
             controllable: sharing,
+            laser: sharing,
             share_id: if sharing { 7 } else { 0 },
+            h264: H264::High,
         }
     }
 
@@ -257,7 +498,235 @@ mod tests {
             member_ids: vec![HOST, VIEWER, OTHER],
             participants: vec![participant(HOST, true), participant(VIEWER, false)],
             control: None,
+            watch: None,
+            p2p: None,
         }
+    }
+
+    const VIDEO: &str = "dQw4w9WgXcQ";
+
+    fn watch_call() -> Call {
+        let mut c = call();
+        c.participants[0].sharing_screen = false;
+        c
+    }
+
+    fn load(c: &mut Call, by: i64) -> Result<(), WatchError> {
+        c.apply_watch(
+            by,
+            by as u64 * 10,
+            WatchAction::Load {
+                video_id: VIDEO.into(),
+                position_ms: 0,
+            },
+            1,
+            1_000,
+        )
+    }
+
+    #[test]
+    fn video_ids_are_validated() {
+        assert!(valid_video_id(VIDEO));
+        assert!(valid_video_id("a-b_c123456"));
+        for bad in ["", "short", "dQw4w9WgXcQx", "dQw4w9WgX/Q", "https://you"] {
+            assert!(!valid_video_id(bad), "{bad}");
+        }
+        let mut c = watch_call();
+        assert_eq!(
+            c.apply_watch(
+                HOST,
+                HOST_CONN,
+                WatchAction::Load {
+                    video_id: "javascript:".into(),
+                    position_ms: 0
+                },
+                1,
+                0
+            ),
+            Err(WatchError::BadVideo)
+        );
+        assert_eq!(c.watch, None);
+    }
+
+    #[test]
+    fn streams_allow_shared_pause_but_only_recordings_allow_seek() {
+        for bad in [
+            "kick:",
+            "kick:../foo",
+            "twitch:abc?x",
+            "twitch-vod:abc",
+            "twitch:foo-bar",
+            "twitch:abcdefghijklmnopqrstuvwxyz",
+        ] {
+            assert!(!valid_video_id(bad));
+        }
+        for source in ["kick:a-b", "twitch:abc_123", "twitch-vod:123"] {
+            let mut c = watch_call();
+            let mut apply = |action| {
+                c.apply_watch(HOST, HOST_CONN, action, 1, 1000)?;
+                Ok(c.watch.clone().unwrap())
+            };
+            let live = source != "twitch-vod:123";
+            let w = apply(WatchAction::Load {
+                video_id: source.into(),
+                position_ms: 5000,
+            })
+            .unwrap();
+            assert_eq!(w.position_ms, if live { 0 } else { 5000 });
+            let paused = apply(WatchAction::Pause { position_ms: 6000 }).unwrap();
+            assert!(!paused.playing);
+            assert_eq!(paused.position_ms, if live { 0 } else { 6000 });
+            let seek = apply(WatchAction::Seek { position_ms: 3000 });
+            if live {
+                assert_eq!(seek, Err(WatchError::LiveSeek));
+            } else {
+                assert_eq!(seek.unwrap().position_ms, 3000);
+            }
+            assert!(apply(WatchAction::Play { position_ms: 0 }).unwrap().playing);
+        }
+    }
+
+    #[test]
+    fn any_participant_controls_playback() {
+        let mut c = watch_call();
+        load(&mut c, HOST).unwrap();
+        let w = c.watch.clone().unwrap();
+        assert!(w.playing);
+        assert_eq!((w.started_by, w.actor_id), (HOST, HOST));
+
+        c.apply_watch(
+            VIEWER,
+            VIEWER_CONN,
+            WatchAction::Pause { position_ms: 5_000 },
+            2,
+            6_000,
+        )
+        .unwrap();
+        let w = c.watch.clone().unwrap();
+        assert!(!w.playing);
+        assert_eq!((w.id, w.position_ms, w.updated_at_ms), (2, 5_000, 6_000));
+        assert_eq!((w.started_by, w.actor_id), (HOST, VIEWER));
+        assert_eq!(w.last_action, WatchKind::Pause);
+
+        c.apply_watch(
+            HOST,
+            HOST_CONN,
+            WatchAction::Seek {
+                position_ms: 60_000,
+            },
+            3,
+            7_000,
+        )
+        .unwrap();
+        let w = c.watch.clone().unwrap();
+        assert!(!w.playing, "seek keeps the paused state");
+        assert_eq!(w.position_ms, 60_000);
+
+        c.apply_watch(
+            VIEWER,
+            VIEWER_CONN,
+            WatchAction::Play {
+                position_ms: 60_000,
+            },
+            4,
+            8_000,
+        )
+        .unwrap();
+        assert!(c.watch.as_ref().unwrap().playing);
+
+        c.apply_watch(VIEWER, VIEWER_CONN, WatchAction::Stop, 5, 9_000)
+            .unwrap();
+        assert_eq!(c.watch, None);
+    }
+
+    #[test]
+    fn switching_replaces_the_only_video_for_the_call() {
+        let mut c = watch_call();
+        load(&mut c, HOST).unwrap();
+        c.apply_watch(
+            VIEWER,
+            VIEWER_CONN,
+            WatchAction::Load {
+                video_id: "twitch:example".into(),
+                position_ms: 0,
+            },
+            2,
+            2000,
+        )
+        .unwrap();
+        assert_eq!(c.watch.as_ref().unwrap().video_id, "twitch:example");
+        c.apply_watch(HOST, HOST_CONN, WatchAction::Stop, 3, 3000)
+            .unwrap();
+        assert!(c.watch.is_none());
+    }
+
+    #[test]
+    fn watch_needs_a_joined_connection() {
+        let mut c = watch_call();
+        assert_eq!(
+            c.apply_watch(
+                OTHER,
+                30,
+                WatchAction::Load {
+                    video_id: VIDEO.into(),
+                    position_ms: 0
+                },
+                1,
+                0
+            ),
+            Err(WatchError::NotJoined)
+        );
+        assert_eq!(
+            c.apply_watch(
+                VIEWER,
+                VIEWER_CONN + 1,
+                WatchAction::Play { position_ms: 0 },
+                1,
+                0
+            ),
+            Err(WatchError::NotJoined),
+            "second login of a participant"
+        );
+    }
+
+    #[test]
+    fn play_pause_seek_stop_need_a_video() {
+        let mut c = watch_call();
+        for action in [
+            WatchAction::Play { position_ms: 0 },
+            WatchAction::Pause { position_ms: 0 },
+            WatchAction::Seek { position_ms: 0 },
+            WatchAction::Stop,
+        ] {
+            assert_eq!(
+                c.apply_watch(HOST, HOST_CONN, action, 1, 0),
+                Err(WatchError::NothingPlaying)
+            );
+        }
+    }
+
+    #[test]
+    fn cannot_watch_while_someone_shares() {
+        let mut c = call();
+        assert_eq!(load(&mut c, VIEWER), Err(WatchError::ScreenShared));
+        assert_eq!(c.watch, None);
+    }
+
+    #[test]
+    fn positions_are_clamped() {
+        let mut c = watch_call();
+        load(&mut c, HOST).unwrap();
+        c.apply_watch(
+            HOST,
+            HOST_CONN,
+            WatchAction::Seek {
+                position_ms: u64::MAX,
+            },
+            2,
+            0,
+        )
+        .unwrap();
+        assert_eq!(c.watch.unwrap().position_ms, MAX_WATCH_POSITION_MS);
     }
 
     fn request(c: &mut Call) -> Result<(), ControlError> {
@@ -279,6 +748,19 @@ mod tests {
             },
             id,
         )
+    }
+
+    #[test]
+    fn h264_is_what_everyone_plays() {
+        let mut c = call();
+        assert_eq!(c.h264(), H264::High);
+        c.participants[1].h264 = H264::Main;
+        assert_eq!(c.h264(), H264::Main);
+        c.participants.push(participant(OTHER, false));
+        c.participants[2].h264 = H264::None;
+        assert_eq!(c.h264(), H264::None);
+        c.participants.clear();
+        assert_eq!(c.h264(), H264::None);
     }
 
     #[test]

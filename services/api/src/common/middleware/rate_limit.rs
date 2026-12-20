@@ -1,12 +1,11 @@
-use std::collections::HashMap;
-use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use crate::common::error::ApiError;
+use crate::common::window::Windows;
 
 #[derive(Default)]
 pub struct RateLimiter {
-    windows: Mutex<HashMap<String, (Instant, u32)>>,
+    windows: Windows<String>,
     disabled: bool,
 }
 
@@ -18,54 +17,41 @@ impl RateLimiter {
         }
     }
 
+    pub fn per_minute(&self, rule: &str, user_id: i64, limit: u32) -> Result<(), ApiError> {
+        self.check_for(rule, user_id, limit, Duration::from_secs(60))
+    }
+
+    pub fn check_for(
+        &self,
+        rule: &str,
+        subject: impl std::fmt::Display,
+        limit: u32,
+        window: Duration,
+    ) -> Result<(), ApiError> {
+        self.check(&format!("{rule}:{subject}"), limit, window)
+    }
+
     pub fn check(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
-        if self.disabled {
+        if self.disabled || self.windows.hit(key.to_string(), Instant::now(), window) <= limit {
             return Ok(());
         }
-        let mut windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        let now = Instant::now();
-
-        if windows.len() > 10_000 {
-            windows.retain(|_, (start, _)| now.duration_since(*start) < window);
-        }
-
-        let entry = windows.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= window {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
-        if entry.1 > limit {
-            limited(key);
-            return Err(ApiError::TooManyRequests);
-        }
-        Ok(())
+        limited(key);
+        Err(ApiError::TooManyRequests)
     }
 
     pub fn ensure_below(&self, key: &str, limit: u32, window: Duration) -> Result<(), ApiError> {
-        if self.disabled {
+        let count = self.windows.count(key, Instant::now(), window);
+        if self.disabled || count == 0 || count < limit {
             return Ok(());
         }
-        let windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        match windows.get(key) {
-            Some((start, count)) if start.elapsed() < window && *count >= limit => {
-                limited(key);
-                Err(ApiError::TooManyRequests)
-            }
-            _ => Ok(()),
-        }
+        limited(key);
+        Err(ApiError::TooManyRequests)
     }
 
     pub fn record(&self, key: &str, window: Duration) {
-        if self.disabled {
-            return;
+        if !self.disabled {
+            self.windows.hit(key.to_string(), Instant::now(), window);
         }
-        let mut windows = self.windows.lock().expect("rate limiter mutex poisoned");
-        let now = Instant::now();
-        let entry = windows.entry(key.to_string()).or_insert((now, 0));
-        if now.duration_since(entry.0) >= window {
-            *entry = (now, 0);
-        }
-        entry.1 += 1;
     }
 }
 
@@ -122,5 +108,14 @@ mod tests {
         limiter.record("fail", w);
         limiter.record("fail", w);
         assert!(limiter.ensure_below("fail", 2, w).is_err());
+    }
+
+    #[test]
+    fn ensure_below_zero_allows_keys_never_recorded() {
+        let limiter = RateLimiter::default();
+        let w = Duration::from_secs(60);
+        assert!(limiter.ensure_below("fresh", 0, w).is_ok());
+        limiter.record("fresh", w);
+        assert!(limiter.ensure_below("fresh", 0, w).is_err());
     }
 }

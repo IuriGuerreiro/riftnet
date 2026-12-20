@@ -1,8 +1,8 @@
 # Observability
 
-Logs, traces and metrics from every Rust service. Locally they go to
-**SigNoz** (runs outside this repo). Off by default: with no
-`OTEL_EXPORTER_OTLP_ENDPOINT`, services only log to stdout.
+## In plain terms
+
+Every Rust service (`api` and `media`) records structured logs, request traces, and Prometheus metrics so developers can see how fast requests run and debug errors without ever logging passwords or tokens. By default, services log to stdout and expose `/metrics`. Setting `OTEL_EXPORTER_OTLP_ENDPOINT` turns on OpenTelemetry export to SigNoz (or any OTLP collector).
 
 ## How it flows
 
@@ -21,11 +21,11 @@ Setup lives in `libs/common/src/telemetry.rs`:
   `METHOD /route` with `http.request.method`, `http.route`,
   `http.response.status_code` (duration = span length).
 - **Span tree** (e.g. a login):
-  `POST /auth/login` → `auth.login` → `zitadel verify_password`, `db SELECT users`,
+  `POST /auth/login` → `auth.login` → `password verify`, `db SELECT users`,
   `db INSERT devices`, `db INSERT refresh_tokens`.
   - Request span: `error.code` (e.g. `invalid_credentials`), `user.id`, `device.id`.
   - Service spans: `outcome` (same values as the metrics), `user.id`, `device.id`.
-  - DB spans: `db.system`, `db.operation`, `db.collection.name`. Zitadel spans: `zitadel.status`, `outcome`.
+  - DB spans: `db.system`, `db.operation`, `db.collection.name`. Password spans: `outcome`.
   - All spans use `skip_all`: function arguments (passwords, tokens) are never recorded.
 - **Metrics:** the `metrics` crate feeds two places: the Prometheus `/metrics`
   endpoint (always) and OTLP (when enabled).
@@ -193,7 +193,7 @@ and stops exporting.
 
 Nothing exported may contain passwords, tokens, or the `Authorization` header.
 
-- Spans record method, route, status, error code and internal ids only. No headers, bodies, query strings, emails or error messages from Zitadel (they can echo input).
+- Spans record method, route, status, error code and internal ids only. No headers, bodies, query strings, emails or passwords.
 - New `#[tracing::instrument]` must use `skip_all` and add fields explicitly.
 - Request types holding secrets implement `Debug` as `<redacted>`.
 - Never `tracing::info!(?req)` on a request that holds a password or token.

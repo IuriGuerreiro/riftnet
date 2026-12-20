@@ -9,7 +9,7 @@ use protocol::v1;
 
 use super::queries as q;
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::messages::models::{Message, bucket_of};
 
 pub struct ScyllaMessageRepo {
@@ -119,24 +119,20 @@ pub(super) fn attachment_blobs(m: &Message) -> Option<Vec<Vec<u8>>> {
 #[async_trait::async_trait]
 impl super::message_repo::ChannelMessageRepo for ScyllaMessageRepo {
     async fn insert_channel_message(&self, message: &Message) -> Result<bool, RepoError> {
-        let rows = self
-            .session
-            .execute_unpaged(
-                &self.insert_channel_message,
-                (
-                    message.conversation_id,
-                    bucket_of(message.id),
-                    message.id,
-                    message.seq,
-                    message.author_id,
-                    &message.content,
-                    message.encryption,
-                ),
-            )
-            .await
-            .context("insert channel message")?
-            .into_rows_result()
-            .context("insert channel message")?;
-        Ok(lwt_applied(&rows).context("insert channel message")?)
+        Ok(db::apply(
+            &self.session,
+            &self.insert_channel_message,
+            (
+                message.conversation_id,
+                bucket_of(message.id),
+                message.id,
+                message.seq,
+                message.author_id,
+                &message.content,
+                message.encryption,
+            ),
+        )
+        .await
+        .context("insert channel message")?)
     }
 }

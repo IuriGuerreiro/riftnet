@@ -2,8 +2,9 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { z } from "zod";
 
-import { Button, ErrorText, Modal } from "../components/ui";
-import { platform } from "../platform";
+import { Button, ErrorText, Modal } from "@/components/form";
+
+import { invoke } from "../platform/desktop";
 import { useCalls } from "../stores/calls";
 import { padState } from "./padState";
 
@@ -14,32 +15,26 @@ const statusSchema = z.object({
 const installSchema = z.enum(["ready", "declined", "restart_needed"]);
 const reportSchema = z.object({
   slots: z.array(z.number()),
-  median_ms: z.number(),
-  worst_ms: z.number(),
+  medianMs: z.number(),
+  worstMs: z.number(),
 });
-
-async function run(cmd: string): Promise<unknown> {
-  const { invoke } = await import("@tauri-apps/api/core");
-  return invoke<unknown>(cmd);
-}
 
 export function ControllerSetup() {
   const [asking, setAsking] = useState(false);
   const inCall = useCalls((s) => s.current !== null || s.incoming !== null);
   const status = useQuery({
-    queryKey: ["pad-status"],
-    enabled: platform.kind === "desktop",
-    queryFn: async () => statusSchema.parse(await run("pad_status")),
+    queryKey: ["controllers"],
+    queryFn: async () => statusSchema.parse(await invoke("controllers_status")),
   });
   const install = useMutation({
-    mutationFn: async () => installSchema.parse(await run("pad_install")),
+    mutationFn: async () => installSchema.parse(await invoke("controllers_install")),
     onSuccess: async (result) => {
       await status.refetch();
       if (result !== "restart_needed") setAsking(false);
     },
   });
   const test = useMutation({
-    mutationFn: async () => reportSchema.parse(await run("pad_test")),
+    mutationFn: async () => reportSchema.parse(await invoke("controllers_test")),
   });
 
   const state = padState(status.data);
@@ -49,7 +44,8 @@ export function ControllerSetup() {
   };
 
   return (
-    <section aria-label="Controller support" className="space-y-2">
+    <section className="space-y-3 border-t border-border pt-4">
+      <h3 className="font-semibold">Controllers</h3>
       <div className="flex flex-wrap items-center gap-2">
         {state === "missing" ? (
           <Button
@@ -72,10 +68,10 @@ export function ControllerSetup() {
             {test.isPending ? "Testing…" : "Test controllers"}
           </Button>
         )}
-        <span role="status" className="text-xs text-fg-muted">
+        <span role="status" className="text-xs text-muted-foreground">
           {state === "ready" && inCall && "Leave your call to test controllers."}
           {test.data &&
-            `Works: slots ${test.data.slots.map((s) => s + 1).join(" and ")}, ${test.data.median_ms.toFixed(1)} ms typical, ${test.data.worst_ms.toFixed(1)} ms worst.`}
+            `Works: slots ${test.data.slots.map((s) => s + 1).join(" and ")}, ${test.data.medianMs.toFixed(1)} ms typical, ${test.data.worstMs.toFixed(1)} ms worst.`}
         </span>
       </div>
       <ErrorText error={status.error ?? test.error} />
@@ -110,8 +106,8 @@ export function ControllerSetup() {
         ) : (
           <div className="space-y-3 text-sm">
             <p>
-              To give friends virtual controllers, Adept needs <b>ViGEmBus</b>, a free, open source
-              driver. It’s retired, so it won’t get updates.
+              To give friends virtual controllers, Riftnet needs <b>ViGEmBus</b>, a free, open
+              source driver. It’s retired, so it won’t get updates.
             </p>
             <p>Windows will ask for permission. Only the driver is installed, nothing else.</p>
             <p className="flex gap-3">
