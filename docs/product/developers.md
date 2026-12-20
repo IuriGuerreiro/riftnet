@@ -2,7 +2,7 @@
 
 ## In plain terms
 
-**What ships today:** The API includes basic endpoints for creating bot accounts, managing bot API keys, and looking up bot identity (`GET/POST /bots`, `GET/POST /bots/{bot_id}/keys`, `DELETE /bots/{bot_id}/keys/{key_id}`, `GET /bot/me` in [services/api/src/features/bots/mod.rs](../../services/api/src/features/bots/mod.rs)). You can manage bots and keys in **Settings → Developers → Bots**. Every bot is also a user (`users.is_bot`), with the same ID, and its name is the user's display name. Owners can add a bot to servers they own (`PUT/DELETE /bots/{bot_id}/servers/{server_id}`).
+**What ships today:** The API includes basic endpoints for creating bot accounts, managing bot API keys, and looking up bot identity (`GET/POST /bots`, `GET/POST /bots/{bot_id}/keys`, `DELETE /bots/{bot_id}/keys/{key_id}`, `GET /bot/me` in [services/api/src/features/bots/mod.rs](../../services/api/src/features/bots/mod.rs)). You can manage bots and keys in **Settings → Developers → Bots** (see the [bots guide](../features/bots.md) for screenshots). Every bot is also a user (`users.is_bot`), with the same ID, and its name is the user's display name. Owners can add a bot to servers they own (`PUT/DELETE /bots/{bot_id}/servers/{server_id}`).
 
 **Bot connection:** A bot signs in to the normal WebSocket (`/ws`) by sending its API key as the access token. It receives messages from every channel it can see, and can only ping, send channel messages, and read channel history. Anything else answers `not_for_bots`. Over HTTP a key opens `GET /bot/me`, `GET /bot/servers`, and `GET /bot/servers/{server_id}/channels`. Revoking a key disconnects the bot right away.
 
