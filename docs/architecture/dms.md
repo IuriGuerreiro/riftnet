@@ -73,7 +73,7 @@ sequenceDiagram
 
 - **Sorting:** `conversations.last_message_at` updates atomically when a new message takes its `seq` (edits and deletes do not bump it). `list_conversations` sorts newest first in the API (up to 200 conversations per user).
 - **Unread state:** `mark_read` moves `read_states.last_read_seq` forward only and clamps to `last_seq`.
-- **Unread count:** Counted from real messages after `last_read_seq` (ignoring edit/delete seqs), capped at 10 (displayed as `9+`).
+- **Unread count:** Counted from real messages after `last_read_seq` (ignoring edit/delete seqs), capped at 10.
 - **Privacy:** Read state is only returned to its owner and pushed only to the owner's own sockets. No "seen" status is exposed to other users.
 
 ### Idempotent retries
