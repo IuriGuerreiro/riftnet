@@ -58,7 +58,7 @@ Every doc in this folder starts with a plain-English summary of how things work 
 | [product/mvp.md](product/mvp.md) | Original MVP scope and build order | Historical reference |
 | [product/tiers-and-costs.md](product/tiers-and-costs.md) | Planned free vs paid tiers and cost estimates | Estimates |
 | [product/monetization.md](product/monetization.md) | Revenue ideas | Brainstorm |
-| [product/developers.md](product/developers.md) | Current bot endpoints vs future SDKs and plugins | Ideas |
+| [product/developers.md](product/developers.md) | Bots and the TypeScript SDK today, plus future SDKs and plugins | Partly shipped |
 | [product/brand.md](product/brand.md) | Riftnet brand, tone, and taglines | Active |
 | [brand/README.md](brand/README.md) | Logo files, colors, and animation assets | Reference |
 

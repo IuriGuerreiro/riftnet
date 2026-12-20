@@ -252,6 +252,12 @@ impl Http {
             .bearer_auth(&user.token)
     }
 
+    pub fn put(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
+        self.client
+            .put(format!("{}{path}", self.base))
+            .bearer_auth(&user.token)
+    }
+
     pub fn delete(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
         self.client
             .delete(format!("{}{path}", self.base))
@@ -371,6 +377,19 @@ impl Client {
                     return Some(found);
                 }
                 self.pushes.push_back(p);
+            }
+        }
+    }
+
+    pub async fn closed(&mut self) -> u16 {
+        loop {
+            match tokio::time::timeout(WAIT, self.ws.next()).await {
+                Ok(Some(Ok(WsMessage::Close(Some(frame))))) => return frame.code.into(),
+                Ok(Some(Ok(_))) => continue,
+                other => panic!(
+                    "{}: expected a close frame, got {other:?}",
+                    self.user.username
+                ),
             }
         }
     }

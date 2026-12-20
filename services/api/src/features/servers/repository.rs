@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use sqlx::PgPool;
 
 use super::models::{
-    ChannelWrite, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
+    Author, ChannelWrite, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
 };
 use crate::common::error::RepoError;
 use crate::sql;
@@ -298,13 +298,14 @@ impl PgServerRepo {
              WHERE c.id = $1 AND m.user_id = $2";
         sql!(&self.pool, scalar_opt, sql, channel_id, user_id)
     }
-    pub async fn author_names(&self, ids: &[i64]) -> Result<HashMap<i64, String>, RepoError> {
+    pub async fn authors(&self, ids: &[i64]) -> Result<HashMap<i64, Author>, RepoError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let sql = "SELECT id, COALESCE(display_name, username, 'Unknown user') FROM users WHERE id = ANY($1)";
-        let names = sql!(&self.pool, all, sql, ids)?;
-        Ok(names.into_iter().collect())
+        let sql = "SELECT id, COALESCE(display_name, username, 'Unknown user') AS name, is_bot
+             FROM users WHERE id = ANY($1)";
+        let authors: Vec<Author> = sql!(&self.pool, all, sql, ids)?;
+        Ok(authors.into_iter().map(|a| (a.id, a)).collect())
     }
     pub async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
         let sql = "SELECT user_id FROM server_members WHERE server_id = $1";
