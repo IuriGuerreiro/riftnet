@@ -38,6 +38,19 @@ export const markdown: MarkdownOptions = {
       }
     });
 
+    md.core.ruler.push("table-labels", ({ tokens }) => {
+      let headings: string[] = [];
+      let column = 0;
+      for (const [index, token] of tokens.entries()) {
+        if (token.type === "thead_open") headings = [];
+        if (token.type === "th_open") headings.push(tokens[index + 1].content);
+        if (token.type === "tr_open") column = 0;
+        if (token.type === "td_open" && headings.length >= 3) {
+          token.attrSet("data-label", headings[column++]);
+        }
+      }
+    });
+
     const { fence } = md.renderer.rules;
     md.renderer.rules.fence = (tokens, index, options, env, self) => {
       const { info, content } = tokens[index];

@@ -11,16 +11,41 @@ import { isPublished, UNPUBLISHED } from "./published";
 const DOCS = new URL("../../docs/", import.meta.url);
 const DOCS_PATH = fileURLToPath(DOCS).replaceAll("\\", "/");
 
-function pagesIn(folder: string) {
-  return readdirSync(new URL(folder, DOCS))
+function sections(folder: string, groups: Record<string, string[]>) {
+  const pages = readdirSync(new URL(folder, DOCS))
     .filter((file) => file.endsWith(".md") && file !== "README.md")
     .map((file) => posix.join(folder, file))
     .filter(isPublished)
     .map((path) => {
       const title = /^# (.+)$/m.exec(readFileSync(new URL(path, DOCS), "utf8"))?.[1];
-      return { text: title ?? basename(path, ".md"), link: `/${path.replace(/\.md$/, "")}` };
+      const slug = basename(path, ".md");
+      return { slug, text: title ?? slug, link: `/${folder}/${slug}` };
     })
     .sort((a, b) => a.text.localeCompare(b.text));
+
+  if (folder === "features")
+    pages.unshift({ slug: "index", text: "Feature map", link: "/features/" });
+  const remaining = new Map(pages.map(({ slug, text, link }) => [slug, { text, link }]));
+  const result = Object.entries(groups).map(([text, slugs]) => {
+    const items = slugs.flatMap((slug) => {
+      const page = remaining.get(slug);
+      remaining.delete(slug);
+      return page ? [page] : [];
+    });
+    return {
+      text,
+      items,
+      collapsed: !slugs.includes("index") && !slugs.includes("bots"),
+    };
+  });
+  if (remaining.size) {
+    result.push({
+      text: folder === "features" ? "More guides" : "More architecture",
+      items: [...remaining.values()],
+      collapsed: false,
+    });
+  }
+  return result;
 }
 
 export default defineConfig({
@@ -50,20 +75,40 @@ export default defineConfig({
       },
     ],
   },
+  transformPageData({ filePath, frontmatter }) {
+    if (filePath === "README.md") {
+      Object.assign(frontmatter, { pageClass: "docs-home", aside: false, next: false });
+    }
+  },
   themeConfig: {
-    siteTitle: "Riftnet Docs",
+    siteTitle: "Riftnet",
+    sidebarMenuLabel: "Browse docs",
     logoLink: { link: "/", target: "_self" },
     nav: [
       { text: "Guides", link: "/features/", activeMatch: "/features/(?!bot)" },
-      { text: "Bots", link: "/features/bot-sdk", activeMatch: "/features/bot" },
-      { text: "How it's built", link: "/architecture/overview", activeMatch: "/architecture/" },
+      { text: "Bots", link: "/features/bots", activeMatch: "/features/bot" },
+      { text: "Architecture", link: "/architecture/overview", activeMatch: "/architecture/" },
     ],
     sidebar: [
-      {
-        text: "Guides",
-        items: [{ text: "Feature map", link: "/features/" }, ...pagesIn("features/")],
-      },
-      { text: "How it's built", items: pagesIn("architecture/") },
+      ...sections("features", {
+        "Get started": ["index", "auth", "profiles", "friends"],
+        "Chat and calls": ["calls", "messaging", "servers", "attachments"],
+        "App settings": ["desktop", "notifications", "safety"],
+        Bots: ["bots", "bot-sdk"],
+      }),
+      ...sections("architecture", {
+        Architecture: [
+          "overview",
+          "tech-stack",
+          "frontend",
+          "backend",
+          "protocol",
+          "identity-auth",
+          "observability",
+        ],
+        "Messaging and media": ["messaging", "dms", "calls", "voice-video", "files"],
+        "User services": ["friends", "presence", "profiles", "user-settings"],
+      }),
     ],
     outline: [2, 3],
     search: { provider: "local" },
