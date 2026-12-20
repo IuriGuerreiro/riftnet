@@ -127,7 +127,10 @@ test("rejects start with a wrong key and does not retry", async () => {
   const wrong = newBot("rift_bot_wrong");
   const connections = vi.fn();
   sockets.on("connection", connections);
-  await expect(wrong.start()).rejects.toMatchObject({ code: "invalid_token" });
+  await expect(wrong.start()).rejects.toMatchObject({
+    code: "invalid_token",
+    message: "This API key is wrong or was revoked",
+  });
   expect(connections).toHaveBeenCalledTimes(1);
   await expect(wrong.send("5", "hi")).rejects.toMatchObject({ code: "stopped" });
 });

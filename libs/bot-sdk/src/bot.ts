@@ -134,8 +134,9 @@ export class Bot extends EventEmitter<BotEvents> {
       const reason = await this.session(run).catch(toRiftnetError);
       if (run.stop.signal.aborted) return;
       if (reason.code === "invalid_token") {
-        this.end(run, reason);
-        if (run.started) this.notify(() => this.emit("error", reason));
+        const error = new RiftnetError(reason.code, "This API key is wrong or was revoked");
+        this.end(run, error);
+        if (run.started) this.notify(() => this.emit("error", error));
         return;
       }
       this.notify(() => this.emit("disconnect", reason));
