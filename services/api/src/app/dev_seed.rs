@@ -1,9 +1,101 @@
 use anyhow::{Context, ensure};
 use common::snowflake::Snowflake;
+use protocol::v1::SendChannelMessage;
 
 use super::AppState;
 use crate::features::auth::passwords::{Passwords, Verdict};
 use crate::features::auth::repository::AuthRepo;
+use crate::features::servers::models::ChannelAccess;
+use crate::features::servers::permissions::Permission::{self, Ban, Kick};
+use crate::features::servers::role_service::NewRole;
+
+const MAYA: usize = 0;
+const LEO: usize = 1;
+const NORA: usize = 2;
+
+struct SeedServer {
+    name: &'static str,
+    owner: usize,
+    roles: &'static [(&'static str, i32, &'static [Permission])],
+    members: &'static [(usize, Option<&'static str>)],
+    channels: &'static [SeedChannel],
+}
+
+struct SeedChannel {
+    name: &'static str,
+    view: &'static [&'static str],
+    post: &'static [&'static str],
+    lines: &'static [(usize, &'static str)],
+}
+
+const SERVERS: [SeedServer; 2] = [
+    SeedServer {
+        name: "Game Night",
+        owner: MAYA,
+        roles: &[("Raider", 0x00f5_9e0b, &[])],
+        members: &[(LEO, Some("Admin")), (NORA, Some("Raider"))],
+        channels: &[
+            SeedChannel {
+                name: "general",
+                view: &["Everyone"],
+                post: &["Everyone"],
+                lines: &[
+                    (MAYA, "Welcome to **Game Night**! Say hi 👋"),
+                    (NORA, "Hi! When do we start?"),
+                    (LEO, "Friday at 8 pm, as always."),
+                ],
+            },
+            SeedChannel {
+                name: "announcements",
+                view: &["Everyone"],
+                post: &[],
+                lines: &[
+                    (MAYA, "Friday's game is the lighthouse map."),
+                    (LEO, "Update your game before Friday, the patch is big."),
+                ],
+            },
+            SeedChannel {
+                name: "staff",
+                view: &[],
+                post: &[],
+                lines: &[
+                    (MAYA, "Should we open a second lobby this week?"),
+                    (LEO, "Let's see how many people show up first."),
+                ],
+            },
+            SeedChannel {
+                name: "raids",
+                view: &["Raider"],
+                post: &["Raider"],
+                lines: &[(NORA, "I can tank tonight."), (LEO, "Great, I'll heal.")],
+            },
+        ],
+    },
+    SeedServer {
+        name: "Study Group",
+        owner: LEO,
+        roles: &[("Moderator", 0x0022_c55e, &[Kick, Ban])],
+        members: &[(MAYA, Some("Moderator")), (NORA, None)],
+        channels: &[
+            SeedChannel {
+                name: "general",
+                view: &["Everyone"],
+                post: &["Everyone"],
+                lines: &[
+                    (LEO, "Share what you're working on here."),
+                    (NORA, "Linear algebra. Send help."),
+                    (MAYA, "I have good notes, I'll send them."),
+                ],
+            },
+            SeedChannel {
+                name: "resources",
+                view: &["Everyone"],
+                post: &["Moderator"],
+                lines: &[(MAYA, "Notes for chapter 3 go here soon.")],
+            },
+        ],
+    },
+];
 
 pub(super) async fn seed(
     state: &AppState,
@@ -100,8 +192,83 @@ pub(super) async fn seed(
                 .await?;
         }
     }
+    seed_servers(state, &users).await?;
     tracing::info!(
         "Development accounts ready: maya@example.test, leo@example.test, nora@example.test"
     );
+    Ok(())
+}
+
+async fn seed_servers(state: &AppState, users: &[(i64, String)]) -> anyhow::Result<()> {
+    for seed in SERVERS {
+        let owner = users[seed.owner].0;
+        let owned = state.servers.list(owner).await?;
+        if owned
+            .iter()
+            .any(|s| s.is_owner && s.server.name == seed.name)
+        {
+            continue;
+        }
+        let created = state.servers.create(owner, seed.name).await?;
+        let server_id = created.server.id;
+        for (name, color, permissions) in seed.roles {
+            let role = NewRole {
+                name: (*name).into(),
+                color: *color,
+                permissions: permissions.to_vec().into(),
+            };
+            state.servers.create_role(owner, server_id, role).await?;
+        }
+        let roles = state.servers.list_roles(owner, server_id).await?;
+        let role_id = |name: &str| {
+            roles
+                .iter()
+                .find(|role| role.name == name)
+                .map(|role| role.id)
+                .with_context(|| format!("seeding role {name}"))
+        };
+
+        let invite = state.servers.invite(owner, server_id).await?;
+        for (member, role) in seed.members {
+            let member = users[*member].0;
+            state.servers.join(member, &invite).await?;
+            if let Some(role) = role {
+                state
+                    .servers
+                    .assign_role(owner, server_id, member, role_id(role)?)
+                    .await?;
+            }
+        }
+
+        for channel in seed.channels {
+            let ids = |names: &[&str]| -> anyhow::Result<Vec<i64>> {
+                names.iter().map(|name| role_id(name)).collect()
+            };
+            let access = ChannelAccess {
+                view_role_ids: ids(channel.view)?,
+                post_role_ids: ids(channel.post)?,
+            };
+            let channel_id = if channel.name == created.default_channel.name {
+                created.default_channel.id
+            } else {
+                state
+                    .servers
+                    .create_channel(owner, server_id, channel.name, Some(access))
+                    .await?
+                    .id
+            };
+            for (i, (author, text)) in channel.lines.iter().enumerate() {
+                let message = SendChannelMessage {
+                    channel_id: channel_id as u64,
+                    text: (*text).into(),
+                    nonce: format!("dev-seed-{i}"),
+                };
+                state
+                    .channel_messages
+                    .send(users[*author].0, message)
+                    .await?;
+            }
+        }
+    }
     Ok(())
 }

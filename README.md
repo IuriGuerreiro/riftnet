@@ -77,10 +77,15 @@ scripts/smoke-auth.sh
 Set `DEV_SEED_PASSWORD` once in your local `.env` and start the API with `cargo run -p api`.
 Choose a unique test password with 8–128 characters, including uppercase, lowercase, a digit and a symbol.
 Sign in with `maya@example.test`, `leo@example.test` or `nora@example.test` using that password.
-Each account starts with two direct chats and three messages per chat.
+Each account starts with two direct chats and three messages per chat, plus two servers:
+
+| Server | Owner | Other members | Channels to try |
+| --- | --- | --- | --- |
+| Game Night | Maya | Leo is an Admin, Nora is a Raider | `#announcements` is read-only, `#staff` is private, `#raids` is for Raiders |
+| Study Group | Leo | Maya is a Moderator who can kick and ban, Nora has no role | `#resources` is read-only except for Moderators |
 
 Seeding runs only in debug builds with `APP_ENV=development` (the local default).
-Use a dedicated development database and Scylla keyspace. Restarts keep existing chat history.
+Use a dedicated development database and Scylla keyspace. Restarts keep existing chats and servers. A server is only created again if its owner no longer has one with that name.
 If credentials or usernames conflict, startup stops without resetting them.
 Unset the variable to disable seeding. The accounts and messages remain available.
 
