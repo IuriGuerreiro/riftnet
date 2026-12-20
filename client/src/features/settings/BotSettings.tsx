@@ -171,11 +171,18 @@ function BotKeys({ bot }: { bot: Bot }) {
       {keys.data && keys.data.length > 0 && (
         <ul className="divide-y divide-white/[0.04] rounded-lg bg-white/[0.02]">
           {[...keys.data].reverse().map((k) => (
-            <KeyRow key={k.id} k={k} onRevoke={() => setRevoking(k)} />
+            <KeyRow
+              key={k.id}
+              k={k}
+              onRevoke={() => {
+                revoke.reset();
+                setRevoking(k);
+              }}
+            />
           ))}
         </ul>
       )}
-      <ErrorText error={keys.error ?? revoke.error} />
+      <ErrorText error={keys.error} />
 
       {naming && (
         <NameDialog
@@ -201,9 +208,11 @@ function BotKeys({ bot }: { bot: Bot }) {
         open={revoking !== null}
         title="Revoke key?"
         confirmLabel="Revoke"
-        danger
+        mutation={revoke}
         onClose={() => setRevoking(null)}
-        onConfirm={() => revoking && revoke.mutate(revoking.id)}
+        onConfirm={() =>
+          revoking && revoke.mutate(revoking.id, { onSuccess: () => setRevoking(null) })
+        }
       >
         Anything using <strong className="text-foreground">{revoking?.name}</strong> will stop
         working right away. This can't be undone.
