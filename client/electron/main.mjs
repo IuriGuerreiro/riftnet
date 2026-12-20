@@ -3,6 +3,7 @@ import { pathToFileURL } from "node:url";
 
 import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
 
+import { controllerCommands, runDriverHelper } from "./controllers.mjs";
 import { firewallCommands } from "./firewall.mjs";
 import { applyGraphicsPreference, graphicsCommands } from "./graphics.mjs";
 import { notificationCommands } from "./notifications.mjs";
@@ -11,6 +12,8 @@ import { screenPicker } from "./screenPicker.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
+
+runDriverHelper();
 
 const DEV_ORIGIN =
   !app.isPackaged && process.env.ELECTRON_DEV_URL ? originOf(process.env.ELECTRON_DEV_URL) : null;
@@ -108,6 +111,7 @@ function registerCommands() {
     ...updaterCommands(emit),
     ...firewallCommands(),
     ...graphicsCommands(),
+    ...controllerCommands(),
     ...picker.commands,
   };
 }

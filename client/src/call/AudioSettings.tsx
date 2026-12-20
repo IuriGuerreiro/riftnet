@@ -12,6 +12,7 @@ import {
   useAudioSettings,
 } from "./audioPreferences";
 import { canSelectOutput, captureMicrophone, type Microphone, routeOutput } from "./callAudio";
+import { ControllerSetup } from "./ControllerSetup";
 import { GraphicsCardSetting } from "./GraphicsCardSetting";
 import { qualities, qualityNames } from "./streamQuality";
 import { type ActiveSuppressor, suppressionNotice, suppressorNames } from "./suppression";
@@ -519,6 +520,7 @@ export function VoiceSettings() {
           </span>
         </label>
       </section>
+      {windowsDesktop && <ControllerSetup />}
       <details className="space-y-3 border-t border-border pt-4">
         <summary className="cursor-pointer font-semibold">Advanced microphone</summary>
         <div className="flex flex-wrap gap-2" aria-label="Microphone presets">

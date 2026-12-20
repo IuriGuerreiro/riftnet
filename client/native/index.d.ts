@@ -56,4 +56,10 @@ export function captureStart(
 export function captureRelease(slot: number): void;
 export function captureStop(): void;
 export function graphicsCards(): string[];
+export function padDriverInstalled(): boolean;
+export function padDriverInstall(
+  helperArgs: string,
+): Promise<"ready" | "declined" | "restart_needed">;
+export function padDriverInstallElevated(): number;
+export function padTest(): Promise<{ slots: number[]; medianMs: number; worstMs: number }>;
 export function corePing(): Buffer;

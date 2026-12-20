@@ -3,6 +3,10 @@ mod keymap;
 mod mapping;
 #[cfg(any(windows, target_os = "linux"))]
 mod os;
+#[cfg(any(windows, test))]
+mod pad;
+#[cfg(windows)]
+pub mod pad_setup;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{

@@ -1,5 +1,7 @@
 #[cfg(windows)]
 pub mod capture;
+#[cfg(windows)]
+pub mod pads;
 pub mod timers;
 pub mod voice;
 

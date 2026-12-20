@@ -120,6 +120,19 @@ Rules enforced in `services/api/src/features/calls/service.rs`:
   - During an active grant, only the host's video is forwarded.
   - On the host (`libs/share-play` via `client/native`), approval requires a local click on a full-monitor Electron share on Windows or Linux X11 and a registered `Ctrl+Shift+F12` revoke hotkey. A 2-second lease is refreshed by 500 ms viewer pings; expiry, queue overflow (256 cap), or transport loss revokes control and releases all held keys.
 
+### Virtual controllers (setup and self-test only)
+
+Not connected to calls yet: friends cannot drive a controller. `libs/share-play/src/pad.rs` creates Xbox 360 controllers through the ViGEmBus driver, and `pad_setup.rs` installs and tests it.
+
+- **Where:** Settings > Voice and audio, in the Windows x64 desktop app. The Microsoft Store build hides it.
+- **Only the driver is installed:** no installer, updater, service app or download. Riftnet embeds the Microsoft-signed `.sys`, `.inf` and `.cat`, unmodified, from the official ViGEmBus 1.22.0 release (`libs/share-play/drivers/vigembus`; the driver itself is 1.21.442).
+- **Install:** one admin prompt starts a second copy of Riftnet that adds the device through Windows' driver API and exits (`client/electron/controllers.mjs`). It opens no window.
+- **Remove:** Device Manager > System devices > Nefarius Virtual Gamepad Emulation Bus > Uninstall device, and tick the box to remove the driver.
+- An existing ViGEmBus install is used as is, including its updater.
+- ViGEmBus is retired and gets no more fixes. `PadState` hides the driver, so it can be replaced.
+- The driver removes a controller when the process that owns it ends. The Guide button is always stripped.
+- **Test controllers** creates two controllers, checks XInput isolation and delay, then checks that unplugging removes them.
+
 ### H.264
 
 Screen shares use H.264 on the graphics card when they can, and VP8 on the processor otherwise. `Call.h264` says which H.264 everyone in the call can play:

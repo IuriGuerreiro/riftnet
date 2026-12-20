@@ -23,6 +23,9 @@ linux:
 win:
   target: nsis
   icon: build/icons/icon.ico
+  extraResources:
+    - from: ../libs/share-play/drivers/vigembus/LICENSE
+      to: licenses/ViGEmBus.txt
 nsis:
   include: build/installer.nsh
   oneClick: false
