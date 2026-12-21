@@ -11,7 +11,7 @@ You can block any user to cut off DMs, calls, friend requests, and presence upda
 - Ends any friendship or pending friend request between both accounts, and blocks new friend requests in either direction.
 - Stops new DMs, and prevents sending, editing, reacting, uploading, or starting/joining calls in an existing DM. Any active or ringing DM call ends immediately.
 - Stops either person from adding the other to a new group DM. Existing shared groups continue working.
-- In shared groups and server channels, the blocked person's messages collapse to **Blocked message - Show**, and reply quotes show "Blocked message".
+- In DMs, shared groups, and server channels, the blocked person's messages collapse to **Blocked message · Show**, and reply quotes show "Blocked message".
 - Stops presence, activity, typing, and profile updates both ways (both sides see the other as offline).
 - Does not notify the blocked user. Their DM sends fail with "your message could not be delivered", and friend requests fail with a generic error.
 
@@ -29,7 +29,7 @@ A report records a reason (`spam`, `harassment`, or `other`), an optional note (
 
 The API rejects message reports unless the reporter can see that message and the reported user authored it.
 
-| Report a message | Report dialog | After sending |
+| Report a message | Report dialog (here for an account) | After sending |
 | --- | --- | --- |
 | ![Message menu with Report message](images/safety/6-report-message-menu.png) | ![Report dialog with reason, note and Also block](images/safety/7-report-dialog.png) | ![Thank-you screen after a report](images/safety/8-report-sent.png) |
 
@@ -50,7 +50,7 @@ ORDER BY r.created_at DESC;
 | --- | --- |
 | `GET /blocks` | Lists users you blocked, newest first |
 | `PUT /blocks/{user_id}` | Blocks the user (idempotent; 30/min limit) |
-| `DELETE /blocks/{user_id}` | Unblocks the user (idempotent) |
+| `DELETE /blocks/{user_id}` | Unblocks the user (idempotent; shares the 30/min limit) |
 | `POST /reports` | `{ user_id, reason, note?, conversation_id?, message_id?, block? }` (10/hour limit) |
 
 A `BlockUpdated` WebSocket push goes only to the blocker's own devices so other sessions update immediately.

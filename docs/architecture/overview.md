@@ -20,15 +20,15 @@ flowchart LR
     Client["Web / Electron client"] -- "HTTP + Protobuf WS" --> API["services/api (Rust / Axum)"]
     Client -- "WebRTC UDP" --> Media["services/media (Rust / str0m SFU)"]
     API --> PG[("Postgres: accounts, friends, servers, settings, attachments")]
-    API --> Scylla[("ScyllaDB: DM & group messages, reactions, read state")]
+    API --> Scylla[("ScyllaDB: DM, group & channel messages, reactions, read state")]
     API --> Redis[("Redis: presence, rate limits, embed cache")]
     API --> S3[("MinIO / R2: attachments, avatars, banners")]
     API <--> NATS(("NATS: live fan-out + media control"))
     Media <--> NATS
 ```
 
-- **Accounts and social graph:** Stored in Postgres (`users`, `friendships`, `blocks`, `reports`, `servers`, `channels`, `settings`, `attachments`).
-- **DM and group messages:** Stored in ScyllaDB for high write throughput and fast recent-history reads.
+- **Accounts and social graph:** Stored in Postgres (mainly `users`, `friendships`, `user_blocks`, `user_reports`, `servers`, `server_channels`, `notification_preferences`, `attachments`, `bots`).
+- **DM, group, and server channel messages:** Stored in ScyllaDB for high write throughput and fast recent-history reads.
 - **Live delivery:** Every API instance connects to NATS to push messages, presence updates, and call events to connected WebSockets, and to coordinate with `services/media`.
 - **Media:** `services/media` runs on a host with a public UDP port (see [deployment.md](deployment.md)).
 

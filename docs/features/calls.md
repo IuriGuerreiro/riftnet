@@ -8,7 +8,7 @@ What is supported today:
 
 - **Voice calls:** Clear 48 kHz Opus voice with built-in noise suppression, open mic, voice activation, or push-to-talk.
 - **Screen sharing:** Share a window or monitor at up to 1440p (up to 28 Mbps), with optional stereo screen audio.
-- **Coaching tools:** Viewers can zoom into a shared screen (1x to 8x) and draw a live laser dot when the host enables pointers. Hosts on Windows or Linux X11 desktop builds can also grant temporary remote control through [Share Play](desktop.md#share-play).
+- **Coaching tools:** Viewers can zoom into a shared screen (1x to 8x) and draw a live laser dot unless the host turns pointers off. Hosts on Windows or Linux X11 desktop builds can also grant temporary remote control through [Share Play](desktop.md#share-play).
 - **Local clips:** While sharing your screen, you can keep a rolling 15, 30, or 60 second video buffer on your device and post a clip to chat.
 - **Per-person audio mixer:** Adjust each person's volume (0% to 200%), mute them locally, turn on automatic speaker leveling, duck stream audio while people talk, or tune a 5-band EQ per friend.
 
@@ -47,7 +47,7 @@ Once both agree, voice, screen and screen audio go straight between the two peop
 
 - **Connecting directly…**: the server still carries the call.
 - **Peer-to-peer**: the direct link is in use. Choose it to go back to the server.
-- **Couldn't connect directly**: some networks block direct links. The call stays on the server.
+- **Couldn't connect directly**: some networks block direct links. The call stays on the server. On Windows, if the firewall is the cause, the desktop app offers **Fix it**. Windows asks for permission first.
 
 If the direct link drops, the call moves back to the server in about 3 seconds and returns to the direct link when it can. Quality is the same as on the server for now.
 
@@ -63,7 +63,7 @@ The pulse button in the call header opens **Connection**. It updates every secon
 | Result | Speed | Lost | Delay |
 | --- | --- | --- | --- |
 | **Good** | 12 Mbps or more | 1% or less | 100 ms or less |
-| **Risky** | in between | | |
+| **Risky** | in between | in between | in between |
 | **Too weak** | under 5 Mbps | over 5% | over 250 ms |
 
 Speed stops counting at 50 Mbps. On links that lose packets, the real speed can be higher than shown.
@@ -79,7 +79,7 @@ The conversation opens beside the call in wide windows and below it in narrower 
 - Choose **Minimize call** or open another DM or server to keep talking while you browse. Choose **Back to call** to return. The red phone button leaves the call.
 - When someone shares their screen, use the people button to hide or show participant tiles. A floating preview follows you when you minimize the call. Drag its bottom bar to move it or the corner to resize it. You can also focus either control and use the arrow keys.
 - Click the three dots on a participant’s tile or right-click the tile to open their menu. Drag **Volume**, choose **Mute locally**, or open **Equalizer** to adjust individual frequency bands. The same menu lets you view their profile or send a DM.
-- Incoming voice jitter and packet loss appear in the participant menu when available. The delay in the call header measures your connection to the media server.
+- Incoming voice jitter and packet loss appear in the participant menu when available. The delay in the call header measures your connection to the media server, or to the other person when the call is peer-to-peer.
 - Open the arrows beside the microphone or headphones to change devices, noise suppression, voice activation, or listening volume. Click your own tile to open **Voice and audio**.
 
 ## Voice input and noise suppression
@@ -106,8 +106,8 @@ To rebuild the DeepFilterNet WebAssembly bundle after editing `client/denoise`, 
 Everything in the call mixer is local to your device and never changes what other people hear:
 
 - **Per-participant volume and mute:** Set each speaker from 0% to 200% or mute them locally.
-- **Automatic speaker leveling:** Normalizes quiet and loud voices toward a -22 dB target (up to +/-12 dB adjustment).
-- **Stream ducking:** Lowers shared-screen audio while someone is talking.
+- **Automatic volume balancing:** Normalizes quiet and loud voices toward a -22 dB target (up to +/-12 dB adjustment).
+- **Lower stream audio while someone speaks:** Turns shared-screen audio down while someone is talking.
 - **Per-friend 5-band EQ:** Boost or cut 100 Hz (Bass), 400 Hz (Low mid), 1.5 kHz (Mid), 4 kHz (Presence), and 10 kHz (Treble) by +/-12 dB. Settings persist per friend.
 
 ## Shared clips
@@ -124,14 +124,14 @@ While sharing your screen, click **Clips** in the call header or the minimized c
 During a call, choose **Watch together** (the clapperboard) and paste a YouTube, Twitch, or Kick link. Everyone in the call watches the same video, in sync, in the place where a shared screen would show.
 
 - Anyone in the call can play, pause, seek, switch the video, or **Stop for everyone**. A short notice says who did it, like "Ana paused".
-- Each person streams directly from the provider. Riftnet syncs playback state (`CallWatch` → `Call.watch`) and stores a provider-prefixed identifier.
+- Each person streams directly from the provider. Riftnet syncs playback state (`CallWatch` → `Call.watch`) and stores the video ID. Twitch and Kick IDs get a prefix such as `twitch:`.
 - Twitch channels sync play and pause. Twitch VODs also support seeking. Live streams cannot seek.
-- Kick channels use Kick’s official iframe embed. Kick does not document a playback-control API, so Kick playback controls remain local to each viewer.
-- The volume slider on the video only changes your own volume.
+- Kick channels use Kick’s official iframe embed. Kick does not document a playback-control API, so playback and volume stay in the Kick player and only affect you.
+- For YouTube and Twitch, the volume slider on the video only changes your own volume.
 - You can't share your screen and watch together at the same time.
 - Players more than 1.5 s off are moved back in sync. Ads and buffering are per person, so you catch up afterwards.
 - The player keeps playing in a small window when you leave the call view. Hiding that window keeps the sound.
-- The YouTube player runs inside `watch-embed.html` on the web app's origin (`platform.webUrl`), and the app controls it with `postMessage`. YouTube rejects embeds without an http(s) referrer (error 153), and the desktop app loads from `app://riftnet`. The bridge ships with the web app, so its message format must stay compatible with older desktop builds.
+- The YouTube and Twitch players run inside `watch-embed.html` on the web app's origin (`platform.webUrl`), and the app controls it with `postMessage`. YouTube rejects embeds without an http(s) referrer (error 153), and the desktop app loads from `app://riftnet`. The bridge ships with the web app, so its message format must stay compatible with older desktop builds.
 
 To check it, join a call from two sessions, start a video, then pause, seek, and switch videos from each side.
 
@@ -149,7 +149,7 @@ Start the [media service](../architecture/calls.md#how-to-run) (`cargo run -p me
 2. Click **Start voice call** in session A and **Answer** in session B. Speak on both sides and confirm two-way audio.
 3. Click **Share screen** and pick a window. Confirm session B sees the stream and that it closes when you stop sharing.
 4. Turn on **Clips**, wait a few seconds, grab a clip, confirm the preview plays, and share it to call chat.
-5. Toggle speaker leveling or a friend's EQ in the mixer and confirm the local audio changes.
+5. Toggle automatic volume balancing or a friend's EQ in the mixer and confirm the local audio changes.
 6. Type a draft, attach a file, and hide and reopen chat. Confirm both are still there. Resize the window to 800×600 and check that the latest messages and composer are visible.
 7. Open a different DM and a server, then choose **Back to call**. Confirm that the original conversation opens and audio continues.
 8. Click **Leave call** and confirm both sides leave cleanly.

@@ -10,6 +10,7 @@ What is supported today:
 - **Invites and membership:** One invite link per server. Members can be kicked, banned and unbanned. Anyone except the owner can leave from the server menu.
 - **Roles:** Each server has an owner, a built-in Admin role, an Everyone role and up to 50 custom roles. See [roles](#roles).
 - **Private and read-only channels:** Each channel picks which roles can see it and which can post. See [channel access](#channel-access).
+- **Bots:** The owner can add their own [bots](bots.md).
 - **Channel chat:** Send and receive live text messages and scroll through channel history.
 
 Current limits:

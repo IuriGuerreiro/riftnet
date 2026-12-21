@@ -4,7 +4,7 @@
 
 When you send a message in a DM or group DM, the app sends it over your WebSocket connection, the server saves it to ScyllaDB, confirms it back to you, and pushes it live through NATS to everyone else in the conversation. DMs and groups support Markdown formatting, replies, edits, hard deletes, Unicode emoji reactions, file attachments, and inline previews for supported video/social links.
 
-Community server text channels currently use a simpler path: plain text messages stored in Postgres and broadcast live over NATS (without attachments, replies, edits, deletes, or reactions yet).
+Community server text channels currently use a simpler path: plain text messages stored in ScyllaDB and broadcast live over NATS (without attachments, replies, edits, deletes, or reactions yet).
 
 ## Technical details
 
