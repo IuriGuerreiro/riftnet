@@ -9,8 +9,11 @@ use futures::StreamExt;
 use super::handlers;
 
 use crate::app::AppState;
+use crate::common::error::ApiError;
+use crate::features::bots::service::BotService;
 
 const AUTH_TIMEOUT: Duration = Duration::from_secs(10);
+const BOT_RECONNECT_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const CLOSE_UNAUTHORIZED: u16 = 4001;
 const CLOSE_TOKEN_EXPIRED: u16 = 4002;
 const CLOSE_SESSION_REVOKED: u16 = 4003;
@@ -27,6 +30,7 @@ pub struct Session {
     pub user_id: i64,
     pub device_id: i64,
     pub connection_id: u64,
+    pub is_bot: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,7 +102,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
     };
 
     // INVARIANT: check revocation only after subscribing, or a revoke in between is missed.
-    let refused = match state.auth.is_device_revoked(session.device_id).await {
+    let refused = match is_revoked(&state, &session).await {
         Ok(false) => None,
         Ok(true) => Some(Kick::Revoked),
         Err(err) => {
@@ -251,21 +255,14 @@ async fn authenticate(
         return Err("not_authenticated");
     };
 
-    let claims = state
-        .tokens
-        .verify_access(&auth.access_token)
-        .map_err(|_| "invalid_token")?;
-    let user = state
-        .users
-        .get(claims.user_id)
-        .await
-        .map_err(|_| "invalid_token")?;
-
-    let session = Session {
-        user_id: claims.user_id,
-        device_id: claims.device_id,
-        connection_id: rand::random(),
-    };
+    let (session, expires_at) = sign_in(state, &auth.access_token).await?;
+    let user = state.users.get(session.user_id).await.map_err(|_| {
+        if session.is_bot {
+            "unavailable"
+        } else {
+            "invalid_token"
+        }
+    })?;
     let ok = Envelope {
         id: env.id,
         payload: Some(Payload::AuthOk(AuthOk {
@@ -273,7 +270,44 @@ async fn authenticate(
         })),
     };
     send(socket, ok).await.map_err(|_| "closed")?;
+    Ok((session, expires_at))
+}
+
+async fn sign_in(state: &AppState, token: &str) -> Result<(Session, i64), &'static str> {
+    let connection_id = rand::random();
+    if BotService::is_bot_key(token) {
+        let key = state.bots.session(token).await.map_err(|err| match err {
+            ApiError::Unauthorized(_) => "invalid_token",
+            _ => "unavailable",
+        })?;
+        let session = Session {
+            user_id: key.bot_id,
+            device_id: key.key_id,
+            connection_id,
+            is_bot: true,
+        };
+        let expires_at = chrono::Utc::now().timestamp() + BOT_RECONNECT_AFTER.as_secs() as i64;
+        return Ok((session, expires_at));
+    }
+    let claims = state
+        .tokens
+        .verify_access(token)
+        .map_err(|_| "invalid_token")?;
+    let session = Session {
+        user_id: claims.user_id,
+        device_id: claims.device_id,
+        connection_id,
+        is_bot: false,
+    };
     Ok((session, claims.expires_at))
+}
+
+async fn is_revoked(state: &AppState, session: &Session) -> Result<bool, ApiError> {
+    if session.is_bot {
+        state.bots.is_key_revoked(session.device_id).await
+    } else {
+        state.auth.is_device_revoked(session.device_id).await
+    }
 }
 
 async fn reauthenticate(
@@ -412,6 +446,7 @@ mod tests {
             user_id: 1,
             device_id: 10,
             connection_id: 99,
+            is_bot: false,
         }
     }
 

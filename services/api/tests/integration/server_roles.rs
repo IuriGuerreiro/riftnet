@@ -311,6 +311,19 @@ async fn roles_never_grant_more_than_the_actor_has() {
     ok(server.assign(&lead, &member, &helper_role)).await;
     ok(server.assign(&lead, &member, &helper_role)).await;
 
+    ok(server.assign(owner, &member, &banner_role)).await;
+    let banner = format!("/roles/{banner_role}");
+    let held = format!("/members/{}{banner}", member.id);
+    for path in [&held, &banner] {
+        denied(
+            http.delete(&lead, &server.path(path)),
+            FORBIDDEN,
+            "permission_not_yours",
+        )
+        .await;
+    }
+    ok(http.delete(&admin, &server.path(&held))).await;
+
     let helper = server.path(&format!("/roles/{helper_role}"));
     denied(
         http.patch(&lead, &helper)
@@ -480,4 +493,354 @@ async fn channel_managers_stay_inside_their_own_access() {
         "missing_permission",
     )
     .await;
+}
+
+#[tokio::test]
+#[ignore = "needs local Postgres, Scylla, Redis, NATS and MinIO"]
+async fn role_limits_cross_server_and_input_validation() {
+    let server = Community::new().await;
+    let other = Community::new().await;
+    let (http, owner) = (&server.http, &server.owner);
+    let everyone = server.server_id.to_string();
+    let admin_role = server.admin_role().await;
+    let other_role = other.role("Foreign", &[]).await;
+    let other_channel = other.channel("foreign", &[], &[]).await;
+
+    let admin = server.member().await;
+    let member = server.member().await;
+    ok(server.assign(owner, &admin, &admin_role)).await;
+
+    denied(
+        server.assign(owner, &member, &other_role),
+        StatusCode::NOT_FOUND,
+        "role_not_found",
+    )
+    .await;
+    denied(
+        http.patch(owner, &server.path(&format!("/roles/{other_role}")))
+            .json(&json!({"name": "Steal"})),
+        StatusCode::NOT_FOUND,
+        "role_not_found",
+    )
+    .await;
+    denied(
+        http.delete(owner, &server.path(&format!("/roles/{other_role}"))),
+        StatusCode::NOT_FOUND,
+        "role_not_found",
+    )
+    .await;
+    denied(
+        http.post(owner, &server.path("/channels")).json(&json!({
+            "name": "xserver",
+            "access": {"view_role_ids": [other_role], "post_role_ids": []},
+        })),
+        StatusCode::BAD_REQUEST,
+        "invalid_role",
+    )
+    .await;
+    denied(
+        http.patch(owner, &server.path(&format!("/channels/{other_channel}")))
+            .json(&json!({"name": "steal"})),
+        StatusCode::NOT_FOUND,
+        "channel_not_found",
+    )
+    .await;
+    denied(
+        http.delete(owner, &server.path(&format!("/channels/{other_channel}"))),
+        StatusCode::NOT_FOUND,
+        "channel_not_found",
+    )
+    .await;
+
+    denied(
+        http.post(owner, &server.path("/channels")).json(&json!({
+            "name": "admin-listed",
+            "access": {"view_role_ids": [admin_role], "post_role_ids": []},
+        })),
+        StatusCode::BAD_REQUEST,
+        "invalid_role",
+    )
+    .await;
+    denied(
+        http.patch(owner, &server.path(&format!("/roles/{admin_role}")))
+            .json(&json!({"permissions": []})),
+        StatusCode::CONFLICT,
+        "built_in_role",
+    )
+    .await;
+    for body in [json!({"name": "All"}), json!({"color": 1})] {
+        denied(
+            http.patch(owner, &server.path(&format!("/roles/{everyone}")))
+                .json(&body),
+            StatusCode::CONFLICT,
+            "built_in_role",
+        )
+        .await;
+    }
+    denied(
+        server.assign(owner, &member, &everyone),
+        StatusCode::CONFLICT,
+        "built_in_role",
+    )
+    .await;
+    denied(
+        http.delete(
+            owner,
+            &server.path(&format!("/members/{}/roles/{everyone}", member.id)),
+        ),
+        StatusCode::CONFLICT,
+        "built_in_role",
+    )
+    .await;
+
+    ok(server.assign(owner, owner, &admin_role)).await;
+    ok(http.delete(
+        owner,
+        &server.path(&format!("/members/{}/roles/{admin_role}", owner.id)),
+    ))
+    .await;
+    let helper_role = server.role("Helper", &[]).await;
+    denied(
+        server.assign(&admin, &admin, &helper_role),
+        StatusCode::FORBIDDEN,
+        "member_above_you",
+    )
+    .await;
+
+    ok(http
+        .patch(owner, &server.path(&format!("/roles/{everyone}")))
+        .json(&json!({"permissions": ["manage_roles"]})))
+    .await;
+    denied(
+        http.post(&member, &server.path("/roles"))
+            .json(&json!({"name": "RankZero", "color": 0, "permissions": []})),
+        StatusCode::FORBIDDEN,
+        "role_above_you",
+    )
+    .await;
+    denied(
+        http.patch(&member, &server.path(&format!("/roles/{everyone}")))
+            .json(&json!({"permissions": []})),
+        StatusCode::FORBIDDEN,
+        "role_above_you",
+    )
+    .await;
+    ok(http
+        .patch(owner, &server.path(&format!("/roles/{everyone}")))
+        .json(&json!({"permissions": []})))
+    .await;
+
+    for color in [-1, 0x0100_0000] {
+        denied(
+            http.post(owner, &server.path("/roles"))
+                .json(&json!({"name": "BadColor", "color": color, "permissions": []})),
+            StatusCode::BAD_REQUEST,
+            "invalid_color",
+        )
+        .await;
+    }
+    for name in ["".into(), "   ".into(), "a".repeat(51), "a\0b".into()] {
+        denied(
+            http.post(owner, &server.path("/roles"))
+                .json(&json!({"name": name, "color": 0, "permissions": []})),
+            StatusCode::BAD_REQUEST,
+            "invalid_role_name",
+        )
+        .await;
+    }
+    ok(http.post(owner, &server.path("/roles")).json(&json!({
+        "name": "é".repeat(50),
+        "color": 0x00ff_ffff,
+        "permissions": ["kick", "kick"],
+    })))
+    .await;
+    let dedup = ok(http.post(owner, &server.path("/channels")).json(&json!({
+        "name": "dedup",
+        "access": {"view_role_ids": [everyone, everyone], "post_role_ids": [everyone, everyone]},
+    })))
+    .await;
+    assert_eq!(dedup["view_role_ids"], json!([everyone]));
+    for bad_id in ["abc", "999999999999999999999999"] {
+        denied(
+            http.put(owner, &server.path("/roles/order"))
+                .json(&json!({"role_ids": [bad_id]})),
+            StatusCode::BAD_REQUEST,
+            "bad_id",
+        )
+        .await;
+    }
+    denied(
+        http.get(owner, &server.path("/members?after_id=-1")),
+        StatusCode::BAD_REQUEST,
+        "bad_cursor",
+    )
+    .await;
+}
+
+#[tokio::test]
+#[ignore = "needs local Postgres, Scylla, Redis, NATS and MinIO"]
+async fn fifty_custom_role_limit_and_reorder() {
+    let server = Community::new().await;
+    let (http, owner) = (&server.http, &server.owner);
+
+    for i in 0..49 {
+        server.role(&format!("R{i}"), &[]).await;
+    }
+    let race = futures::future::join_all((0..4).map(|i| {
+        http.post(owner, &server.path("/roles"))
+            .json(&json!({"name": format!("Race{i}"), "color": i, "permissions": []}))
+            .send()
+    }))
+    .await;
+    let mut created_ok = 0;
+    let mut role_limit = 0;
+    for res in race {
+        let resp = res.unwrap();
+        let status = resp.status();
+        let body: Value = resp.json().await.unwrap();
+        if status == StatusCode::CREATED {
+            created_ok += 1;
+        } else {
+            assert_eq!(
+                (status, body["code"].as_str().unwrap()),
+                (StatusCode::CONFLICT, "role_limit")
+            );
+            role_limit += 1;
+        }
+    }
+    assert_eq!((created_ok, role_limit), (1, 3));
+
+    let roles = ok(http.get(owner, &server.path("/roles"))).await;
+    let mut custom_ids: Vec<String> = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "custom")
+        .map(id)
+        .collect();
+    assert_eq!(custom_ids.len(), 50);
+    custom_ids.reverse();
+    let reordered = ok(http
+        .put(owner, &server.path("/roles/order"))
+        .json(&json!({"role_ids": custom_ids})))
+    .await;
+    let positions: Vec<i64> = reordered
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "custom")
+        .map(|r| r["position"].as_i64().unwrap())
+        .collect();
+    assert_eq!(positions, (1..=50).rev().collect::<Vec<_>>());
+}
+
+#[tokio::test]
+#[ignore = "needs local Postgres, Scylla, Redis, NATS and MinIO"]
+async fn concurrent_membership_and_role_mutations_stay_consistent() {
+    let server = Community::new().await;
+    let (http, owner) = (&server.http, &server.owner);
+    let admin_role = server.admin_role().await;
+    let r1 = server.role("R1", &[]).await;
+    let r2 = server.role("R2", &[]).await;
+    let r3 = server.role("R3", &[]).await;
+    let admin = server.member().await;
+    let joiner = seed_user().await;
+    let leaver = server.member().await;
+    ok(server.assign(owner, &admin, &admin_role)).await;
+
+    let (kick_res, rename_res, revoke_res, join_res) = tokio::join!(
+        http.delete(owner, &server.path(&format!("/members/{}", admin.id)))
+            .send(),
+        http.patch(&admin, &server.base)
+            .json(&json!({"name": "Concurrent"}))
+            .send(),
+        http.delete(owner, &server.path("/invite")).send(),
+        http.post(&joiner, "/servers/join")
+            .json(&server.invite)
+            .send(),
+    );
+    for resp in [kick_res, rename_res, revoke_res, join_res] {
+        let resp = resp.unwrap();
+        assert!(
+            !resp.status().is_server_error(),
+            "unexpected 5xx: {}",
+            resp.status()
+        );
+    }
+
+    let (leave_res, assign_res) = tokio::join!(
+        http.post(&leaver, &server.path("/leave")).send(),
+        server.assign(owner, &leaver, &r1).send(),
+    );
+    for resp in [leave_res, assign_res] {
+        let resp = resp.unwrap();
+        assert!(
+            !resp.status().is_server_error(),
+            "unexpected 5xx: {}",
+            resp.status()
+        );
+    }
+    let fresh_invite = ok(http.post(owner, &server.path("/invite"))).await;
+    ok(http.post(&leaver, "/servers/join").json(&fresh_invite)).await;
+    let members = ok(http.get(owner, &server.path("/members"))).await;
+    let rejoined = members["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|m| m["id"] == leaver.id.to_string().as_str())
+        .unwrap();
+    assert_eq!(rejoined["role_ids"], json!([]));
+
+    let (del_res, ord_res, new_res) = tokio::join!(
+        http.delete(owner, &server.path(&format!("/roles/{r3}")))
+            .send(),
+        http.put(owner, &server.path("/roles/order"))
+            .json(&json!({"role_ids": [r1, r2, r3]}))
+            .send(),
+        http.post(owner, &server.path("/roles"))
+            .json(&json!({"name": "R4", "color": 1, "permissions": []}))
+            .send(),
+    );
+    for resp in [del_res, ord_res, new_res] {
+        let resp = resp.unwrap();
+        assert!(
+            !resp.status().is_server_error(),
+            "unexpected 5xx: {}",
+            resp.status()
+        );
+    }
+    let roles = ok(http.get(owner, &server.path("/roles"))).await;
+    let positions: Vec<i64> = roles
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|r| r["kind"] == "custom")
+        .map(|r| r["position"].as_i64().unwrap())
+        .collect();
+    let expected: Vec<i64> = (1..=(positions.len() as i64)).rev().collect();
+    assert_eq!(positions, expected);
+}
+
+#[tokio::test]
+#[ignore = "needs local Postgres, Scylla, Redis, NATS and MinIO"]
+async fn membership_changes_reach_connected_members() {
+    let server = Community::new().await;
+    let (http, owner) = (&server.http, &server.owner);
+    let user = seed_user().await;
+    let mut owner_ws = Client::connect(owner).await;
+    let ban = server.path(&format!("/bans/{}", user.id));
+    let join = || http.post(&user, "/servers/join").json(&server.invite);
+
+    for change in [
+        join(),
+        http.post(&user, &server.path("/leave")),
+        join(),
+        http.post(owner, &ban),
+        http.delete(owner, &ban),
+    ] {
+        ok(change).await;
+        owner_ws.push(updated(server.server_id)).await;
+    }
+    owner_ws.no_push(updated(server.server_id)).await;
+    owner_ws.close().await;
 }

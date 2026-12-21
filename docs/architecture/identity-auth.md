@@ -2,7 +2,7 @@
 
 ## In plain terms
 
-Riftnet manages accounts directly in its own API using email and password, with no third-party identity provider in the middle. When you sign in, the server verifies your password using Argon2id and gives your device a short-lived access token (15 minutes) plus a 30-day refresh token that rotates on every use. If someone tries to reuse an old refresh token, the server detects theft and signs that device out automatically.
+Riftnet manages accounts directly in its own API using email and password, with no outside identity service in the middle. You can also sign in with Google. When you sign in with a password, the server verifies your password using Argon2id and gives your device a short-lived access token (15 minutes) plus a 30-day refresh token that rotates on every use. If someone tries to reuse an old refresh token, the server detects theft and signs that device out automatically.
 
 Email verification and password resets work with 6-digit codes sent over SMTP so they work cleanly on both web and desktop without needing browser deep links.
 
@@ -46,7 +46,7 @@ flowchart LR
 | `POST` | `/auth/login` | none | Sign in with email and password |
 | `POST` | `/auth/refresh` | refresh token | Rotate access and refresh tokens |
 | `POST` | `/auth/logout` | access token | Revoke current device |
-| `POST` | `/auth/password` | access token | Change password (requires current password; signs out other devices) |
+| `POST` | `/auth/password` | access token | Change password (needs the current password if the account has one; signs out other devices) |
 | `POST` | `/auth/password/forgot` | none | Always returns `204`; emails a 6-digit reset code if the account exists |
 | `POST` | `/auth/password/reset` | none | `{email, code, new_password}` -> resets password, verifies email, signs out all devices |
 | `GET` | `/auth/account` | access token | `{email, email_verified, has_password, providers}` |
@@ -94,7 +94,7 @@ payload: { sub: user_id, did: device_id, iat, exp (+15 min), iss: "api" }
 
 - Never log passwords or tokens (verified by tests and `skip_all` on tracing spans).
 - Wrong current password on `POST /auth/password` returns `400 wrong_password` (never `401`) so the client does not treat it as an expired session; 10 wrong attempts in 15 min return `429`.
-- Login rate limits: 10/min per IP, 5/min per IP + email, and 100 failed attempts per 15 min per email. Register: 5/min per IP.
+- Login rate limits: 10/min per IP, 5/min per IP + email, and 20 failed attempts per 15 min per email. Register: 5/min per IP.
 - Signing key is auto-generated at `infra/.secrets/api_signing_key` outside production only.
 
 ### Historical Zitadel migration

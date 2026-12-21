@@ -1,5 +1,15 @@
 import { useNavigate } from "@tanstack/react-router";
-import { Bell, Info, KeyRound, LogOut, type LucideIcon, Mic, Smile, UserRound } from "lucide-react";
+import {
+  Bell,
+  Bot,
+  Info,
+  KeyRound,
+  LogOut,
+  type LucideIcon,
+  Mic,
+  Smile,
+  UserRound,
+} from "lucide-react";
 
 import { useLogout } from "@/api/auth";
 import { VoiceSettings } from "@/call/AudioSettings";
@@ -14,12 +24,13 @@ import { platform } from "@/platform";
 import { useConnection } from "@/stores/connection";
 
 import { AccountSettings } from "./AccountSettings";
+import { BotSettings } from "./BotSettings";
 import { PresenceSettings } from "./PresenceSettings";
 import { ProfileSettings } from "./ProfileSettings";
 import { navItemClass, SettingsFrame } from "./SettingsFrame";
 
 export type SettingsTab =
-  "Profile" | "Account" | "Status" | "Notifications" | "Voice and audio" | "About";
+  "Profile" | "Account" | "Status" | "Notifications" | "Voice and audio" | "Bots" | "About";
 
 const NAV: [string, [SettingsTab, LucideIcon][]][] = [
   [
@@ -38,6 +49,7 @@ const NAV: [string, [SettingsTab, LucideIcon][]][] = [
       ["About", Info],
     ],
   ],
+  ["Developers", [["Bots", Bot]]],
 ];
 
 function About() {
@@ -108,6 +120,7 @@ export function SettingsScreen({
       {tab === "Status" && <PresenceSettings />}
       {tab === "Notifications" && <NotificationSettings />}
       {tab === "Voice and audio" && <VoiceSettings />}
+      {tab === "Bots" && <BotSettings />}
       {tab === "About" && <About />}
     </SettingsFrame>
   );

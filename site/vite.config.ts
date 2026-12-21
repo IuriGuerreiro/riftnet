@@ -3,6 +3,7 @@ import { defineConfig } from "vite";
 import { site } from "./src/config";
 
 export default defineConfig({
+  server: { proxy: { "/docs": { target: "http://localhost:5180", ws: true } } },
   plugins: [
     {
       name: "site-config",

@@ -9,19 +9,19 @@ Riftnet uses Rust for the backend and native desktop helpers so the servers stay
 - **Runtime and HTTP/WS:** `tokio` and `axum` (`services/api`).
 - **Media SFU:** `str0m` (`services/media`), a sans-IO WebRTC library in Rust.
 - **Postgres 17:** Accounts, sessions, friends, profiles, safety blocks/reports, community servers/channels, attachment metadata, and user settings.
-- **ScyllaDB 2025.1:** DM and group DM conversations, messages, reactions, and read states.
+- **ScyllaDB 2025.1:** DM and group DM conversations, all messages (server channels too), reactions, and read states.
 - **Redis 8:** Online presence, gaming activity labels, distributed per-user rate limits, WebSocket slot caps, and link-embed preview cache.
 - **NATS 2.11:** Event bus for live WebSocket fan-out and internal `api` <-> `media` signaling.
 - **Object storage:** S3-compatible storage (MinIO in dev/prod; compatible with Cloudflare R2) for attachments, avatars, and banners.
-- **Authentication:** Managed directly by `services/api` with Argon2id password hashing and Ed25519 access tokens (no external identity provider; see [identity-auth.md](identity-auth.md)).
+- **Authentication:** Managed directly by `services/api` with Argon2id password hashing and Ed25519 access tokens and optional Google sign-in (no outside identity service; see [identity-auth.md](identity-auth.md)).
 - **Email:** Optional SMTP via `lettre` (Mailpit in local dev; logs to stdout if unset).
-- **Planned (not running today):** `coturn` TURN relay once peer-to-peer calls are added.
+- **Planned (not running today):** `coturn` TURN relay for networks that block UDP or direct peer-to-peer links.
 
 ## Client (web and desktop)
 
 - **UI:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod (`client/src/`). There is no mobile app workspace in this repository.
 - **Desktop shell:** Electron (`client/electron/`) with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, a custom `app://riftnet` protocol, and an allow-listed preload bridge (`window.riftnet`).
-- **Native Rust addon:** `client/native` (N-API) wraps `libs/share-play` for Share Play keyboard/mouse injection and `global-hotkey` for system-wide push-to-talk.
+- **Native Rust addon:** `client/native` (N-API) wraps `libs/share-play` for Share Play keyboard/mouse injection and `global-hotkey` for system-wide push-to-talk. On Windows it also captures the screen on the graphics card.
 - **Audio denoising:** `client/denoise` compiles DeepFilterNet 3 to WebAssembly (`deepFilter.wasm.gz`), paired with `@sapphi-red/web-noise-suppressor` (RNNoise) as a fallback.
 
 ### Why Electron replaced Tauri (2026-12-06)
@@ -31,9 +31,9 @@ We initially started with Tauri for smaller binary size and lower RAM. Because T
 ## Media
 
 - **WebRTC:** Standard Chromium/browser WebRTC APIs on web and Electron; `str0m` SFU on the server (`services/media`).
-- **Screen capture:** `getDisplayMedia`, backed by Riftnet's own source picker in Electron.
+- **Screen capture:** `getDisplayMedia`, backed by Riftnet's own source picker in Electron. The Windows app then switches to its own Windows Graphics Capture code in `client/native`, and stays on `getDisplayMedia` if that can't start.
 - **Audio:** Browser capture and playback, 48 kHz Opus, DeepFilterNet/RNNoise suppression, per-person Web Audio mixing, adaptive voice leveling, and 5-band per-friend EQ.
-- Earlier native capture and `libwebrtc` experiments were retired when the app moved to Electron.
+- Earlier Tauri and `libwebrtc` experiments were retired when the app moved to Electron.
 
 ## Protocol
 
@@ -48,5 +48,5 @@ We initially started with Tauri for smaller binary size and lower RAM. Because T
 
 ## Hosting
 
-- Production currently runs on a self-hosted main server behind Cloudflare Tunnel plus a separate VPS with a public UDP port for `services/media`, linked over Tailscale. See [deployment.md](deployment.md).
+- Production runs on a main server for the API and databases, plus a separate server with a public UDP port for `services/media`. See [deployment.md](deployment.md).
 - For future scaling, prefer bandwidth-efficient bare metal or VPS hosts (such as Hetzner or OVH) rather than AWS for media egress.

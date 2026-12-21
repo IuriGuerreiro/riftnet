@@ -10,6 +10,7 @@ What is supported today:
 - **Invites and membership:** One invite link per server. Members can be kicked, banned and unbanned. Anyone except the owner can leave from the server menu.
 - **Roles:** Each server has an owner, a built-in Admin role, an Everyone role and up to 50 custom roles. See [roles](#roles).
 - **Private and read-only channels:** Each channel picks which roles can see it and which can post. See [channel access](#channel-access).
+- **Bots:** The owner can add their own [bots](bots.md). Roles and channel access apply to bots like any member.
 - **Channel chat:** Send and receive live text messages and scroll through channel history.
 
 Current limits:
@@ -34,7 +35,7 @@ A member can hold several roles, and their permissions add up.
 Roles have an order. These rules stop people from gaining power they were not given:
 
 - You can only manage roles and members ranked below your highest role.
-- You can only grant or remove permissions you have yourself.
+- You can only grant or remove permissions you have yourself. Taking a role from someone or deleting it counts too.
 - Only the owner can change their own roles.
 
 Open **Server settings** from the server name menu to manage roles, members, bans and the server name. You only see the tabs you have permission to use.
@@ -47,6 +48,7 @@ Each channel lists the roles that can see it and the roles that can post. Set th
 - Hidden channels are left out of the channel list, history and live messages. Asking for one returns `channel_not_found`, the same as a channel that does not exist.
 - If you delete the only role that could see a channel, the channel becomes visible to the owner and admins only.
 - You cannot save a change that would hide the channel from yourself.
+- Channel names are unique per server. Someone who can manage channels gets `channel_name_taken` when they reuse a hidden channel's name, so they can tell that name exists.
 
 Changes reach connected members live through the `ServerUpdated` event.
 

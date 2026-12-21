@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-use super::models::{Bot, KeyMetadata};
+use super::models::{AddToServer, Bot, BotSession, KeyMetadata};
 use crate::common::error::RepoError;
 use crate::{pg, sql};
 
@@ -13,15 +13,22 @@ impl PgBotRepo {
         Self { pool }
     }
 
+    #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
     pub async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        let sql = "INSERT INTO users (id, display_name, is_bot) VALUES ($1, $2, true)";
+        sql!(&mut *tx, exec, sql, id, name)?;
         let sql = "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
              RETURNING id, name, created_at";
-        pg!(&self.pool, one, "INSERT bots", sql, id, owner, name)
+        let bot = sql!(&mut *tx, one, sql, id, owner, name)?;
+        tx.commit().await?;
+        Ok(bot)
     }
 
     pub async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
-        let sql = "SELECT id, name, created_at FROM bots WHERE owner_user_id = $1
-             ORDER BY bots.id";
+        let sql = "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bots b JOIN users u ON u.id = b.id
+             WHERE b.owner_user_id = $1 ORDER BY b.id";
         pg!(&self.pool, all, "SELECT bots", sql, owner)
     }
 
@@ -56,9 +63,7 @@ impl PgBotRepo {
         owner: i64,
         bot_id: i64,
     ) -> Result<Option<Vec<KeyMetadata>>, RepoError> {
-        let sql = "SELECT EXISTS (SELECT FROM bots WHERE id = $1 AND owner_user_id = $2)";
-        let owned: bool = sql!(&self.pool, scalar, sql, bot_id, owner)?;
-        if !owned {
+        if !self.is_owner(owner, bot_id).await? {
             return Ok(None);
         }
 
@@ -88,9 +93,56 @@ impl PgBotRepo {
         Ok(result.rows_affected() != 0)
     }
 
+    pub async fn is_owner(&self, owner: i64, bot_id: i64) -> Result<bool, RepoError> {
+        let sql = "SELECT EXISTS (SELECT FROM bots WHERE id = $1 AND owner_user_id = $2)";
+        pg!(&self.pool, scalar, "SELECT bots", sql, bot_id, owner)
+    }
+
+    pub async fn add_to_server(
+        &self,
+        owner: i64,
+        bot_id: i64,
+        server_id: i64,
+    ) -> Result<AddToServer, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        // INVARIANT: lock the server row like ban_member does, so a ban can't land in between.
+        let sql = "SELECT s.id FROM servers s
+             JOIN server_members m ON m.server_id = s.id
+             JOIN bots b ON b.owner_user_id = m.user_id
+             WHERE s.id = $1 AND m.user_id = $2 AND m.role = 'owner' AND b.id = $3
+             FOR SHARE OF s, m";
+        let allowed: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, owner, bot_id)?;
+        if allowed.is_none() {
+            return Ok(AddToServer::NotFound);
+        }
+        let sql = "SELECT EXISTS (SELECT FROM server_bans WHERE server_id = $1 AND user_id = $2)";
+        let banned: bool = sql!(&mut *tx, scalar, sql, server_id, bot_id)?;
+        if banned {
+            return Ok(AddToServer::Banned);
+        }
+        let sql = "INSERT INTO server_members (server_id, user_id, role) VALUES ($1, $2, 'member')
+             ON CONFLICT (server_id, user_id) DO NOTHING";
+        sql!(&mut *tx, exec, sql, server_id, bot_id)?;
+        tx.commit().await?;
+        Ok(AddToServer::Added)
+    }
+
+    pub async fn find_session(&self, hash: &[u8]) -> Result<Option<BotSession>, RepoError> {
+        let sql = "SELECT bot_id, id AS key_id FROM bot_api_keys
+             WHERE token_hash = $1 AND revoked_at IS NULL";
+        pg!(&self.pool, opt, "SELECT bot_api_keys", sql, hash)
+    }
+
+    pub async fn is_key_revoked(&self, key_id: i64) -> Result<bool, RepoError> {
+        let sql = "SELECT revoked_at IS NOT NULL FROM bot_api_keys WHERE id = $1";
+        let revoked: Option<bool> =
+            pg!(&self.pool, scalar_opt, "SELECT bot_api_keys", sql, key_id)?;
+        Ok(revoked.unwrap_or(true))
+    }
+
     pub async fn find_by_token_hash(&self, hash: &[u8]) -> Result<Option<Bot>, RepoError> {
-        let sql = "SELECT b.id, b.name, b.created_at
-             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id
+        let sql = "SELECT b.id, u.display_name AS name, b.created_at
+             FROM bot_api_keys k JOIN bots b ON b.id = k.bot_id JOIN users u ON u.id = b.id
              WHERE k.token_hash = $1 AND k.revoked_at IS NULL";
         pg!(&self.pool, opt, "SELECT bot_api_keys", sql, hash)
     }

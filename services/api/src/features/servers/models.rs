@@ -78,6 +78,13 @@ pub struct ServerMember {
     pub role_ids: Vec<i64>,
 }
 
+#[derive(sqlx::FromRow)]
+pub struct Author {
+    pub id: i64,
+    pub name: String,
+    pub is_bot: bool,
+}
+
 pub enum LeaveOutcome {
     Left,
     Owner,

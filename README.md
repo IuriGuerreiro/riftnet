@@ -91,7 +91,7 @@ Unset the variable to disable seeding. The accounts and messages remain availabl
 
 ## Desktop app
 
-`pnpm desktop` builds the Rust native addon, then starts Vite and Electron together. To build a local unpacked package, run `pnpm --filter client desktop:build` (output goes to `client/release/`). CI builds Windows (NSIS and MSIX) and Linux (AppImage) releases; see [deployment](docs/architecture/deployment.md#5-release-the-desktop-app).
+`pnpm desktop` builds the Rust native addon, then starts Vite and Electron together. To build a local unpacked package, run `pnpm --filter client desktop:build` (output goes to `client/release/`). CI builds Windows (NSIS) and Linux (AppImage) releases, plus an MSIX for the Microsoft Store; see [deployment](docs/architecture/deployment.md#5-release-the-desktop-app).
 
 The Linux AppImage needs FUSE 2. On Ubuntu 22.04+, install it with `sudo apt install libfuse2t64` (`libfuse2` on older releases).
 
@@ -139,7 +139,7 @@ The two frontend packages have separate jobs:
 | Folder | Purpose | Local command |
 | --- | --- | --- |
 | `client/` | Main web and desktop app, connected to the API | `pnpm dev` |
-| `site/` | Public marketing website (`riftnet.app`) | `pnpm --filter site dev` |
+| `site/` | Public website (`riftnet.app`) and the docs at `/docs/`, built from [docs/](docs/README.md) | `pnpm --filter site dev` |
 
 Run both commands from the repository root. See [deployment](docs/architecture/deployment.md#6-landing-site-riftnetapp) for Cloudflare Workers deployment settings.
 
