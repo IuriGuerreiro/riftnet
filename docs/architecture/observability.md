@@ -174,6 +174,7 @@ and stops exporting.
 | `auth_refreshes_total`                 | counter   | `result`: ok, superseded, reused, revoked, expired, invalid, error |
 | `rate_limited_requests_total`          | counter   | `rule` (e.g. `login:ip`)                                           |
 | `ws_connections`                       | gauge     | —                                                                  |
+| `ws_kicked_total`                      | counter   | `reason` (e.g. `token_expired`, `too_many_sockets`)                |
 | `ws_requests_total`                    | counter   | —                                                                  |
 
 `reused` = an old refresh token came back late: likely theft, device revoked.

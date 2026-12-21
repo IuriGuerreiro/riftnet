@@ -27,6 +27,14 @@ pub struct ServerMember {
     pub name: String,
     pub is_owner: bool,
 }
+
+#[derive(sqlx::FromRow)]
+pub struct Author {
+    pub id: i64,
+    pub name: String,
+    pub is_bot: bool,
+}
+
 pub enum ChannelWrite {
     Saved(Server),
     NotFound,

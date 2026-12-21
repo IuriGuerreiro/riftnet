@@ -8,6 +8,18 @@ pub struct Bot {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Debug, sqlx::FromRow)]
+pub struct BotSession {
+    pub bot_id: i64,
+    pub key_id: i64,
+}
+
+pub enum AddToServer {
+    Added,
+    Banned,
+    NotFound,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct KeyMetadata {
     #[serde(serialize_with = "crate::common::serialize_id")]

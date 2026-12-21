@@ -7,13 +7,15 @@ Community servers let a group of people organize text channels under one roof wi
 What is supported today:
 
 - **Server creation and channels:** Creating a server automatically creates `#general`. The owner can create and rename text channels (up to 100 per server).
-- **Invites and membership:** The owner can generate or revoke invite links, view the member list, and ban or unban members. Non-owner members can leave from the server menu.
+- **Invites and membership:** Every member can see the member list. The owner can create or revoke the server's invite link, and ban or unban members. Non-owner members can leave from the server menu.
+- **Bots:** The owner can add their own [bots](bots.md).
 - **Channel chat:** Send and receive live text messages and scroll through channel history.
 
 Current limits:
 
 - Channel chat is text only. Attachments, replies, edits, deletes, and emoji reactions are not wired up for server channels yet.
 - There are no server voice channels yet. Calls live in DMs and group DMs.
+- You can't rename or delete a server, delete a channel, or kick someone without banning them.
 - Permissions are owner vs member only (no custom roles yet).
 - Channel messages do not trigger desktop or in-app [notifications](notifications.md#platform-limits) yet.
 

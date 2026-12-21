@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use super::models::Author;
 use super::repository::PgServerRepo;
 use crate::features::messages::repository::ChannelMessageRepo;
 use common::snowflake::{Snowflake, timestamp_ms};
@@ -69,16 +70,16 @@ impl ChannelMessageService {
         } else {
             0
         };
-        let authors = rows
+        let author_ids = rows
             .iter()
             .map(|message| message.author_id)
             .collect::<Vec<_>>();
-        let names = self.servers.author_names(&authors).await?;
+        let authors = self.servers.authors(&author_ids).await?;
         Ok(v1::ChannelHistory {
             next_before_id,
             messages: rows
                 .into_iter()
-                .map(|message| to_channel_message(message, &names))
+                .map(|message| to_channel_message(message, &authors))
                 .collect(),
         })
     }
@@ -108,13 +109,13 @@ impl ChannelMessageService {
             ));
         }
 
-        let names = self.servers.author_names(&[user_id]).await?;
+        let authors = self.servers.authors(&[user_id]).await?;
         let (id, first) = self
             .repo
             .claim_nonce(channel_id, user_id, &req.nonce, self.ids.next_id() as i64)
             .await?;
         if !first && let Some(message) = self.repo.get(channel_id, id).await? {
-            return Ok(to_channel_message(message, &names));
+            return Ok(to_channel_message(message, &authors));
         }
         let message = Message {
             id,
@@ -134,10 +135,10 @@ impl ChannelMessageService {
                     "channel message missing after concurrent insert"
                 ))
             })?;
-            return Ok(to_channel_message(existing, &names));
+            return Ok(to_channel_message(existing, &authors));
         }
 
-        let message = to_channel_message(message, &names);
+        let message = to_channel_message(message, &authors);
         if let Err(error) = self.publish(server_id, &message).await {
             tracing::warn!(%error, channel.id = channel_id, "channel message live delivery failed");
         }
@@ -151,15 +152,14 @@ impl ChannelMessageService {
     }
 }
 
-fn to_channel_message(message: Message, names: &HashMap<i64, String>) -> v1::ChannelMessage {
+fn to_channel_message(message: Message, authors: &HashMap<i64, Author>) -> v1::ChannelMessage {
+    let author = authors.get(&message.author_id);
     v1::ChannelMessage {
         id: message.id as u64,
         channel_id: message.conversation_id as u64,
         author_id: message.author_id as u64,
-        author_name: names
-            .get(&message.author_id)
-            .cloned()
-            .unwrap_or_else(|| "Unknown user".into()),
+        author_name: author.map_or_else(|| "Unknown user".into(), |a| a.name.clone()),
+        author_is_bot: author.is_some_and(|a| a.is_bot),
         text: String::from_utf8_lossy(&message.content).into_owned(),
     }
 }

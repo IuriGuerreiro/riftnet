@@ -6,7 +6,7 @@ Open **Friends** in the sidebar to search for people by username, send or accept
 
 You can also share what you are playing or streaming with accepted friends using a manual activity label:
 
-- **Manual opt-in only:** Enter a label (up to 100 characters) in **Game or stream label** and choose **Share activity**. Activity always starts off on every new connection. Riftnet does not scan running processes on your computer.
+- **Manual opt-in only:** Open your account menu at the bottom left and choose **Set activity**. Fill in **What are you playing?** (up to 100 characters) and choose **Share**. Activity always starts off on every new connection. Riftnet does not scan running processes on your computer.
 - **Playing vs Streaming:** Friends see **Playing `<label>`**, and it switches automatically to **Streaming `<label>`** while you share your screen in a call.
 - **Join call:** If you are in a call that a friend belongs to (and you are not Invisible), they see a **Join call** button next to your activity.
 - **Privacy:** Only accepted friends see your activity. Setting your presence to **Invisible** hides your activity and disables **Join call**. Removing a friend revokes access.
@@ -24,10 +24,10 @@ Protocol smoke checks: [tools/mock/src/smoke-friends.ts](../../tools/mock/src/sm
 ## Verify gaming activity and joining
 
 1. Use two accepted friends, A and B, plus a third account C that shares a DM with A but is not a friend.
-2. In A's sidebar, enter `Minecraft` in **Game or stream label** and choose **Share activity**. Within 10 seconds, B sees **Playing Minecraft**, and C sees no activity.
+2. In A's account menu, choose **Set activity**, enter `Minecraft`, and choose **Share**. Within 10 seconds, B sees **Playing Minecraft**, and C sees no activity.
 3. Start a DM call from A to B. Confirm B sees **Join call** beside A and can join through it.
 4. Share A's screen. Confirm B sees **Streaming Minecraft** within 10 seconds, and that stopping the share returns it to **Playing Minecraft**.
-5. Set A to **Invisible**. Confirm B loses the activity and Join button. Restore **Online**, then choose **Stop sharing activity** and confirm both disappear on the next refresh.
+5. Set A to **Invisible**. Confirm B loses the activity and Join button. Restore **Online**, then open **Change activity**, choose **Stop sharing**, and confirm both disappear on the next refresh.
 6. Share activity again, then remove the friendship. Confirm B loses activity access even if both share a group, and that a stale Join attempt fails.
 7. Publish activity from one of two sessions on A and close that session. Confirm the remaining session stays online without inheriting the closed session's label.
 

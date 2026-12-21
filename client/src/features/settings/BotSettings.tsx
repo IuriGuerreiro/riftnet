@@ -7,11 +7,14 @@ import {
   type IssuedBotKey,
   useBotKeys,
   useBots,
+  useBotServers,
   useCreateBot,
   useIssueBotKey,
   useRevokeBotKey,
+  useSetBotServer,
 } from "@/api/bots";
-import { Button, ConfirmDialog, ErrorText, Input, Modal } from "@/components/form";
+import { Button, ConfirmDialog, ErrorText, fieldClass, Input, Modal } from "@/components/form";
+import { useMyServers } from "@/features/servers/useMyServers";
 import { cn } from "@/lib/utils";
 
 const MAX_BOT_NAME = 32;
@@ -221,6 +224,62 @@ function BotKeys({ bot }: { bot: Bot }) {
   );
 }
 
+function BotServers({ bot }: { bot: Bot }) {
+  const joined = useBotServers(bot.id);
+  const mine = useMyServers();
+  const change = useSetBotServer(bot.id);
+  const joinedIds = new Set(joined.data?.map((s) => s.id));
+  const available = mine.data?.filter((s) => s.is_owner && !joinedIds.has(s.id)) ?? [];
+
+  return (
+    <div className="space-y-3 border-t border-white/[0.04] px-3 pt-3 pb-4">
+      <h4 className="text-[13px] font-medium text-muted-foreground">Servers</h4>
+      {joined.data?.length === 0 && (
+        <p className="text-sm text-muted-foreground">
+          Not in any server yet. You can add it to servers you own.
+        </p>
+      )}
+      {joined.data && joined.data.length > 0 && (
+        <ul className="divide-y divide-white/[0.04] rounded-lg bg-white/[0.02]">
+          {joined.data.map((server) => (
+            <li key={server.id} className="flex items-center gap-3 px-3 py-2 text-sm">
+              <span className="min-w-0 flex-1 truncate font-medium">{server.name}</span>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={change.isPending}
+                aria-label={`Remove from ${server.name}`}
+                onClick={() => change.mutate({ serverId: server.id, member: false })}
+              >
+                Remove
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {joined.data && available.length > 0 && (
+        <select
+          aria-label={`Add ${bot.name} to a server`}
+          className={cn(fieldClass, "h-9 py-1")}
+          value=""
+          disabled={change.isPending}
+          onChange={(e) => change.mutate({ serverId: e.currentTarget.value, member: true })}
+        >
+          <option value="" disabled>
+            Add to a server…
+          </option>
+          {available.map((server) => (
+            <option key={server.id} value={server.id}>
+              {server.name}
+            </option>
+          ))}
+        </select>
+      )}
+      <ErrorText error={joined.error ?? mine.error ?? change.error} />
+    </div>
+  );
+}
+
 function BotCard({ bot, open, onToggle }: { bot: Bot; open: boolean; onToggle: () => void }) {
   return (
     <li className="overflow-hidden rounded-xl bg-white/[0.03]">
@@ -243,7 +302,12 @@ function BotCard({ bot, open, onToggle }: { bot: Bot; open: boolean; onToggle: (
           className={cn("size-4 text-muted-foreground transition-transform", open && "rotate-90")}
         />
       </button>
-      {open && <BotKeys bot={bot} />}
+      {open && (
+        <>
+          <BotKeys bot={bot} />
+          <BotServers bot={bot} />
+        </>
+      )}
     </li>
   );
 }

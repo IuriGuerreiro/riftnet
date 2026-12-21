@@ -4,9 +4,9 @@
 
 This page explains how Riftnet handles live audio and screen video today, and how we plan to expand it later.
 
-**Today:** Voice calls and screen sharing run over WebRTC through our Rust media server (SFU). Both the web app and the Electron desktop app use the same Chromium WebRTC stack, with built-in DeepFilterNet noise suppression, per-person audio mixing, and 1080p60 screen sharing.
+**Today:** Voice calls and screen sharing run over WebRTC through our Rust media server (SFU). Both the web app and the Electron desktop app use the same Chromium WebRTC stack, with built-in DeepFilterNet noise suppression, per-person audio mixing, and screen sharing at up to 1440p. In a 1-on-1 call, both people can agree to switch to a direct peer-to-peer link.
 
-**Planned (not shipped yet):** Optional peer-to-peer calls for trusted contacts (giving direct connections with higher quality and near-zero server bandwidth cost), TURN relay fallback (`coturn`), simulcast for larger groups, camera video, and server voice channels.
+**Planned (not shipped yet):** Peer-to-peer for groups, TURN relay fallback (`coturn`), simulcast for larger groups, camera video, and server voice channels.
 
 ## Why WebRTC (decided)
 
@@ -45,8 +45,8 @@ flowchart LR
 
 ### Screen video pipeline
 
-- Captured via `getDisplayMedia` (with an app-owned source picker in Electron; PipeWire enabled on Linux Wayland).
-- Encoded by Chromium's WebRTC stack targeting 1920x1080 at 60 fps and up to 8 Mbps, forwarded through `services/media` with PLI/FIR keyframe pass-through.
+- Captured via `getDisplayMedia` (with an app-owned source picker in Electron; PipeWire enabled on Linux Wayland). The Windows app switches to its own Windows Graphics Capture code and falls back to `getDisplayMedia`.
+- Encoded by Chromium's WebRTC stack at the [chosen quality](calls.md#stream-quality), from 1080p at 60 fps and 8 Mbps up to 1440p at 120 fps and 28 Mbps. It is forwarded through `services/media` with PLI/FIR keyframe pass-through.
 - Viewers decode in Chromium and can zoom (1x to 8x) or point with the `laser` data channel.
 
 ## Reference bandwidth estimates
@@ -58,13 +58,12 @@ flowchart LR
 
 | Scenario | Planned transport | Notes |
 | --- | --- | --- |
-| Trusted 1-on-1 / small group calls | Direct P2P (with TURN fallback) | Avoids SFU bandwidth limits and enables higher frame rates and resolutions |
+| Trusted small group calls | Direct P2P (with TURN fallback) | Avoids SFU bandwidth limits. 1-on-1 calls [already do this](calls.md#peer-to-peer-11-calls), without TURN |
 | Untrusted calls and server voice | SFU (`services/media`) | Hides IP addresses and scales to many viewers |
 | Larger group streams | Simulcast / SVC | Let the SFU pick a lower layer per viewer when bandwidth is tight |
 
 Open items for future work:
 
 - TURN relay (`coturn`) with short-lived HMAC credentials from `services/api` for P2P and UDP-blocked clients.
-- Higher frame-rate screen sharing and user-selectable resolution/FPS controls.
 - Camera video support and server voice channels.
 - End-to-end media encryption (SFrame / Insertable Streams) for SFU-routed calls.

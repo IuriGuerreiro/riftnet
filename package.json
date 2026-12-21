@@ -3,7 +3,7 @@
   "private": true,
   "license": "AGPL-3.0-only",
   "scripts": {
-    "gen": "pnpm --filter client gen",
+    "gen": "pnpm --filter client --filter @riftnet/bot gen",
     "dev": "pnpm --filter client dev",
     "desktop": "pnpm --filter client desktop:dev",
     "mock": "pnpm --filter mock start",
