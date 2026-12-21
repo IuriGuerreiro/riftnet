@@ -19,6 +19,7 @@ import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
 
 import { QuickAudioSettings } from "./AudioSettings";
+import { BotsButton } from "./BotsButton";
 import { CallMixer } from "./CallMixer";
 import { useCallInfo } from "./useCallInfo";
 import { WatchButton } from "./WatchTogether";
@@ -108,6 +109,7 @@ export function CallControls({ onVoiceSettings }: { onVoiceSettings: () => void 
         {sharing ? <Square className="fill-current" /> : <MonitorUp className="size-[18px]" />}
       </Button>
       <WatchButton disabled={!info.canWatch} />
+      <BotsButton call={info.call} disabled={!info.joined} />
       <Button
         size="icon-lg"
         variant="secondary"
