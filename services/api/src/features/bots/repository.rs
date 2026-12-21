@@ -57,7 +57,6 @@ impl PgBotRepo {
         max: i64,
     ) -> Result<InsertKey, RepoError> {
         let mut tx = self.pool.begin().await?;
-        // INVARIANT: lock the bot before counting, or parallel requests can pass the cap.
         let sql = "SELECT id FROM bots WHERE id = $1 AND owner_user_id = $2 FOR NO KEY UPDATE";
         let found: Option<i64> = sql!(&mut *tx, scalar_opt, sql, bot_id, owner)?;
         if found.is_none() {
