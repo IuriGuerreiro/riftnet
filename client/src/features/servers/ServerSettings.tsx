@@ -1,4 +1,4 @@
-import { type SubmitEvent, useState } from "react";
+import { type SubmitEvent, useEffect, useState } from "react";
 
 import { Button, ErrorText, Input } from "@/components/form";
 import { SettingsFrame } from "@/features/settings/SettingsFrame";
@@ -25,6 +25,9 @@ export function ServerSettings({
   const tabs = settingsTabs(server);
   const [picked, setPicked] = useState<SettingsTab>();
   const tab = tabs.find(([name]) => name === picked)?.[0] ?? tabs[0]?.[0];
+  useEffect(() => {
+    if (!tab) onClose();
+  }, [tab, onClose]);
   if (!tab) return null;
   return (
     <SettingsFrame
@@ -43,12 +46,14 @@ export function ServerSettings({
 }
 
 function Overview({ server }: { server: ServerSummary }) {
-  const [name, setName] = useState(server.name);
+  const [edited, setEdited] = useState<string>();
+  const name = edited ?? server.name;
   const rename = useServerMutation(server.id, (next: string) => renameServer(server.id, next));
   const next = name.trim();
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (next && next !== server.name) rename.mutate(next);
+    if (next && next !== server.name)
+      rename.mutate(next, { onSuccess: () => setEdited(undefined) });
   };
   return (
     <form onSubmit={submit} className="max-w-md space-y-4">
@@ -56,7 +61,8 @@ function Overview({ server }: { server: ServerSummary }) {
         label="Server name"
         value={name}
         maxLength={100}
-        onChange={(event) => setName(event.target.value)}
+        disabled={rename.isPending}
+        onChange={(event) => setEdited(event.target.value)}
       />
       <ErrorText error={rename.error} />
       <Button type="submit" disabled={rename.isPending || !next || next === server.name}>

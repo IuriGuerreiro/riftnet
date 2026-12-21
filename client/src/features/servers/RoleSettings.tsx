@@ -16,8 +16,8 @@ import {
   useServerMutation,
   useServerRoles,
 } from "../../api/server-roles";
-import type { ServerSummary } from "../../api/servers";
-import { can, PERMISSIONS } from "./permissions";
+import type { ServerPermission, ServerSummary } from "../../api/servers";
+import { can, canGive, PERMISSIONS } from "./permissions";
 import { RoleDot } from "./RoleDot";
 
 const NEW_ROLE: RoleDraft = { name: "New role", color: 0x8b45ff, permissions: [] };
@@ -108,34 +108,40 @@ export function RoleSettings({ server }: { server: ServerSummary }) {
           Higher roles outrank lower ones. You can only change roles below your own.
         </p>
       </div>
-      {selected && (
-        <RoleEditor
-          key={`${selected.id}:${JSON.stringify(selected)}`}
-          server={server}
-          role={selected}
-        />
-      )}
+      {selected && <RoleEditor key={selected.id} server={server} role={selected} />}
     </div>
   );
 }
 
+interface RoleEdits {
+  name?: string;
+  color?: number;
+  permissions?: Partial<Record<ServerPermission, boolean>>;
+}
+
 function RoleEditor({ server, role }: { server: ServerSummary; role: ServerRole }) {
-  const [draft, setDraft] = useState<RoleDraft>({
-    name: role.name,
-    color: role.color,
-    permissions: role.permissions,
-  });
+  const [edits, setEdits] = useState<RoleEdits>({});
+  const name = edits.name ?? role.name;
+  const color = edits.color ?? role.color;
+  const allows = (key: ServerPermission) =>
+    edits.permissions?.[key] ?? role.permissions.includes(key);
   const [deleting, setDeleting] = useState(false);
   const save = useServerMutation(server.id, (changes: Partial<RoleDraft>) =>
     updateRole(server.id, role.id, changes),
   );
   const remove = useServerMutation(server.id, () => deleteRole(server.id, role.id));
   const editable = role.kind !== "admin" && role.position < server.rank;
+  const locked = !editable || save.isPending;
   const custom = role.kind === "custom";
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
     save.mutate(
-      custom ? { ...draft, name: draft.name.trim() } : { permissions: draft.permissions },
+      {
+        name: edits.name?.trim(),
+        color: edits.color,
+        permissions: edits.permissions && PERMISSIONS.map(({ key }) => key).filter(allows),
+      },
+      { onSuccess: () => setEdits({}) },
     );
   };
 
@@ -155,18 +161,18 @@ function RoleEditor({ server, role }: { server: ServerSummary; role: ServerRole 
         <div className="flex items-end gap-2">
           <Input
             label="Role name"
-            value={draft.name}
+            value={name}
             maxLength={50}
-            disabled={!editable}
-            onChange={(event) => setDraft({ ...draft, name: event.target.value })}
+            disabled={locked}
+            onChange={(event) => setEdits({ ...edits, name: event.target.value })}
           />
           <input
             type="color"
             aria-label="Role color"
-            disabled={!editable}
-            value={`#${draft.color.toString(16).padStart(6, "0")}`}
+            disabled={locked}
+            value={`#${color.toString(16).padStart(6, "0")}`}
             onChange={(event) =>
-              setDraft({ ...draft, color: Number.parseInt(event.target.value.slice(1), 16) })
+              setEdits({ ...edits, color: Number.parseInt(event.target.value.slice(1), 16) })
             }
             className="h-9 w-12 shrink-0 cursor-pointer rounded-lg border border-border bg-transparent disabled:opacity-50"
           />
@@ -178,15 +184,10 @@ function RoleEditor({ server, role }: { server: ServerSummary; role: ServerRole 
           <label key={key} className="flex items-start gap-3 text-sm">
             <Checkbox
               className="mt-0.5"
-              checked={draft.permissions.includes(key)}
-              disabled={!editable || !can(server, key)}
+              checked={allows(key)}
+              disabled={locked || !can(server, key)}
               onCheckedChange={(on) =>
-                setDraft({
-                  ...draft,
-                  permissions: on
-                    ? [...draft.permissions, key]
-                    : draft.permissions.filter((item) => item !== key),
-                })
+                setEdits({ ...edits, permissions: { ...edits.permissions, [key]: on === true } })
               }
             />
             <span>
@@ -199,10 +200,13 @@ function RoleEditor({ server, role }: { server: ServerSummary; role: ServerRole 
       <ErrorText error={save.error} />
       {editable && (
         <div className="flex gap-2">
-          <Button type="submit" disabled={save.isPending || !draft.name.trim()}>
+          <Button
+            type="submit"
+            disabled={save.isPending || !name.trim() || Object.keys(edits).length === 0}
+          >
             {save.isPending ? "Saving…" : "Save role"}
           </Button>
-          {custom && (
+          {custom && canGive(server, role) && (
             <Button
               variant="ghost"
               className="text-destructive"

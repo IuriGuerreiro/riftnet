@@ -44,7 +44,7 @@ export function MemberSettings({ server }: { server: ServerSummary }) {
       <ErrorText error={members.error ?? roles.error ?? assign.error} />
       <ul className="divide-y divide-border">
         {members.data?.map((member) => {
-          const below = outranks(server, member, allRoles);
+          const below = outranks(server, member, roles.data);
           const ownRoles = server.is_owner && member.id === me;
           return (
             <li key={member.id} className="flex items-center gap-3 py-2.5">

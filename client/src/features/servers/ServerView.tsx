@@ -99,6 +99,13 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
     () => forgetServer(queryClient, userId, serverId),
     [queryClient, userId, serverId],
   );
+  const selectedId = selected?.id;
+  const lostChannel =
+    channel !== undefined && channel !== selectedId && channels.isSuccess && !channels.isFetching;
+  useEffect(() => {
+    if (lostChannel)
+      void navigate({ search: { server: serverId, channel: selectedId }, replace: true });
+  }, [lostChannel, selectedId, serverId, navigate]);
   const { refetch: refetchChannels } = channels;
   const refreshChannels = useCallback(() => void refetchChannels(), [refetchChannels]);
   const unavailable = !access.data || isServerUnavailable(channels.error);
@@ -189,7 +196,7 @@ function ServerMemberList({
   onUnavailable: () => void;
 }) {
   const [removing, setRemoving] = useState<{ member: ServerMember; action: "kick" | "ban" }>();
-  const roles = useServerRoles(serverId).data ?? [];
+  const roles = useServerRoles(serverId).data;
   const members = useServerMembers(serverId, "members");
   useEffect(() => {
     if (isServerUnavailable(members.error)) onUnavailable();
@@ -224,7 +231,7 @@ function ServerMemberList({
           id: m.id,
           name: m.name,
           owner: m.is_owner,
-          color: memberColor(m, roles),
+          color: memberColor(m, roles ?? []),
         }))}
         rowExtra={(p) => {
           const member = members.data.find((m) => m.id === p.id);

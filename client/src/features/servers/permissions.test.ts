@@ -40,6 +40,7 @@ describe("server permissions", () => {
     expect(outranks(server({}), member("lead"), roles)).toBe(false);
     expect(outranks(server({}), { ...member(), is_owner: true }, roles)).toBe(false);
     expect(outranks(server({ rank: 0 }), member(), roles)).toBe(false);
+    expect(outranks(server({}), member("admin"), undefined)).toBe(false);
   });
 
   it("hides roles the viewer can't give out", () => {

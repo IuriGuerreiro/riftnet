@@ -35,9 +35,9 @@ export function heldRoles(member: ServerMember, roles: ServerRole[]) {
 export function outranks(
   server: ServerSummary | undefined,
   member: ServerMember,
-  roles: ServerRole[],
+  roles: ServerRole[] | undefined,
 ) {
-  if (!server || member.is_owner) return false;
+  if (!server || !roles || member.is_owner) return false;
   return server.rank > (heldRoles(member, roles)[0]?.position ?? 0);
 }
 
