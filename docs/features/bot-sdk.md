@@ -5,14 +5,23 @@ Write Riftnet bots in TypeScript or JavaScript. Needs Node 22 or newer. Not on n
 ## Start
 
 1. In Riftnet, open **Settings → Developers → Bots**. Make a bot, create a key, and add the bot to a server you own. The [bots guide](bots.md) has screenshots.
-2. Run `pnpm install` once in the repo. Then, from `libs/bot-sdk`, run the example:
+2. In the repo folder, install and build the SDK once:
 
 ```sh
+pnpm install
 pnpm --filter @riftnet/bot build
+```
+
+3. Go to `libs/bot-sdk` and run the example with your key:
+
+```sh
+cd libs/bot-sdk
 RIFTNET_BOT_KEY=rift_bot_... node examples/ping.mjs
 ```
 
-3. Send `!ping` in a channel.
+On Windows, put `RIFTNET_BOT_KEY=rift_bot_...` in a file called `.env` in `libs/bot-sdk`, then run `node --env-file=.env examples/ping.mjs`. Git ignores `.env`, so the key stays out of commits.
+
+4. Send `!ping` in a channel.
 
 ```js
 import { Bot } from "@riftnet/bot";
@@ -21,6 +30,7 @@ const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
 
 bot.command("ping", ({ reply }) => reply("pong"));
 bot.on("message", (message) => console.log(message.author.name, message.text));
+bot.on("disconnect", (reason) => console.warn("Disconnected:", reason.message));
 bot.on("error", (error) => console.error(error));
 
 await bot.start();
@@ -47,7 +57,7 @@ To test against your own Riftnet server, also set `RIFTNET_API_URL`, like `http:
 | `start()`                       | Signs in and stays online. Rejects if the key is wrong. If Riftnet can't be reached, it keeps trying. |
 | `stop()`                        | Disconnects for good.                                                 |
 | `command(name, handler)`        | Runs on `!name`. The handler gets `{ message, args, reply }`.         |
-| `send(channelId, text)`         | Sends a message. Never sends twice, even if the connection drops.     |
+| `send(channelId, text)`         | Sends a message. If the connection drops, it tries again, and Riftnet still posts it only once. |
 | `history(channelId, beforeId?)` | Up to 50 messages, newest first. For older ones, pass the last message's `id` as `beforeId`. |
 | `servers()`                     | The servers the bot is in.                                            |
 | `channels(serverId)`            | The channels in one server.                                           |
@@ -98,7 +108,9 @@ sequenceDiagram
 
 **The connection drops.** The SDK checks the connection every 30 seconds. If it is gone, the bot fires `disconnect` and tries again after about a second. Each failed try waits longer, up to 30 seconds. When it is back, `ready` fires again.
 
-**A send gets cut off.** `send` waits for the bot to come back and tries again, up to 5 times in total. Every try carries the same one-time ID, so Riftnet posts the message once.
+**A send gets cut off.** `send` waits for the bot to come back and tries again, up to 5 times in total. Every try carries the same one-time ID, so Riftnet posts the message once. Riftnet remembers that ID for 24 hours, so the SDK gives up after 23 hours and throws `timeout`.
+
+**Sending too fast.** Riftnet answers `rate_limited` and says how long to wait. `send` waits that long and tries again. Waiting doesn't count as one of the 5 tries.
 
 **The key is wrong or revoked.** Retrying can't help, so the bot stops. If it was still starting, `start()` rejects. If it was running, it fires `error`.
 
@@ -116,17 +128,37 @@ Failed calls throw a `RiftnetError` with a `code` and a `message`:
 | Code              | What it means                                                  |
 | ----------------- | -------------------------------------------------------------- |
 | `invalid_token`   | The key is wrong or was revoked                                |
+| `missing_token`   | `new Bot()` got no `token`                                     |
+| `already_started` | `start()` was called twice                                     |
+| `stopped`         | The bot isn't running. Call `start()` before `send` or `history` |
+| `invalid_id`      | An ID isn't a number in a string, like `"123"`. Names don't work, use the ID |
+| `invalid_message` | The text is empty or over 8192 bytes. The SDK checks this before sending |
 | `not_found`       | No such channel or server, or the bot isn't in it              |
-| `invalid_message` | The text is empty or over 8192 bytes                           |
-| `rate_limited`    | Still sending too fast after 5 tries                           |
+| `bad_cursor`      | `history` got a `beforeId` Riftnet can't use                   |
+| `rate_limited`    | Sending too fast. `send` and `history` wait and try again, so you only see this if the wait would run past 23 hours |
 | `timeout`         | Riftnet took over 15 seconds to answer. `send` and `history` try 5 times first |
 | `connect_failed`  | `servers` or `channels` couldn't reach Riftnet                 |
-| `stopped`         | The bot isn't running. Call `start()` before `send` or `history`                    |
+| `bad_reply`       | Riftnet sent something the SDK can't read                      |
+| `internal`        | Something broke inside Riftnet. Try again later                |
+
+The `disconnect` event gets a `RiftnetError` too. Its code says why the connection closed:
+
+| Code               | What it means                                                       |
+| ------------------ | ------------------------------------------------------------------- |
+| `closed`           | The connection dropped, often a network problem                     |
+| `server_restarting`| Riftnet is restarting                                               |
+| `too_many_sockets` | Your bot already has 10 connections open, across all its keys       |
+| `bad_reply`        | Riftnet sent something the SDK can't read                           |
+| `session_revoked`  | The key was revoked. The bot stops and fires `error` with `invalid_token` |
+
+The bot reconnects after every one of these, except `session_revoked`.
 
 ## Good to know
 
 - Other bots can't trigger commands, so two bots can't loop. They do fire `message`, so check `message.author.isBot` before you answer there.
-- A bot can send 60 messages a minute. Past that, `send` waits and tries again.
+- A bot can send 60 messages and read history 120 times a minute. Past that, `send` and `history` wait and try again.
+- `servers` and `channels` share a limit of 120 calls a minute.
+- If you run two copies of a bot, both get every message and both answer every command. Run one copy at a time.
 - Messages sent while the bot is offline don't fire events later. Use `history` to catch up.
 - IDs are strings, because they are too big for JavaScript numbers.
 

@@ -26,7 +26,7 @@ Everything is in **Settings → Developers → Bots**.
 
 - Anyone with a key can act as your bot. Keep it out of your code and out of Git.
 - A bot can have several keys. Use one for each place it runs, so you can revoke one without stopping the rest.
-- Revoking works right away and can't be undone. A bot that is online with that key gets disconnected.
+- Revoking works right away and can't be undone. A bot that is online with that key gets disconnected, at the latest 30 seconds later.
 - If you lose a key, make a new one and revoke the old one.
 
 ## What a bot can do
@@ -43,7 +43,10 @@ The full list of what is coming is under [Planned](bot-guides.md#planned).
 ## Current limits
 
 - You can't rename or delete a bot, or give it an avatar yet.
+- You can have up to 25 bots. Each bot can have up to 10 working keys. Revoked keys don't count.
 - A bot can have 10 connections open at once, across all its keys.
+- A bot can make 120 HTTP calls a minute, like listing its servers.
+- If two copies of a bot run at once, both answer every command. Run one copy at a time.
 - In a channel, a bot's avatar is a "?" until you open its profile, and the member list shows it as offline, even while it runs. The app only loads profiles and online status for friends and people you share a DM or group DM with. Other server members look the same.
 
 ## Technical details (API)
@@ -53,9 +56,9 @@ These need a normal signed-in user, who must own the bot:
 | Method and path | Behavior |
 | --- | --- |
 | `GET /bots` | Lists your bots |
-| `POST /bots` | `{ name }` makes a bot |
+| `POST /bots` | `{ name }` makes a bot. Answers `409 too_many_bots` past 25 |
 | `GET /bots/{bot_id}/keys` | Lists key names and dates, never the keys |
-| `POST /bots/{bot_id}/keys` | `{ name }` makes a key and returns it once |
+| `POST /bots/{bot_id}/keys` | `{ name }` makes a key and returns it once. Answers `409 too_many_keys` past 10 working keys |
 | `DELETE /bots/{bot_id}/keys/{key_id}` | Revokes a key |
 | `GET /bots/{bot_id}/servers` | Lists the servers the bot is in |
 | `PUT /bots/{bot_id}/servers/{server_id}` | Adds the bot. You must own the server. Answers `409` if the bot is banned there |
