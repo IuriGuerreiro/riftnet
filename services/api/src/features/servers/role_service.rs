@@ -91,6 +91,7 @@ impl ServerService {
             return Err(built_in_role());
         }
         require_role_below(&standing, role.position)?;
+        require_covered(&standing, role.permissions)?;
         edit.delete_role(&role).await?;
         self.finish(edit, server_id).await
     }
@@ -138,10 +139,9 @@ impl ServerService {
         user_id: i64,
         role_id: i64,
     ) -> Result<(), ApiError> {
-        let (mut edit, standing, role) = self
+        let mut edit = self
             .member_role(actor_id, server_id, user_id, role_id)
             .await?;
-        require_covered(&standing, role.permissions)?;
         edit.assign_role(user_id, role_id).await?;
         self.finish(edit, server_id).await
     }
@@ -153,7 +153,7 @@ impl ServerService {
         user_id: i64,
         role_id: i64,
     ) -> Result<(), ApiError> {
-        let (mut edit, _, _) = self
+        let mut edit = self
             .member_role(actor_id, server_id, user_id, role_id)
             .await?;
         edit.unassign_role(user_id, role_id).await?;
@@ -166,18 +166,19 @@ impl ServerService {
         server_id: i64,
         user_id: i64,
         role_id: i64,
-    ) -> Result<(ServerEdit, Standing, Role), ApiError> {
+    ) -> Result<ServerEdit, ApiError> {
         let (mut edit, standing) = self.edit_roles(actor_id, server_id).await?;
         let role = edit.role(role_id).await?.ok_or_else(role_not_found)?;
         if role.kind == RoleKind::Everyone {
             return Err(built_in_role());
         }
         require_role_below(&standing, role.position)?;
+        require_covered(&standing, role.permissions)?;
         let target = edit.standing(user_id).await?.ok_or_else(member_not_found)?;
         if !(standing.is_owner && actor_id == user_id) {
             require_above(&standing, &target)?;
         }
-        Ok((edit, standing, role))
+        Ok(edit)
     }
 
     async fn edit_roles(

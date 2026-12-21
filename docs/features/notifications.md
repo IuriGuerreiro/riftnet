@@ -28,7 +28,7 @@ Games already running when you sign in or reconnect are treated as a baseline an
 
 ## Privacy controls (per device)
 
-**On this device -> Privacy** controls what popups and toasts display:
+**Settings → Notifications → Privacy** controls what popups and toasts display:
 
 - **Name and message:** Sender name plus up to 140 characters of text.
 - **Name only:** Sender name without message text.
@@ -45,7 +45,7 @@ Privacy level, **Desktop notifications**, and **Notification sound** are saved p
 - **Linux:** Requires a desktop notification daemon (`org.freedesktop.Notifications`). Click-through requires action support.
 - **Development builds:** Unpackaged Electron dev builds may show "Electron" instead of "Riftnet" as the sender.
 - **Sound:** Uses the OS default notification sound. In-app toasts are silent.
-- **Coverage:** Community server channel messages, mentions, and a notification inbox are not supported yet.
+- **Coverage:** Community server channel messages and mentions do not send alerts yet. The bell in the top bar lists unread DMs and friend requests, but there is no history of past alerts.
 - **Mute sync delay:** Mute changes made on another device can take up to one minute to take effect locally.
 
 ## Verify notifications

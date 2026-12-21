@@ -11,6 +11,7 @@ import { Dialog } from "radix-ui";
 import { useEffect, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { OutboundLink } from "@/components/OutboundLink";
 import { IconButton } from "@/components/ui/button";
 import { MediaImage } from "@/features/media/MediaImage";
 import { useNameFor } from "@/features/session/useRealtime";
@@ -29,30 +30,20 @@ function TopButton({
   label,
   onClick,
   href,
-  download,
   children,
 }: {
   label: string;
   onClick?: () => void;
   href?: string;
-  download?: string;
   children: React.ReactNode;
 }) {
   const cls =
     "grid size-9 place-items-center rounded-lg text-white/75 transition-colors hover:bg-white/10 hover:text-white";
   if (href) {
     return (
-      <a
-        href={href}
-        download={download}
-        target={download ? undefined : "_blank"}
-        rel="noreferrer"
-        aria-label={label}
-        title={label}
-        className={cls}
-      >
+      <OutboundLink key={href} href={href} aria-label={label} title={label} className={cls}>
         {children}
-      </a>
+      </OutboundLink>
     );
   }
   return (

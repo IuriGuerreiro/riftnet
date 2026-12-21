@@ -9,14 +9,14 @@ By default, every call passes through our **media server (SFU)**. Your app sends
 What calls can do today:
 
 - **Voice:** 48 kHz Opus audio with DeepFilterNet noise suppression (falling back to RNNoise or a noise gate), open mic, voice activation, or push-to-talk, plus per-person volume, mute, voice leveling, stream ducking, and 5-band EQ on the receiver.
-- **Screen sharing:** Up to 1080p at 60 fps (8 Mbps cap) with optional stereo screen audio, local rolling video clips (15s/30s/60s), viewer zoom (1x to 8x), and a shared laser pointer.
+- **Screen sharing:** 1080p or 1440p at 60 fps, or 120 fps as an experiment, with optional stereo screen audio, local rolling video clips (15s/30s/60s), viewer zoom (1x to 8x), and a shared laser pointer.
 - **Share Play:** On Windows and Linux X11 desktop builds, a host sharing a whole monitor can approve a viewer to control their keyboard and mouse, with an emergency `Ctrl+Shift+F12` revoke hotkey.
+- **Watch Together:** Everyone in the call watches the same YouTube video, Twitch stream or video, or Kick stream, kept in sync. It can't run at the same time as a screen share.
 - **Peer-to-peer:** 1:1 calls can move voice and screen to a direct link once both people agree, with a connection panel and a network test.
 - **Join friend call:** Friends can join an active call directly from your game/stream activity card if they are members of that conversation.
 
 What is not shipped yet:
 
-- 120 fps streams or user-selectable resolution/FPS presets.
 - Camera video calls, server voice channels, call history, and TURN relays for UDP-blocked networks.
 
 ## Technical architecture
@@ -27,13 +27,13 @@ What is not shipped yet:
 - **Signaling:** Control messages exchanged over the API WebSocket before and during a call (ring, accept, decline, join, screen share state, Share Play approval).
 - **SDP offer/answer:** Session description text exchanged between client and SFU to negotiate codecs, tracks, and DTLS keys.
 - **ICE:** Connectivity checks that find a working UDP path between the client and the SFU.
-- **Sans-IO:** A library style (`str0m`) that does no networking itself; our Tokio UDP loop feeds packets and timers in and sends packets out.
+- **Sans-IO:** A library style (`str0m`) that does no networking itself; our own UDP loop, on its own thread, feeds packets and timers in and sends packets out.
 
 ### Components
 
 | Component | Runs in | Responsibility |
 | --- | --- | --- |
-| `services/api` | Axum + WebSocket | Call state (`MemoryCallStore`), ringing, accept/decline, membership and block checks, relaying SDP between client and SFU, Share Play authorization. |
+| `services/api` | Axum + WebSocket | Call state (`CallStore`), ringing, accept/decline, membership and block checks, relaying SDP between client and SFU, Share Play authorization. |
 | NATS | Between `api` and `media` | `media.join`, `media.leave`, `media.route` (Share Play), and `media.event` notices (`PEER_GONE`, `ROUTE_FAILED`). Also fans out call pushes to connected API sockets. |
 | `services/media` | Dedicated process, public UDP (`:7110`) | One `str0m` `Rtc` instance per participant. Forwards audio, screen video, laser pointer, and Share Play data channels inside a room. |
 | Web and Electron clients | Chromium / browser WebRTC | `RTCPeerConnection`, `getUserMedia` (audio only), `getDisplayMedia` (screen + optional stereo audio), Web Audio mixer, DeepFilterNet WASM. |
@@ -73,8 +73,8 @@ sequenceDiagram
 1. **Ring:** Caller sends `CallStart`. API checks conversation membership and blocks, creates the call, and pushes `CallIncoming` to other members' devices. If nobody answers in 30 seconds, the call ends with `missed`.
 2. **Accept or decline:** Accepting moves the call to `active`. Joining directly also counts as accepting.
 3. **Join:** Each participant creates an SDP offer with audio and a sendrecv video slot and sends `CallJoin` (or `JoinFriendCall` from an activity card). API checks permissions, requests a peer from `services/media` over NATS, and returns `CallJoined` with the SDP answer.
-4. **Per-peer audio renegotiation:** The SFU opens an `audio` WebRTC data channel to renegotiate individual `voice-<user>-<peer>` and `screen-<user>-<peer>` receive tracks as people join or leave, enabling group DM audio and per-person mixing without extra API round trips.
-5. **Screen sharing:** The client fills its existing video slot via `replaceTrack` (up to 1920x1080, 60 fps, 8 Mbps) and sends `CallScreenShare` so viewers know who is sharing and whether laser pointers or Share Play are enabled. The SFU forwards video packets and PLI/FIR keyframe requests.
+4. **Per-peer audio renegotiation:** The client opens a `call-audio-v1` WebRTC data channel. The SFU uses it to renegotiate individual `voice-<user>-<peer>` and `screen-<user>-<peer>` receive tracks as people join or leave, enabling group DM audio and per-person mixing without extra API round trips.
+5. **Screen sharing:** The client fills its existing video slot via `replaceTrack` at the chosen quality and sends `CallScreenShare` so viewers know who is sharing and whether laser pointers or Share Play are enabled. The SFU forwards video packets and PLI/FIR keyframe requests.
 6. **Leave or timeout:** `CallLeave`, a dropped WebSocket, or 15 seconds of media silence removes the participant. After a call has been active, it ends when fewer than two participants remain.
 
 ### Signaling protocol
@@ -91,6 +91,7 @@ Client <-> API frames live in `proto/v1/calls.proto` and `proto/v1/envelope.prot
 | 104 | `CallScreenShare {call_id, sharing, controllable, laser}` | request -> `CallResult` |
 | 105 | `CallLeave {call_id}` | request -> `CallResult` |
 | 106 | `CallControl {call_id, action, user_id, request_id}` | request -> `CallResult` (Share Play) |
+| 107 | `CallWatch {call_id, action, video_id, position_ms}` | request -> `CallResult` (Watch Together) |
 | 108 | `CallP2p {call_id, action, request_id}` | request -> `CallResult` (peer-to-peer request/accept/decline/stop) |
 | 109 | `CallP2pSignal {call_id, request_id, attempt, kind, sdp}` | request -> `CallResult`, pushed to the other side (direct link offer/answer) |
 | 120 | `CallResult {call}` | reply |
@@ -120,9 +121,20 @@ Rules enforced in `services/api/src/features/calls/service.rs`:
   - During an active grant, only the host's video is forwarded.
   - On the host (`libs/share-play` via `client/native`), approval requires a local click on a full-monitor Electron share on Windows or Linux X11 and a registered `Ctrl+Shift+F12` revoke hotkey. A 2-second lease is refreshed by 500 ms viewer pings; expiry, queue overflow (256 cap), or transport loss revokes control and releases all held keys.
 
+### Stream quality
+
+People pick a quality in their settings. It applies to their next share (`client/src/call/streamQuality.ts`):
+
+| Quality | Bitrate limit | Needs H.264 on the graphics card |
+|---|---|---|
+| 1080p, 60 fps (default) | 8 Mbps | Windows app only |
+| 1440p, 60 fps | 14 Mbps | yes |
+| 1080p, 120 fps (experimental) | 16 Mbps | yes |
+| 1440p, 120 fps (experimental) | 28 Mbps | yes |
+
 ### H.264
 
-Screen shares use H.264 on the graphics card when they can, and VP8 on the processor otherwise. `Call.h264` says which H.264 everyone in the call can play:
+Screen shares use H.264 on the graphics card when they can. In browsers and the Linux app, a 1080p 60 fps share uses VP8 on the processor otherwise. The Windows app and every higher quality never fall back: without H.264 on the graphics card, the share doesn't start, or stops with an error. The Windows app also needs a graphics card that can decode H.264 to show someone else's screen. `Call.h264` says which H.264 everyone in the call can play:
 
 | Value | Who is in the call | Sender may use |
 |---|---|---|
@@ -134,11 +146,11 @@ Screen shares use H.264 on the graphics card when they can, and VP8 on the proce
 - **Never use baseline H.264.** Chrome encodes it on the processor: 9 FPS at 3 Mbps, where the card holds 60.
 - **Off switch:** set `H264=off` on the api and restart it. Use it for a licence problem or a driver bug.
 - The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
-- The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at 1080p60. If not, it sends VP8.
+- The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at the chosen quality. If not, it sends VP8 where that is allowed.
 - **Chrome on Windows ends up on VP8.** Its default encoder there (D3D12) makes moving 3D pictures blocky and delays them by up to 0.5 s. Its name is only known once a stream runs, so the first stream starts with it and leaves within about half a second. Later streams skip it until the app reloads. The desktop app turns that encoder off and uses Media Foundation instead. Check this again when Electron is updated.
 - **The Windows desktop app captures the screen itself** (`client/native/src/capture.rs`). Chromium's capture leaves Windows' 16 ms capture interval in place, which caps the frame rate. Frames go to the page as shared GPU textures. If it can't start, Chromium's capture is used.
 - It switches format during a stream, without a new offer, when someone joins or leaves who plays less or more.
-- It goes back to VP8 for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
+- Where VP8 is allowed, it goes back to it for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
 
 ### Peer-to-peer (1:1 calls)
 
@@ -171,12 +183,12 @@ Both people must agree before either learns the other's IP address. Then voice, 
 **Stream size** (`client/src/call/streamSize.ts`, applied by `streamTuner.ts`), on both the direct link and the SFU link:
 
 - Chrome starts each stream at about 0.5 Mbps. A 1080p picture is too big for that, so it dropped to 2–7 fps for several seconds.
-- A stream starts at about 360p. It goes to about 720p once Chrome measures 2.5 Mbps, and to full size at 5 Mbps. It also grows one step when the picture is easy to encode, and goes to full size when the screen stops changing. It checks four times a second.
+- A stream starts at about 360p. It goes to about 720p once Chrome measures 2.5 Mbps, 1080p at 5 Mbps, and 1440p at 9 Mbps. At 120 fps it needs double. It also grows one step when the picture is easy to encode, and goes to full size when the screen stops changing. It checks four times a second.
 - On a slower link, a busy picture stays small and smooth.
-- It shrinks to 720p or 360p when less than a third of the captured frames get sent for 1.5 s at the lowest quality. It then waits 5 s before growing, doubling up to 20 s if it keeps happening.
+- It shrinks one step, or straight to 360p on a very slow link, when less than a third of the captured frames get sent for 1.5 s at the lowest quality. It then waits 5 s before growing, doubling up to 20 s if it keeps happening.
 - **H.264 needs its own rules.** A card keeps sending 60 FPS on a slow link and blurs the picture or queues packets instead. So it shrinks after 2.5 s of blur on a link too slow for the current size, or of packets waiting 150 ms or more. Some Intel cards hide the blur, hence the second check.
 - A new card encoder makes its first frames several times too big. At 1080p that froze the picture for 1–2 s, so H.264 always starts at 360p, also when a stream switches to it, and stays 1 s at each size.
-- **Capture speed on Windows 11:** Windows makes the timers of a hidden app less precise. With Riftnet behind a game, capture fell to 32 FPS, with or without encoding. The desktop app turns this off at the first share (`keepTimersPrecise` in `client/native/src/timers.rs`), which gave 54–56 FPS in the same test. Browsers can't do this.
+- **Capture speed on Windows 11:** Windows makes the timers of a hidden app less precise. With Riftnet behind a game, capture fell to 32 FPS, with or without encoding. The desktop app turns this off while you share (`set_capture_timing` in `client/native/src/timers.rs`), which gave 54–56 FPS in the same test. Browsers can't do this.
 - Changing link starts small again, because the other link's speed is unknown. Changing microphone doesn't.
 
 ### Audio pipeline details

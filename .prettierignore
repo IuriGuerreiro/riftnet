@@ -1,8 +1,11 @@
 pnpm-lock.yaml
 client/src/gen/
+libs/bot-sdk/src/gen/
 target/
 dist/
 *.md
 client/src/features/emoji/subset.json
 client/electron-dist
 client/release
+site/.vitepress/cache/
+site/.vitepress/.temp/

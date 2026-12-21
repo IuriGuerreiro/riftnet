@@ -6,7 +6,8 @@ use axum::response::IntoResponse;
 use super::models::{Bot, KeyMetadata};
 use crate::app::AppState;
 use crate::common::error::ApiError;
-use crate::common::middleware::auth::AuthUser;
+use crate::common::middleware::auth::{AuthUser, bearer_token};
+use crate::features::servers::models::{Channel, ServerMembership};
 
 #[derive(serde::Deserialize)]
 pub struct NameInput {
@@ -24,6 +25,16 @@ impl FromRequestParts<AppState> for BotOwner {
             return Err(ApiError::Unauthorized("session_revoked"));
         }
         Ok(Self(auth.user_id))
+    }
+}
+
+pub struct SignedInBot(Bot);
+
+impl FromRequestParts<AppState> for SignedInBot {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        Ok(Self(state.bots.authenticate(bearer_token(parts)?).await?))
     }
 }
 
@@ -76,15 +87,52 @@ pub async fn revoke_key(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub async fn bot_me(
+pub async fn add_to_server(
+    BotOwner(owner): BotOwner,
     State(state): State<AppState>,
-    headers: axum::http::HeaderMap,
-) -> Result<impl IntoResponse, ApiError> {
-    let token = headers
-        .get(header::AUTHORIZATION)
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.strip_prefix("Bearer "))
-        .ok_or(ApiError::Unauthorized("missing_token"))?;
-    let bot = state.bots.authenticate(token).await?;
-    Ok(([(header::CACHE_CONTROL, "no-store")], Json(bot)))
+    Path((bot_id, server_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    state.limiter.per_minute("bot_server:user", owner, 30)?;
+    state.bots.add_to_server(owner, bot_id, server_id).await?;
+    state.servers.notify_updated(server_id).await;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn remove_from_server(
+    BotOwner(owner): BotOwner,
+    State(state): State<AppState>,
+    Path((bot_id, server_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    state.limiter.per_minute("bot_server:user", owner, 30)?;
+    state.bots.require_owner(owner, bot_id).await?;
+    state.servers.leave(bot_id, server_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn list_bot_servers(
+    BotOwner(owner): BotOwner,
+    State(state): State<AppState>,
+    Path(bot_id): Path<i64>,
+) -> Result<Json<Vec<ServerMembership>>, ApiError> {
+    state.bots.require_owner(owner, bot_id).await?;
+    Ok(Json(state.servers.list(bot_id).await?))
+}
+
+pub async fn bot_me(SignedInBot(bot): SignedInBot) -> impl IntoResponse {
+    ([(header::CACHE_CONTROL, "no-store")], Json(bot))
+}
+
+pub async fn my_servers(
+    SignedInBot(bot): SignedInBot,
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ServerMembership>>, ApiError> {
+    Ok(Json(state.servers.list(bot.id).await?))
+}
+
+pub async fn my_channels(
+    SignedInBot(bot): SignedInBot,
+    State(state): State<AppState>,
+    Path(server_id): Path<i64>,
+) -> Result<Json<Vec<Channel>>, ApiError> {
+    Ok(Json(state.servers.list_channels(bot.id, server_id).await?))
 }

@@ -241,7 +241,7 @@ impl ServerService {
     ) -> Result<(), ApiError> {
         let (mut edit, _) = self.edit(actor_id, server_id, Permission::Ban).await?;
         edit.unban(user_id).await?;
-        Ok(edit.commit().await?)
+        self.finish(edit, server_id).await
     }
 
     pub async fn list_bans(
@@ -270,7 +270,10 @@ impl ServerService {
 
     pub async fn leave(&self, user_id: i64, server_id: i64) -> Result<(), ApiError> {
         match self.repo.leave(user_id, server_id).await? {
-            LeaveOutcome::Left => self.notify_removed(user_id, server_id).await,
+            LeaveOutcome::Left => {
+                self.notify_removed(user_id, server_id).await;
+                self.notify_updated(server_id).await;
+            }
             LeaveOutcome::Owner => {
                 return Err(ApiError::conflict(
                     "owner_cannot_leave",
@@ -294,7 +297,7 @@ impl ServerService {
         );
     }
 
-    async fn notify_updated(&self, server_id: i64) {
+    pub async fn notify_updated(&self, server_id: i64) {
         let payload = Payload::ServerUpdated(ServerUpdated {
             server_id: server_id as u64,
         });
@@ -344,7 +347,10 @@ impl ServerService {
 
     pub async fn join(&self, user_id: i64, token: &str) -> Result<Server, ApiError> {
         match self.repo.join(user_id, token).await? {
-            JoinOutcome::Joined(server) => Ok(server),
+            JoinOutcome::Joined(server) => {
+                self.notify_updated(server.id).await;
+                Ok(server)
+            }
             JoinOutcome::Banned => Err(ApiError::conflict(
                 "server_banned",
                 "You are banned from this server",
