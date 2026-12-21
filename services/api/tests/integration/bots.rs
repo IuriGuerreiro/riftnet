@@ -316,5 +316,67 @@ async fn a_bot_key_only_opens_bot_features() {
         }))
         .await;
     assert_eq!(error_code(&dm), "not_for_bots");
+    let typing = Payload::StartTyping(v1::StartTyping { conversation_id: 1 });
+    assert_eq!(error_code(&ws.request(typing).await), "not_for_bots");
     ws.close().await;
+}
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
+async fn a_revoked_key_disconnects_even_if_the_notice_is_lost() {
+    let http = Http::new();
+    let owner = seed_user().await;
+    let (bot, key_id) = bot_with_key(&http, &owner, "Stubborn").await;
+    let mut ws = Client::connect(&bot).await;
+
+    let db = db().await;
+    sqlx::query("UPDATE bot_api_keys SET revoked_at = now() WHERE id = $1")
+        .bind(key_id.parse::<i64>().unwrap())
+        .execute(&db)
+        .await
+        .unwrap();
+    db.close().await;
+    let next_heartbeat = std::time::Duration::from_secs(40);
+    assert_eq!(ws.closed_within(next_heartbeat).await, 4003);
+}
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
+async fn bots_and_keys_are_capped() {
+    let http = Http::new();
+    let owner = seed_user().await;
+    let (bot, key_id) = bot_with_key(&http, &owner, "Capped").await;
+    let db = db().await;
+    for table_rows in [
+        "INSERT INTO bots (id, owner_user_id, name) SELECT $1 + n, $2, 'old api' FROM generate_series(1, 24) n",
+        "INSERT INTO bot_api_keys (id, bot_id, name, token_hash) SELECT $1 + n, $1, 'k', decode(md5($1::text || n || $2::text) || md5(n::text), 'hex') FROM generate_series(1, 9) n",
+    ] {
+        sqlx::query(table_rows)
+            .bind(bot.id)
+            .bind(owner.id)
+            .execute(&db)
+            .await
+            .unwrap();
+    }
+    let old_api_user: String = sqlx::query_scalar("SELECT display_name FROM users WHERE id = $1")
+        .bind(bot.id + 1)
+        .fetch_one(&db)
+        .await
+        .unwrap();
+    assert_eq!(old_api_user, "old api");
+    db.close().await;
+
+    let denied = create_bot(&http, &owner, "One more").await;
+    assert_eq!(denied.status(), StatusCode::CONFLICT);
+
+    let keys = format!("/bots/{}/keys", bot.id);
+    let new_key = || {
+        http.post(&owner, &keys)
+            .json(&json!({ "name": "extra" }))
+            .send()
+    };
+    assert_eq!(new_key().await.unwrap().status(), StatusCode::CONFLICT);
+    let revoked = http.delete(&owner, &format!("{keys}/{key_id}")).send();
+    assert_eq!(revoked.await.unwrap().status(), StatusCode::NO_CONTENT);
+    assert_eq!(new_key().await.unwrap().status(), StatusCode::CREATED);
 }

@@ -5,7 +5,7 @@ use common::snowflake::Snowflake;
 use rand::{RngCore, rngs::OsRng};
 use sha2::{Digest, Sha256};
 
-use super::models::{AddToServer, Bot, BotSession, KeyMetadata};
+use super::models::{AddToServer, Bot, BotSession, InsertKey, KeyMetadata};
 use super::repository::PgBotRepo;
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
@@ -13,6 +13,8 @@ use crate::features::users::service::MAX_DISPLAY_NAME_CHARS;
 
 const KEY_PREFIX: &str = "rift_bot_";
 const MAX_KEY_NAME_CHARS: usize = 100;
+const MAX_BOTS_PER_OWNER: i64 = 25;
+const MAX_ACTIVE_KEYS_PER_BOT: i64 = 10;
 
 pub struct BotService {
     repo: Arc<PgBotRepo>,
@@ -33,10 +35,14 @@ impl BotService {
 
     pub async fn create(&self, owner: i64, name: &str) -> Result<Bot, ApiError> {
         let name = validate_name(name, MAX_DISPLAY_NAME_CHARS)?;
-        Ok(self
-            .repo
-            .create(owner, name, self.ids.next_id() as i64)
-            .await?)
+        let id = self.ids.next_id() as i64;
+        self.repo
+            .create(owner, name, id, MAX_BOTS_PER_OWNER)
+            .await?
+            .ok_or_else(|| {
+                let message = format!("You can have up to {MAX_BOTS_PER_OWNER} bots");
+                ApiError::conflict("too_many_bots", message)
+            })
     }
 
     pub async fn list(&self, owner: i64) -> Result<Vec<Bot>, ApiError> {
@@ -54,12 +60,21 @@ impl BotService {
         OsRng.fill_bytes(&mut secret);
         let token = format!("{KEY_PREFIX}{}", URL_SAFE_NO_PAD.encode(secret));
         let hash = Sha256::digest(token.as_bytes());
-        let key = self
+        let id = self.ids.next_id() as i64;
+        let inserted = self
             .repo
-            .insert_key(owner, bot_id, name, self.ids.next_id() as i64, &hash)
-            .await?
-            .ok_or(ApiError::NotFound)?;
-        Ok(IssuedKey { key, token })
+            .insert_key(owner, bot_id, name, id, &hash, MAX_ACTIVE_KEYS_PER_BOT)
+            .await?;
+        match inserted {
+            InsertKey::Added(key) => Ok(IssuedKey { key, token }),
+            InsertKey::TooMany => Err(ApiError::conflict(
+                "too_many_keys",
+                format!(
+                    "A bot can have up to {MAX_ACTIVE_KEYS_PER_BOT} working keys. Revoke one first"
+                ),
+            )),
+            InsertKey::NotFound => Err(ApiError::NotFound),
+        }
     }
 
     pub async fn list_keys(&self, owner: i64, bot_id: i64) -> Result<Vec<KeyMetadata>, ApiError> {
@@ -73,7 +88,7 @@ impl BotService {
         if !self.repo.revoke_key(owner, bot_id, key_id).await? {
             return Err(ApiError::NotFound);
         }
-        // WARN: a failed publish is only logged; the bot's open socket then lives on.
+        // WARN: a failed publish is only logged; the socket's next heartbeat then ends it.
         if let Err(error) = self.events.publish_device_revoked(key_id).await {
             tracing::warn!(%error, bot.key.id = key_id, "bot key revoke publish failed");
         }

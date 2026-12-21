@@ -1,6 +1,6 @@
 use sqlx::PgPool;
 
-use super::models::{AddToServer, Bot, BotSession, KeyMetadata};
+use super::models::{AddToServer, Bot, BotSession, InsertKey, KeyMetadata};
 use crate::common::error::RepoError;
 use crate::{pg, sql};
 
@@ -14,15 +14,29 @@ impl PgBotRepo {
     }
 
     #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
-    pub async fn create(&self, owner: i64, name: &str, id: i64) -> Result<Bot, RepoError> {
+    pub async fn create(
+        &self,
+        owner: i64,
+        name: &str,
+        id: i64,
+        max: i64,
+    ) -> Result<Option<Bot>, RepoError> {
         let mut tx = self.pool.begin().await?;
+        // INVARIANT: lock the owner before counting, or parallel creates can pass the cap.
+        let sql = "SELECT id FROM users WHERE id = $1 FOR NO KEY UPDATE";
+        sql!(&mut *tx, exec, sql, owner)?;
+        let sql = "SELECT count(*) FROM bots WHERE owner_user_id = $1";
+        let count: i64 = sql!(&mut *tx, scalar, sql, owner)?;
+        if count >= max {
+            return Ok(None);
+        }
         let sql = "INSERT INTO users (id, display_name, is_bot) VALUES ($1, $2, true)";
         sql!(&mut *tx, exec, sql, id, name)?;
         let sql = "INSERT INTO bots (id, owner_user_id, name) VALUES ($1, $2, $3)
              RETURNING id, name, created_at";
         let bot = sql!(&mut *tx, one, sql, id, owner, name)?;
         tx.commit().await?;
-        Ok(bot)
+        Ok(Some(bot))
     }
 
     pub async fn list(&self, owner: i64) -> Result<Vec<Bot>, RepoError> {
@@ -32,6 +46,7 @@ impl PgBotRepo {
         pg!(&self.pool, all, "SELECT bots", sql, owner)
     }
 
+    #[tracing::instrument(name = "db INSERT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bot_api_keys"))]
     pub async fn insert_key(
         &self,
         owner: i64,
@@ -39,22 +54,25 @@ impl PgBotRepo {
         name: &str,
         id: i64,
         hash: &[u8],
-    ) -> Result<Option<KeyMetadata>, RepoError> {
-        let sql = "INSERT INTO bot_api_keys (id, bot_id, name, token_hash)
-             SELECT $1, id, $4, $5 FROM bots WHERE id = $2 AND owner_user_id = $3
+        max: i64,
+    ) -> Result<InsertKey, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        // INVARIANT: lock the bot before counting, or parallel requests can pass the cap.
+        let sql = "SELECT id FROM bots WHERE id = $1 AND owner_user_id = $2 FOR NO KEY UPDATE";
+        let found: Option<i64> = sql!(&mut *tx, scalar_opt, sql, bot_id, owner)?;
+        if found.is_none() {
+            return Ok(InsertKey::NotFound);
+        }
+        let sql = "SELECT count(*) FROM bot_api_keys WHERE bot_id = $1 AND revoked_at IS NULL";
+        let count: i64 = sql!(&mut *tx, scalar, sql, bot_id)?;
+        if count >= max {
+            return Ok(InsertKey::TooMany);
+        }
+        let sql = "INSERT INTO bot_api_keys (id, bot_id, name, token_hash) VALUES ($1, $2, $3, $4)
              RETURNING id, name, created_at, revoked_at";
-        let key = pg!(
-            &self.pool,
-            opt,
-            "INSERT bot_api_keys",
-            sql,
-            id,
-            bot_id,
-            owner,
-            name,
-            hash
-        )?;
-        Ok(key)
+        let key = sql!(&mut *tx, one, sql, id, bot_id, name, hash)?;
+        tx.commit().await?;
+        Ok(InsertKey::Added(key))
     }
 
     #[tracing::instrument(name = "db SELECT bot_api_keys", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "SELECT", db.collection.name = "bot_api_keys"))]
