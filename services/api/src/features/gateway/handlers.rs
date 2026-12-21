@@ -3,7 +3,9 @@ use protocol::v1::{self, envelope::Payload};
 use super::connection::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
-use crate::common::user_limits::{CALL_WATCH, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE};
+use crate::common::user_limits::{
+    CALL_WATCH, CHANNEL_HISTORY, CHANNEL_MESSAGE, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE,
+};
 use crate::features::conversations::models::Conversation;
 use crate::features::presence::service::update as presence_update;
 
@@ -60,13 +62,13 @@ pub async fn dispatch(
             }))
         }
         Payload::SendChannelMessage(req) => {
-            state.limiter.per_minute("channel_message:user", me, 60)?;
+            state.user_limits.hit(CHANNEL_MESSAGE, me).await?;
             Ok(Payload::ChannelMessage(
                 state.channel_messages.send(me, req).await?,
             ))
         }
         Payload::GetChannelHistory(req) => {
-            state.limiter.per_minute("channel_history:user", me, 120)?;
+            state.user_limits.hit(CHANNEL_HISTORY, me).await?;
             Ok(Payload::ChannelHistory(
                 state.channel_messages.history(me, req).await?,
             ))

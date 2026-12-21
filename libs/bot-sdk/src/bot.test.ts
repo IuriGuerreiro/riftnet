@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { inspect } from "node:util";
 
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
@@ -20,6 +21,7 @@ let bot: Bot;
 let live: Socket[];
 let sent: Sent[];
 let answerSend: (message: Sent, socket: Socket) => Payload | null;
+let afterPong: ((socket: Socket) => void) | undefined;
 
 function write(socket: Socket, id: bigint, payload: Payload) {
   socket.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id, payload })));
@@ -62,6 +64,7 @@ function serve(socket: Socket) {
     } else if (payload.case === "ping") {
       live.push(socket);
       write(socket, id, { case: "pong", value: {} });
+      afterPong?.(socket);
     } else if (payload.case === "sendChannelMessage") {
       sent.push(payload.value);
       const answer = answerSend(payload.value, socket);
@@ -75,6 +78,7 @@ beforeEach(async () => {
   live = [];
   sent = [];
   answerSend = echo;
+  afterPong = undefined;
   http = createServer((request, response) => {
     if (request.headers.authorization !== `Bearer ${TOKEN}`) {
       response.writeHead(401, { "content-type": "application/json" });
@@ -209,4 +213,89 @@ test("stop rejects a pending start", async () => {
   const starting = expect(offline.start()).rejects.toMatchObject({ code: "stopped" });
   offline.stop();
   await starting;
+});
+
+test("recovers when the socket closes right after signing in", async () => {
+  afterPong = (socket) => {
+    afterPong = undefined;
+    socket.close(1012);
+  };
+  await bot.start();
+  await expect(bot.send("5", "hi")).resolves.toMatchObject({ text: "hi" });
+});
+
+test("stops for good when the server says the key was revoked", async () => {
+  const error = new Promise((resolve) => bot.once("error", resolve));
+  await bot.start();
+  const connections = vi.fn();
+  sockets.on("connection", connections);
+  for (const socket of live) {
+    write(socket, 0n, refuse("session_revoked"));
+    socket.close(4003);
+  }
+  await expect(error).resolves.toMatchObject({ code: "invalid_token" });
+  await new Promise((resolve) => setTimeout(resolve, 1500));
+  expect(connections).not.toHaveBeenCalled();
+});
+
+test("reconnects after a frame it can't read", async () => {
+  const reasons: string[] = [];
+  bot.on("disconnect", (reason: RiftnetError) => reasons.push(reason.code));
+  await bot.start();
+  for (const socket of live) socket.send(Buffer.from([0xff, 0xff, 0xff]));
+  await vi.waitFor(() => expect(reasons).toEqual(["bad_reply"]));
+  await expect(bot.send("5", "back")).resolves.toMatchObject({ text: "back" });
+});
+
+test("checks IDs and message size before sending", async () => {
+  await bot.start();
+  await expect(bot.send("general", "hi")).rejects.toMatchObject({ code: "invalid_id" });
+  await expect(bot.history("-1")).rejects.toMatchObject({ code: "invalid_id" });
+  await expect(bot.channels("1/../2")).rejects.toMatchObject({ code: "invalid_id" });
+  await expect(bot.send("5", "   ")).rejects.toMatchObject({ code: "invalid_message" });
+  await expect(bot.send("5", "x".repeat(8193))).rejects.toMatchObject({ code: "invalid_message" });
+  await expect(bot.send("5", "x".repeat(8192))).resolves.toBeDefined();
+  expect(sent).toHaveLength(1);
+});
+
+test("waiting for a rate limit does not use up retries", async () => {
+  await bot.start();
+  let limited = 0;
+  answerSend = (message) => (++limited <= 7 ? refuse("rate_limited", 1n) : echo(message));
+  await expect(bot.send("5", "hi")).resolves.toMatchObject({ text: "hi" });
+  expect(sent).toHaveLength(8);
+});
+
+test("does not resend after a real error, even if the socket then closes", async () => {
+  await bot.start();
+  answerSend = (_, socket) => {
+    answerSend = echo;
+    setTimeout(() => socket.close(1012), 0);
+    return refuse("not_found");
+  };
+  await expect(bot.send("5", "hi")).rejects.toMatchObject({ code: "not_found" });
+  expect(sent).toHaveLength(1);
+});
+
+test("stop cancels a connection that is still opening", async () => {
+  const stuck = createServer();
+  stuck.on("upgrade", () => {});
+  stuck.listen(0, "127.0.0.1");
+  await once(stuck, "listening");
+  const slow = new Bot({
+    token: TOKEN,
+    apiUrl: `http://127.0.0.1:${(stuck.address() as AddressInfo).port}`,
+  });
+  const starting = slow.start();
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  const began = Date.now();
+  slow.stop();
+  await expect(starting).rejects.toMatchObject({ code: "stopped" });
+  expect(Date.now() - began).toBeLessThan(1000);
+  stuck.closeAllConnections();
+  stuck.close();
+});
+
+test("does not show the key when logged", () => {
+  expect(inspect(bot, { depth: 5, showHidden: true })).not.toContain(TOKEN);
 });

@@ -1,12 +1,20 @@
 # Bot guides
 
-Short examples for common jobs. Each one is a full program: save it as `bot.mjs`, then run it with your key. If you don't have a bot yet, [set one up first](bots.md#set-up-a-bot).
+Short examples for common jobs. Each one is a full program. If you don't have a bot yet, [set one up first](bots.md#set-up-a-bot). The [Bot SDK](bot-sdk.md) page lists every method and event.
+
+## Before you start
+
+The SDK is not on npm yet, so the examples run from the Riftnet repo.
+
+1. In the repo folder, run `pnpm install`, then `pnpm --filter @riftnet/bot build`.
+2. Save the example as `libs/bot-sdk/examples/bot.mjs`, so Node can find `@riftnet/bot`.
+3. From `libs/bot-sdk`, run it with your key:
 
 ```sh
-RIFTNET_BOT_KEY=rift_bot_... node bot.mjs
+RIFTNET_BOT_KEY=rift_bot_... node examples/bot.mjs
 ```
 
-Until the SDK is on npm, keep the file in `libs/bot-sdk/examples/` so Node can find `@riftnet/bot`. The [Bot SDK](bot-sdk.md) page lists every method and event.
+On Windows, put `RIFTNET_BOT_KEY=rift_bot_...` in `libs/bot-sdk/.env` and run `node --env-file=.env examples/bot.mjs`. Git ignores `.env`.
 
 ## Read messages
 
@@ -20,12 +28,15 @@ const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
 bot.on("message", (message) => {
   console.log(`#${message.channelId} ${message.author.name}: ${message.text}`);
 });
+bot.on("disconnect", (reason) => console.warn("Disconnected:", reason.message));
 bot.on("error", console.error);
 
 await bot.start();
 ```
 
 To follow one channel only, compare `message.channelId` with that channel's ID.
+
+The bot reconnects on its own. The `disconnect` listener only tells you it happened. The other examples leave it out to stay short.
 
 ## Answer certain words
 
@@ -76,6 +87,8 @@ await bot.start();
 
 `send` needs a channel ID. Look it up by name, then send on a timer. This bot posts every day at 18:00, in the time zone of the computer it runs on.
 
+Server and channel names don't have to be unique. If two match, this takes the first one. To be sure, copy the IDs once and use them directly.
+
 ```js
 import { Bot } from "@riftnet/bot";
 
@@ -90,12 +103,12 @@ async function findChannel(serverName, channelName) {
   return channel.id;
 }
 
-function everyDayAt(hour, job) {
-  const next = new Date();
+function everyDayAt(hour, job, after = new Date()) {
+  const next = new Date(after);
   next.setHours(hour, 0, 0, 0);
-  if (next <= new Date()) next.setDate(next.getDate() + 1);
+  if (next <= after) next.setDate(next.getDate() + 1);
   setTimeout(() => {
-    everyDayAt(hour, job);
+    everyDayAt(hour, job, next);
     job().catch(console.error);
   }, next - new Date());
 }
@@ -106,6 +119,7 @@ everyDayAt(18, () => bot.send(channelId, "Game night starts in an hour!"));
 ```
 
 - The program must keep running. If it is off at 18:00, that day's message is skipped.
+- Each run is planned from the one before, not from the clock, so a timer that fires a little early can't post twice.
 - A bot can send 60 messages a minute. Past that, `send` waits and tries again.
 
 ## Read older messages

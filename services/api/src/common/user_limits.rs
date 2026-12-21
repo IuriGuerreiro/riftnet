@@ -16,6 +16,16 @@ pub const SEND_MESSAGE: Rule = Rule {
     max: 10,
     window: Duration::from_secs(10),
 };
+pub const CHANNEL_MESSAGE: Rule = Rule {
+    name: "channel_message",
+    max: 60,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_HISTORY: Rule = Rule {
+    name: "channel_history",
+    max: 120,
+    window: Duration::from_secs(60),
+};
 pub const GROUP_CHANGE: Rule = Rule {
     name: "group_change",
     max: 20,

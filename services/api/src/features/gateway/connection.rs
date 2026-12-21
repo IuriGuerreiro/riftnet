@@ -172,6 +172,7 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
                     continue;
                 };
                 let reply = match Envelope::decode(bytes) {
+                    Ok(req) if session.is_bot => handle(&state, &session, req).await,
                     Ok(Envelope { payload: Some(Payload::StartTyping(req)), .. }) => {
                         start_typing(&state, &session, req).await;
                         continue;
@@ -201,6 +202,10 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
             _ = heartbeat.tick() => {
                 if is_dead(last_heard.elapsed()) {
                     tracing::info!(user.id = session.user_id, "ws heartbeat timeout");
+                    break;
+                }
+                if session.is_bot && matches!(is_revoked(&state, &session).await, Ok(true)) {
+                    kicked = Some(Kick::Revoked);
                     break;
                 }
                 if socket.send(WsMessage::Ping(Default::default())).await.is_err() {
