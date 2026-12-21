@@ -10,6 +10,7 @@ What is supported today:
 - **Screen sharing:** Share a window or monitor at up to 1440p (up to 28 Mbps), with optional stereo screen audio.
 - **Coaching tools:** Viewers can zoom into a shared screen (1x to 8x) and draw a live laser dot unless the host turns pointers off. Hosts on Windows or Linux X11 desktop builds can also grant temporary remote control through [Share Play](desktop.md#share-play).
 - **Local clips:** While sharing your screen, you can keep a rolling 15, 30, or 60 second video buffer on your device and post a clip to chat.
+- **Bots (early test):** Add your own bot to a call with the **Bots in this call** button. See [Add a bot to a call](bots.md#add-a-bot-to-a-call).
 - **Per-person audio mixer:** Adjust each person's volume (0% to 200%), mute them locally, turn on automatic speaker leveling, duck stream audio while people talk, or tune a 5-band EQ per friend.
 
 In a 1:1 call, you can also both agree to go [peer-to-peer](#peer-to-peer-request).

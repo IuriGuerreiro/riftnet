@@ -35,10 +35,28 @@ Everything is in **Settings → Developers → Bots**.
 | --- | --- |
 | Read new messages in its servers | Use DMs or group DMs |
 | Send messages (60 a minute) | Edit, delete, or react to messages |
-| Read old messages in a channel | Join calls |
+| Read old messages in a channel | Share its screen or see a shared one |
 | List its servers and their channels | Use slash commands |
+| Join a call you add it to (early test) | Join a call on its own |
 
 The full list of what is coming is under [Planned](bot-guides.md#planned).
+
+## Add a bot to a call
+
+This is an early test. It works in calls in group DMs and direct messages. Later, bots join server voice channels instead.
+
+1. Start your bot and join a call.
+2. Choose **Bots in this call** (the robot button).
+3. Click **Add** next to your bot. You can only add your own bots, and a call can have 3.
+
+![A call with three people and a bot, which has a Bot badge](images/bots/6-bot-in-call.png)
+
+- The bot can hear everyone and play sound. It can't read the chat, and it doesn't become a member of the group.
+- Everyone sees the bot with a **Bot** badge. Anyone in the call can remove it from the same menu.
+- If the person who added it leaves the group, the bot leaves too.
+- A call still ends when one person is left, even if a bot is there.
+- In a direct call, adding a bot ends the peer-to-peer link.
+- If the menu says **Waiting for the bot**, your code isn't running or doesn't join calls.
 
 ## Current limits
 
@@ -71,4 +89,5 @@ The bot itself uses its key. See [Developers](../product/developers.md) for the 
 1. Make a bot, add it to a server you own, and create two keys.
 2. Run the [ping example](bot-sdk.md#start) with the first key. Send `!ping` in a channel and confirm the bot answers `pong` with a **Bot** badge.
 3. Revoke the second key. Confirm the bot still answers.
-4. Revoke the first key. Confirm the bot stops and prints "This API key is wrong or was revoked".
+4. Start a group call and add the bot while running [the call example](bot-guides.md#play-sound-in-a-call). Confirm everyone hears it, then remove it as someone else.
+5. Revoke the first key. Confirm the bot stops and prints "This API key is wrong or was revoked".

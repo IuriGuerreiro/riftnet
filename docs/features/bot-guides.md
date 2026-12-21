@@ -150,13 +150,79 @@ bot.stop();
 
 Messages sent while the bot was offline don't fire `message` later. Use `history` to catch up.
 
+## Play sound in a call
+
+This is an early test. It works in calls in group DMs and direct messages, see [Calls](bot-sdk.md#calls).
+
+First turn your sound into Ogg Opus. [FFmpeg](https://ffmpeg.org/) can do it from almost any file:
+
+```sh
+ffmpeg -i hello.mp3 -c:a libopus hello.ogg
+```
+
+This bot joins every call it is added to, plays the sound and leaves.
+
+```js
+import { Bot } from "@riftnet/bot";
+
+const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
+
+bot.on("call", async (call) => {
+  await call.join();
+  await call.play("hello.ogg");
+  await call.leave();
+});
+bot.on("error", console.error);
+
+await bot.start();
+```
+
+Run it, start a call, then choose **Bots in this call** and **Add** next to your bot.
+
+To play something without saving it first, pass a stream:
+
+```js
+import { spawn } from "node:child_process";
+
+const ffmpeg = spawn("ffmpeg", ["-i", "song.mp3", "-c:a", "libopus", "-f", "ogg", "-"]);
+await call.play(ffmpeg.stdout);
+```
+
+## Listen to a call
+
+`audio` fires for every bit of sound, with the ID of the person talking. This bot counts how long each person spoke and prints it when the call ends.
+
+```js
+import { Bot } from "@riftnet/bot";
+
+const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
+
+bot.on("call", async (call) => {
+  const packets = new Map();
+  call.on("audio", ({ userId, kind }) => {
+    if (kind === "voice") packets.set(userId, (packets.get(userId) ?? 0) + 1);
+  });
+  call.on("end", () => {
+    for (const [userId, count] of packets) console.log(userId, `${Math.round(count / 50)} seconds`);
+  });
+  await call.join();
+});
+bot.on("error", console.error);
+
+await bot.start();
+```
+
+An open microphone also counts, even when nobody speaks. The sound is compressed Opus. To get plain samples, decode it with a library like [opusscript](https://www.npmjs.com/package/opusscript).
+
+Tell people before you record them. In many places the law requires it.
+
 ## Planned
 
-**None of this works yet.** It is what we want to add, and it may change. Server channels are text only for people too, so most of it has to reach the app first.
+**None of this works yet.** It is what we want to add, and it may change. Most of it has to reach the app first, because people can't do it in servers yet either.
 
 | Feature | What a bot could do |
 | --- | --- |
-| Calls | Join a call, play sound and listen. This is next. |
+| Server voice channels | Join a voice channel in a server. This is where bot calls are going. Calls in DMs are only the test |
 | Screen sharing | Show a video or a live picture in a call |
 | Embeds | Send cards with a title, colour, image and fields |
 | Files | Send and read images and other files |

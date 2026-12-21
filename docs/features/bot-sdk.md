@@ -72,12 +72,45 @@ A server and a channel are both `{ id, name }`. A message has:
 | `text`          | What it says                                   |
 | `reply(text)`   | Sends a message to the same channel            |
 
+## Calls
+
+A bot can join a voice call, play sound and listen. **This is an early test.** Today it works in calls in group DMs and direct messages. Later it moves to server voice channels.
+
+Only someone in the call who owns the bot can [add it](bots.md#add-a-bot-to-a-call). Your code then gets a `call` event:
+
+```js
+bot.on("call", async (call) => {
+  await call.join();
+  await call.play("hello.ogg");
+});
+```
+
+| On a call          | What it does                                                          |
+| ------------------ | --------------------------------------------------------------------- |
+| `id`               | The call's ID                                                         |
+| `userIds`          | Who is in the call, without the bot                                   |
+| `join()`           | Connects to the call's audio                                          |
+| `play(source)`     | Plays a file path or a stream of Ogg Opus. Finishes when the sound does. A new `play` stops the old one |
+| `stopPlaying()`    | Stops the sound                                                       |
+| `leave()`          | Leaves. Someone has to add the bot again before it can come back      |
+
+| Call event | Your function gets                      | When                                    |
+| ---------- | --------------------------------------- | --------------------------------------- |
+| `audio`    | `{ userId, kind, opus, timestamp }`     | About 50 times a second for each person who talks |
+| `update`   | Nothing                                 | Something changed, like who is in the call |
+| `end`      | Nothing                                 | The call is over, or the bot was removed |
+
+`kind` is `voice`, or `screen` for the sound of a shared screen. `opus` is one packet of compressed sound. `timestamp` counts in 1/48000 of a second.
+
+If the bot loses its connection, it joins the call again on its own.
+
 ## Events
 
 | Event           | Your function gets | When                                                                      |
 | --------------- | ------------------ | ------------------------------------------------------------------------- |
 | `ready`         | `{ id, name }` of the bot | Signed in. Fires again after every reconnect.                      |
 | `message`       | The message        | A new message in any of the bot's servers, except its own.                |
+| `call`          | The [call](#calls) | Someone added the bot to a call. Fires again after a restart if the call is still on. |
 | `serverRemoved` | The server's ID    | The bot was removed from a server.                                        |
 | `disconnect`    | A `RiftnetError`   | The connection dropped. The bot reconnects on its own.                    |
 | `error`         | The error          | A handler failed, or the key was revoked. Without a listener, Node exits. |
@@ -118,6 +151,9 @@ sequenceDiagram
 | ------------------- | --------------------------------------------------------- |
 | `src/bot.ts`        | The `Bot` class: commands, events, reconnects, retries    |
 | `src/connection.ts` | One WebSocket: matches answers to requests, checks it is alive |
+| `src/call.ts`       | One call: join, play in time, rejoin                      |
+| `src/voice.ts`      | The audio connection to the media server, using [werift](https://github.com/shinyoshiaki/werift-webrtc) |
+| `src/ogg.ts`        | Reads sound out of Ogg Opus files                         |
 | `src/error.ts`      | `RiftnetError`                                            |
 | `src/gen/`          | Message types made from `proto/` by the build. Don't edit |
 
@@ -139,6 +175,11 @@ Failed calls throw a `RiftnetError` with a `code` and a `message`:
 | `timeout`         | Riftnet took over 15 seconds to answer. `send` and `history` try 5 times first |
 | `connect_failed`  | `servers` or `channels` couldn't reach Riftnet                 |
 | `bad_reply`       | Riftnet sent something the SDK can't read                      |
+| `bad_audio`       | The sound isn't Ogg Opus                                       |
+| `not_joined`      | `play` was used before `join`                                  |
+| `call_not_found`  | The call is over, or the bot was removed from it               |
+| `call_ended`      | You used a call that is already over                           |
+| `call_failed`     | Couldn't connect to the call's audio within 15 seconds         |
 | `internal`        | Something broke inside Riftnet. Try again later                |
 
 The `disconnect` event gets a `RiftnetError` too. Its code says why the connection closed:
