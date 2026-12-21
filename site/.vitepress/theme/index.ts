@@ -11,22 +11,37 @@ import { defineComponent, h, onUnmounted } from "vue";
 import mark from "../../public/brand/riftnet-mark.svg";
 import { Mermaid } from "./Mermaid";
 
+function pressable(element: HTMLElement, label: string, press: () => void) {
+  element.tabIndex = 0;
+  element.setAttribute("role", "button");
+  element.setAttribute("aria-label", label);
+  element.onkeydown = (event) => {
+    if (!event.repeat && (event.key === "Enter" || event.key === " ")) {
+      event.preventDefault();
+      press();
+    }
+  };
+}
+
 const Layout = defineComponent(() => {
   let zoom: ReturnType<typeof mediumZoom> | undefined;
   onContentUpdated(() => {
     zoom?.detach();
-    zoom = mediumZoom(".vp-doc img", { background: "#0f0a1f", margin: 12 });
-    for (const image of zoom.getImages()) {
-      image.tabIndex = 0;
-      image.setAttribute("role", "button");
-      image.setAttribute("aria-label", `Enlarge ${image.getAttribute("alt")}`);
-      image.onkeydown = (event) => {
-        if (!event.repeat && (event.key === "Enter" || event.key === " ")) {
-          event.preventDefault();
-          image.click();
-        }
-      };
+    const current = mediumZoom(".vp-doc img", { background: "#0f0a1f", margin: 12 });
+    zoom = current;
+    for (const image of current.getImages()) {
+      const alt = image.getAttribute("alt");
+      pressable(image, alt ? `Enlarge ${alt}` : "Enlarge image", () => image.click());
     }
+    current.on("opened", () => {
+      const opened = document.querySelector<HTMLElement>(".medium-zoom-image--opened");
+      if (!opened) return;
+      pressable(opened, "Close image", () => void current.close());
+      opened.focus();
+    });
+    current.on("closed", (event) => {
+      if (event.target instanceof HTMLElement) event.target.focus();
+    });
   });
   onUnmounted(() => zoom?.detach());
   return () =>
