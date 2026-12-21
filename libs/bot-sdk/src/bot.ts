@@ -312,7 +312,10 @@ export class Bot extends EventEmitter<BotEvents> {
   private notify(callback: () => unknown) {
     void Promise.resolve()
       .then(callback)
-      .catch((error: unknown) => this.emit("error", error));
+      .catch((error: unknown) => {
+        const wasStopped = !this.run && error instanceof RiftnetError && error.code === "stopped";
+        if (!wasStopped) this.emit("error", error);
+      });
   }
 }
 

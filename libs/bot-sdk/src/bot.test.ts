@@ -176,6 +176,18 @@ test("answers a command with its arguments", async () => {
   expect(sent[0]?.channelId).toBe(5n);
 });
 
+test("stopping during a reply is not an error", async () => {
+  const error = vi.fn();
+  answerSend = () => null;
+  bot.command("ping", ({ reply }) => reply("pong")).on("error", error);
+  await bot.start();
+  say("!ping");
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  bot.stop();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(error).not.toHaveBeenCalled();
+});
+
 test("ignores commands from bots and its own messages", async () => {
   const command = vi.fn();
   const message = vi.fn();
