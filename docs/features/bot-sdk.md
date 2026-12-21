@@ -50,7 +50,7 @@ To test against your own Riftnet server, also set `RIFTNET_API_URL`, like `http:
 | `send(channelId, text)`         | Sends a message. Never sends twice, even if the connection drops.     |
 | `history(channelId, beforeId?)` | Up to 50 messages, newest first. For older ones, pass the last message's `id` as `beforeId`. |
 | `servers()`                     | The servers the bot is in.                                            |
-| `channels(serverId)`            | The channels in one server.                                           |
+| `channels(serverId)`            | The channels the bot can see in one server.                           |
 
 A server and a channel are both `{ id, name }`. A message has:
 
@@ -116,7 +116,9 @@ Failed calls throw a `RiftnetError` with a `code` and a `message`:
 | Code              | What it means                                                  |
 | ----------------- | -------------------------------------------------------------- |
 | `invalid_token`   | The key is wrong or was revoked                                |
-| `not_found`       | No such channel or server, or the bot isn't in it              |
+| `not_found`       | No such server, or the bot isn't in it                         |
+| `channel_not_found` | No such channel, or the bot can't see it                     |
+| `channel_read_only` | The bot can read this channel but not post in it             |
 | `invalid_message` | The text is empty or over 8192 bytes                           |
 | `rate_limited`    | Still sending too fast after 5 tries                           |
 | `timeout`         | Riftnet took over 15 seconds to answer. `send` and `history` try 5 times first |

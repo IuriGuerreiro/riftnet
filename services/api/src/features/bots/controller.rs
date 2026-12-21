@@ -94,6 +94,7 @@ pub async fn add_to_server(
 ) -> Result<StatusCode, ApiError> {
     state.limiter.per_minute("bot_server:user", owner, 30)?;
     state.bots.add_to_server(owner, bot_id, server_id).await?;
+    state.servers.notify_updated(server_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -298,7 +298,7 @@ mod tests {
         }
         .await;
         pool.close().await;
-        sqlx::query(&format!("DROP DATABASE {database}"))
+        sqlx::query(&format!("DROP DATABASE {database} WITH (FORCE)"))
             .execute(&admin)
             .await
             .unwrap();
@@ -467,15 +467,15 @@ mod tests {
              DROP TABLE server_channel_access, server_member_roles, server_roles;
              ALTER TABLE server_channels DROP CONSTRAINT server_channels_server_id_id_key;
              INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member');
-             INSERT INTO servers VALUES (10, 'First'), (20, 'Second');
-             INSERT INTO server_members VALUES (10, 1, 'owner'), (10, 2, 'member'), (20, 2, 'owner');
+             INSERT INTO servers VALUES (10, 'First'), (20, 'Second'), (30, 'No channels');
+             INSERT INTO server_members VALUES (10, 1, 'owner'), (10, 2, 'member'), (20, 2, 'owner'), (30, 1, 'owner');
              INSERT INTO server_channels VALUES (11, 10, 'general'), (12, 10, 'games'), (21, 20, 'general')",
         )
         .execute(&pool)
         .await?;
         sqlx::raw_sql(roles).execute(&pool).await?;
         let repo = PgServerRepo::new(pool);
-        for server_id in [10, 20] {
+        for server_id in [10, 20, 30] {
             let names: Vec<_> = repo.roles(server_id).await?;
             let names: Vec<_> = names.into_iter().map(|role| role.name).collect();
             assert_eq!(names, ["Admin", "Everyone"]);

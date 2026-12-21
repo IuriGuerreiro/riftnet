@@ -44,8 +44,10 @@ INSERT INTO server_roles (id, server_id, kind, name, position)
 SELECT id, id, 'everyone', 'Everyone', 0 FROM servers;
 
 -- Channel IDs are globally unique, so the first one is a free role ID.
+-- A server without channels uses its own ID, negated.
 INSERT INTO server_roles (id, server_id, kind, name, permissions, position)
-SELECT min(id), server_id, 'admin', 'Admin', 63, 1000 FROM server_channels GROUP BY server_id;
+SELECT COALESCE(min(c.id), -s.id), s.id, 'admin', 'Admin', 63, 1000
+FROM servers s LEFT JOIN server_channels c ON c.server_id = s.id GROUP BY s.id;
 
 INSERT INTO server_channel_access (server_id, channel_id, role_id, can_post)
 SELECT server_id, id, server_id, TRUE FROM server_channels;
