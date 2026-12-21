@@ -36,6 +36,14 @@ message Call {
   WatchState watch = 10;
   // Rises with every change to the call. Clients drop updates older than the one they have.
   uint64 revision = 13;
+  // Bots invited to this call, connected or not. Once connected, a bot is also in participant_ids.
+  repeated CallBot bots = 14;
+}
+
+message CallBot {
+  uint64 user_id = 1;
+  string name = 2;
+  uint64 added_by = 3;
 }
 
 enum WatchAction {
@@ -101,6 +109,17 @@ message CallJoin {
 }
 message CallLeave {
   uint64 call_id = 1;
+}
+// Invites a bot you own into a call you are in. The bot gets CallIncoming and may
+// CallJoin, but it never sees the conversation. Reply: CallResult.
+message CallAddBot {
+  uint64 call_id = 1;
+  uint64 bot_id = 2;
+}
+// Anyone in the call can remove any bot. Reply: CallResult. The bot gets CallEnded.
+message CallRemoveBot {
+  uint64 call_id = 1;
+  uint64 bot_id = 2;
 }
 message CallScreenShare {
   uint64 call_id = 1;

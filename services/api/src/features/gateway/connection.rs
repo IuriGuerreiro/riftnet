@@ -134,6 +134,9 @@ pub async fn run(mut socket: WebSocket, state: AppState) {
         .presence
         .connected(session.user_id, session.connection_id)
         .await;
+    if session.is_bot {
+        state.calls.repeat_invites(session.user_id).await;
+    }
     let mut heartbeat = tokio::time::interval(HEARTBEAT);
     heartbeat.tick().await;
     let mut last_heard = Instant::now();
