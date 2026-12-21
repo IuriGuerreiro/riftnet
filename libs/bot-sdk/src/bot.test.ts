@@ -1,15 +1,20 @@
 import { once } from "node:events";
 import { createServer, type Server as HttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { Readable } from "node:stream";
 import { inspect } from "node:util";
 
 import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { RTCPeerConnection } from "werift";
 import { type WebSocket as Socket, WebSocketServer } from "ws";
 
 import { Bot } from "./bot.js";
+import type { Call } from "./call.js";
 import type { RiftnetError } from "./error.js";
 import { type Envelope, EnvelopeSchema } from "./gen/v1/envelope_pb.js";
+import { oggFile } from "./ogg.testing.js";
+import { speakers, withRejectedCodecs } from "./voice.js";
 
 type Payload = NonNullable<MessageInitShape<typeof EnvelopeSchema>["payload"]>;
 type Sent = Extract<Envelope["payload"], { case: "sendChannelMessage" }>["value"];
@@ -21,6 +26,9 @@ let bot: Bot;
 let live: Socket[];
 let sent: Sent[];
 let answerSend: (message: Sent, socket: Socket) => Payload | null;
+let peers: Awaited<ReturnType<typeof mediaPeer>>[];
+let answerJoin: ((socket: Socket) => Payload) | undefined;
+let left: number;
 let afterPong: ((socket: Socket) => void) | undefined;
 
 function write(socket: Socket, id: bigint, payload: Payload) {
@@ -65,6 +73,20 @@ function serve(socket: Socket) {
       live.push(socket);
       write(socket, id, { case: "pong", value: {} });
       afterPong?.(socket);
+    } else if (payload.case === "callJoin") {
+      const refused = answerJoin?.(socket);
+      if (refused) {
+        write(socket, id, refused);
+        return;
+      }
+      void mediaPeer(payload.value.sdpOffer).then((peer) => {
+        peers.push(peer);
+        const call = { id: 40n, participantIds: [2n, 3n, 7n], revision: 5n };
+        write(socket, id, { case: "callJoined", value: { call, sdpAnswer: peer.answer } });
+      });
+    } else if (payload.case === "callLeave") {
+      left++;
+      write(socket, id, { case: "callResult", value: {} });
     } else if (payload.case === "sendChannelMessage") {
       sent.push(payload.value);
       const answer = answerSend(payload.value, socket);
@@ -74,7 +96,41 @@ function serve(socket: Socket) {
   socket.on("close", () => (live = live.filter((other) => other !== socket)));
 }
 
+async function mediaPeer(offer: string) {
+  const pc = new RTCPeerConnection({ iceServers: [] });
+  const heard: { payload: string; timestamp: number }[] = [];
+  pc.onTrack.subscribe((track) => {
+    track.onReceiveRtp.subscribe(({ header, payload }) => {
+      heard.push({ payload: payload.toString("hex"), timestamp: header.timestamp });
+    });
+  });
+  await pc.setRemoteDescription({ type: "offer", sdp: offer });
+  await pc.setLocalDescription(await pc.createAnswer());
+  return { pc, heard, answer: pc.localDescription?.sdp ?? "" };
+}
+
+function invite(id = 40n) {
+  const call = { id, participantIds: [2n, 3n], revision: 1n };
+  for (const socket of live) write(socket, 0n, { case: "callIncoming", value: { call } });
+}
+
+function peerAt(index: number) {
+  const peer = peers[index];
+  if (!peer) throw new Error(`media peer ${index} never joined`);
+  return peer;
+}
+
+async function invited(): Promise<Call> {
+  await bot.start();
+  const call = once(bot, "call");
+  invite();
+  return ((await call) as [Call])[0];
+}
+
 beforeEach(async () => {
+  peers = [];
+  left = 0;
+  answerJoin = undefined;
   live = [];
   sent = [];
   answerSend = echo;
@@ -102,6 +158,7 @@ beforeEach(async () => {
 
 afterEach(() => {
   bot.stop();
+  for (const { pc } of peers) void pc.close();
   for (const socket of sockets.clients) socket.terminate();
   sockets.close();
   http.close();
@@ -117,6 +174,18 @@ test("answers a command with its arguments", async () => {
   say("!roll  2 6");
   await vi.waitFor(() => expect(sent[0]?.text).toBe("rolled 2+6"));
   expect(sent[0]?.channelId).toBe(5n);
+});
+
+test("stopping during a reply is not an error", async () => {
+  const error = vi.fn();
+  answerSend = () => null;
+  bot.command("ping", ({ reply }) => reply("pong")).on("error", error);
+  await bot.start();
+  say("!ping");
+  await vi.waitFor(() => expect(sent).toHaveLength(1));
+  bot.stop();
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  expect(error).not.toHaveBeenCalled();
 });
 
 test("ignores commands from bots and its own messages", async () => {
@@ -298,4 +367,113 @@ test("stop cancels a connection that is still opening", async () => {
 
 test("does not show the key when logged", () => {
   expect(inspect(bot, { depth: 5, showHidden: true })).not.toContain(TOKEN);
+});
+
+const tone = Array.from({ length: 15 }, (_, index) => Buffer.from([0xfc, index, 9]));
+
+test("joins a call, plays sound in time and leaves", async () => {
+  const call = await invited();
+  expect(call.userIds).toEqual(["2", "3"]);
+  await expect(call.play(Readable.from([]))).rejects.toMatchObject({ code: "not_joined" });
+  await call.join();
+  const began = performance.now();
+  await call.play(Readable.from([oggFile(tone)]));
+  expect(performance.now() - began).toBeGreaterThan(270);
+  await vi.waitFor(() => expect(peers[0]?.heard).toHaveLength(tone.length));
+  const { heard } = peerAt(0);
+  expect(heard.map(({ payload }) => payload)).toEqual(tone.map((packet) => packet.toString("hex")));
+  expect(heard.map(({ timestamp }) => timestamp - (heard[0]?.timestamp ?? 0))).toEqual(
+    tone.map((_, index) => index * 960),
+  );
+
+  const ended = once(call, "end");
+  await call.leave();
+  await ended;
+  expect(left).toBe(1);
+  await expect(call.play(Readable.from([]))).rejects.toMatchObject({ code: "call_ended" });
+});
+
+test("stopPlaying ends a sound early", async () => {
+  const call = await invited();
+  await call.join();
+  const playing = call.play(
+    Readable.from([oggFile(Array.from({ length: 500 }, () => Buffer.from([0xfc, 1])))]),
+  );
+  setTimeout(() => call.stopPlaying(), 100);
+  await playing;
+  expect(peerAt(0).heard.length).toBeLessThan(50);
+});
+
+test("rejoins the call after the connection drops", async () => {
+  const call = await invited();
+  await call.join();
+  for (const socket of live) socket.close(1012);
+  await vi.waitFor(() => expect(peers).toHaveLength(2), 5000);
+  const second = peerAt(1);
+  await vi.waitFor(() => expect(second.pc.connectionState).toBe("connected"), 5000);
+  await call.play(Readable.from([oggFile(tone)]));
+  await vi.waitFor(() => expect(second.heard.length).toBeGreaterThan(10));
+});
+
+test("a call ends when Riftnet says so, and a finished call can't be joined", async () => {
+  const call = await invited();
+  const ended = once(call, "end");
+  for (const socket of live) write(socket, 0n, { case: "callEnded", value: { callId: 40n } });
+  await ended;
+  await expect(call.join()).rejects.toMatchObject({ code: "call_ended" });
+});
+
+test("join fails when the call is already gone", async () => {
+  answerJoin = () => refuse("call_not_found");
+  const call = await invited();
+  await expect(call.join()).rejects.toMatchObject({ code: "call_not_found" });
+});
+
+test("reads who is speaking from the media server's offer", () => {
+  const offer = [
+    "v=0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:0",
+    "a=msid:abc plain",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:b7f",
+    "a=msid:def voice-12-7",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:AgJ",
+    "a=msid:ghi screen-12-7",
+  ].join("\r\n");
+  expect(speakers(offer)).toEqual([
+    { mid: "b7f", userId: "12", kind: "voice" },
+    { mid: "AgJ", userId: "12", kind: "screen" },
+  ]);
+});
+
+test("keeps the codecs of a rejected section, which the media server needs", () => {
+  const offer = [
+    "v=0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:0",
+    "a=rtpmap:111 opus/48000/2",
+    "a=fmtp:111 minptime=10",
+    "m=audio 0 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:1",
+    "a=rtpmap:111 opus/48000/2",
+    "",
+  ].join("\r\n");
+  const answer = [
+    "v=0",
+    "m=audio 9 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:0",
+    "a=rtpmap:111 opus/48000/2",
+    "m=audio 0 UDP/TLS/RTP/SAVPF 0",
+    "a=mid:1",
+    "",
+  ].join("\r\n");
+  const fixed = withRejectedCodecs(answer, offer).split("\r\n");
+  expect(fixed.slice(4)).toEqual([
+    "m=audio 0 UDP/TLS/RTP/SAVPF 111",
+    "a=mid:1",
+    "a=rtpmap:111 opus/48000/2",
+    "",
+  ]);
 });

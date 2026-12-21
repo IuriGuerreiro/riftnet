@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { EventEmitter } from "node:events";
 import { setTimeout as sleep } from "node:timers/promises";
 
+import { type Call, CallSession } from "./call.js";
 import { Connection, type Payload } from "./connection.js";
 import { RiftnetError } from "./error.js";
+import type { Call as CallState } from "./gen/v1/calls_pb.js";
 import type { ChannelMessage } from "./gen/v1/messages_pb.js";
 
 const DEFAULT_API_URL = "https://api.riftnet.app";
@@ -57,6 +59,7 @@ export interface BotEvents {
   ready: [bot: BotInfo];
   message: [message: Message];
   serverRemoved: [serverId: string];
+  call: [call: Call];
   disconnect: [reason: RiftnetError];
   error: [error: unknown];
 }
@@ -75,6 +78,7 @@ export class Bot extends EventEmitter<BotEvents> {
   private readonly prefix: string;
   private readonly apiUrl: string;
   private readonly commands = new Map<string, CommandHandler>();
+  private readonly calls = new Map<string, CallSession>();
   private run: Run | undefined;
   private me: BotInfo | undefined;
 
@@ -167,7 +171,9 @@ export class Bot extends EventEmitter<BotEvents> {
           if (!run.stop.signal.aborted) this.receive(payload);
         },
         onClose: () => {
-          if (signedIn && !run.stop.signal.aborted) run.ready = pendingReady();
+          if (!signedIn || run.stop.signal.aborted) return;
+          run.ready = pendingReady();
+          for (const call of this.calls.values()) call.reconnect();
         },
       },
       run.stop.signal,
@@ -201,6 +207,7 @@ export class Bot extends EventEmitter<BotEvents> {
     run.stop.abort();
     run.ready.reject(reason);
     run.connection?.close();
+    for (const call of this.calls.values()) call.end();
   }
 
   private async request(payload: Parameters<Connection["request"]>[0]): Promise<Payload> {
@@ -258,6 +265,11 @@ export class Bot extends EventEmitter<BotEvents> {
       const serverId = payload.value.serverId.toString();
       this.notify(() => this.emit("serverRemoved", serverId));
     }
+    if (payload.case === "callIncoming" && payload.value.call) this.invited(payload.value.call);
+    if (payload.case === "callUpdated" && payload.value.call) {
+      this.calls.get(payload.value.call.id.toString())?.update(payload.value.call);
+    }
+    if (payload.case === "callEnded") this.calls.get(payload.value.callId.toString())?.end();
     if (payload.case !== "channelMessage") return;
     const message = this.toMessage(payload.value);
     if (message.author.id === this.me?.id) return;
@@ -266,6 +278,20 @@ export class Bot extends EventEmitter<BotEvents> {
     const [name = "", ...args] = message.text.slice(this.prefix.length).trim().split(/\s+/);
     const handler = this.commands.get(name.toLowerCase());
     if (handler) this.notify(() => handler({ message, args, reply: message.reply }));
+  }
+
+  private invited(state: CallState) {
+    const id = state.id.toString();
+    if (!this.me || this.calls.has(id)) return;
+    const call = new CallSession(state, this.me.id, {
+      request: (payload) => this.request(payload),
+      notify: (callback) => {
+        this.notify(callback);
+      },
+      ended: () => this.calls.delete(id),
+    });
+    this.calls.set(id, call);
+    this.notify(() => this.emit("call", call));
   }
 
   private toMessage(message: ChannelMessage): Message {
@@ -286,7 +312,10 @@ export class Bot extends EventEmitter<BotEvents> {
   private notify(callback: () => unknown) {
     void Promise.resolve()
       .then(callback)
-      .catch((error: unknown) => this.emit("error", error));
+      .catch((error: unknown) => {
+        const wasStopped = !this.run && error instanceof RiftnetError && error.code === "stopped";
+        if (!wasStopped) this.emit("error", error);
+      });
   }
 }
 

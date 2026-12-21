@@ -3,7 +3,7 @@ import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/p
 import { RiftnetError } from "./error.js";
 import { type Envelope, EnvelopeSchema } from "./gen/v1/envelope_pb.js";
 
-type Outgoing = NonNullable<MessageInitShape<typeof EnvelopeSchema>["payload"]>;
+export type Outgoing = NonNullable<MessageInitShape<typeof EnvelopeSchema>["payload"]>;
 export type Payload = Envelope["payload"];
 
 const OPEN_TIMEOUT_MS = 10_000;

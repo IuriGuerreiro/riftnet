@@ -7,10 +7,11 @@ import {
   DropdownMenuContent,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
+import { BotBadge } from "@/features/chat/MessageFrame";
 import { useNameFor } from "@/features/session/useRealtime";
 import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
-import { myId } from "@/stores/calls";
+import { myId, useCalls } from "@/stores/calls";
 import { useProfileCard } from "@/stores/profileCard";
 
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";
@@ -34,6 +35,7 @@ export function ParticipantTile({
   const nameFor = useNameFor();
   const name = nameFor(id);
   const me = id === myId();
+  const isBot = useCalls((s) => s.current?.bots.some((b) => b.userId === id) ?? false);
   const localMute = useAudioSettings((s) => !me && isParticipantMuted(s, id));
   const volume = useAudioSettings((s) => participantVolume(s, id));
   const tone = toneFor(id.toString());
@@ -97,6 +99,7 @@ export function ParticipantTile({
           {name}
           {me ? " (you)" : ringing ? " · Ringing…" : ""}
         </span>
+        {isBot && <BotBadge />}
       </span>
       <div
         className={cn("absolute inset-0 flex items-start justify-end gap-1.5 p-2", small && "p-1")}

@@ -380,3 +380,43 @@ async fn bots_and_keys_are_capped() {
     assert_eq!(revoked.await.unwrap().status(), StatusCode::NO_CONTENT);
     assert_eq!(new_key().await.unwrap().status(), StatusCode::CREATED);
 }
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
+async fn only_the_owner_can_invite_a_bot_and_only_to_a_call() {
+    let http = Http::new();
+    let (ana, ben) = (seed_user().await, seed_user().await);
+    let (bot, _) = bot_with_key(&http, &ana, "Caller").await;
+    let mut a = Client::connect(&ana).await;
+    let mut b = Client::connect(&ben).await;
+    let mut robot = Client::connect(&bot).await;
+
+    let dm = open_dm(&mut a, &ben).await;
+    let Payload::CallResult(started) = a
+        .request(Payload::CallStart(v1::CallStart {
+            conversation_id: dm.id,
+        }))
+        .await
+    else {
+        panic!("expected a call");
+    };
+    let call_id = started.call.unwrap().id;
+    let invite = || {
+        Payload::CallAddBot(v1::CallAddBot {
+            call_id,
+            bot_id: bot.id as u64,
+        })
+    };
+    assert_eq!(error_code(&b.request(invite()).await), "not_found");
+    assert_eq!(error_code(&a.request(invite()).await), "not_joined");
+    assert_eq!(error_code(&robot.request(invite()).await), "not_for_bots");
+    let join = Payload::CallJoin(v1::CallJoin {
+        call_id,
+        sdp_offer: "x".into(),
+    });
+    assert_eq!(error_code(&robot.request(join).await), "call_not_found");
+    let start = Payload::CallStart(v1::CallStart {
+        conversation_id: dm.id,
+    });
+    assert_eq!(error_code(&robot.request(start).await), "not_for_bots");
+}

@@ -11,6 +11,7 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
   const prefs = useAudioSettings();
   const { deafened, speaking, toggleDeafen } = useCalls();
   const localUser = myId();
+  const bots = useCalls((s) => s.current?.bots);
   const nameFor = useNameFor();
   return (
     <Modal open title="Call mixer" onClose={onClose}>
@@ -75,7 +76,9 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
                 </Button>
               </div>
               <VoiceEqControls userId={id} name={nameFor(id)} />
-              <PeerTrustToggle friend={id} name={nameFor(id)} />
+              {!bots?.some((b) => b.userId === id) && (
+                <PeerTrustToggle friend={id} name={nameFor(id)} />
+              )}
             </section>
           );
         })}

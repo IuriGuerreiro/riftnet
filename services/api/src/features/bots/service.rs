@@ -49,6 +49,13 @@ impl BotService {
         Ok(self.repo.list(owner).await?)
     }
 
+    pub async fn owned(&self, owner: i64, bot_id: i64) -> Result<Bot, ApiError> {
+        let bots = self.repo.list(owner).await?;
+        bots.into_iter()
+            .find(|bot| bot.id == bot_id)
+            .ok_or(ApiError::NotFound)
+    }
+
     pub async fn issue_key(
         &self,
         owner: i64,

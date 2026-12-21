@@ -4,7 +4,7 @@ use super::connection::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::user_limits::{
-    CALL_WATCH, CHANNEL_HISTORY, CHANNEL_MESSAGE, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE,
+    CALL_BOT, CALL_WATCH, CHANNEL_HISTORY, CHANNEL_MESSAGE, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE,
 };
 use crate::features::conversations::models::Conversation;
 use crate::features::presence::service::update as presence_update;
@@ -227,6 +227,31 @@ pub async fn dispatch(
                     .await,
             )
         }
+        Payload::CallAddBot(req) => {
+            state.user_limits.hit(CALL_BOT, me).await?;
+            let bot = state.bots.owned(me, req.bot_id as i64).await?;
+            call_result(
+                calls
+                    .add_bot(
+                        me,
+                        session.connection_id,
+                        req.call_id as i64,
+                        bot.id,
+                        bot.name,
+                    )
+                    .await,
+            )
+        }
+        Payload::CallRemoveBot(req) => call_result(
+            calls
+                .remove_bot(
+                    me,
+                    session.connection_id,
+                    req.call_id as i64,
+                    req.bot_id as i64,
+                )
+                .await,
+        ),
         Payload::CallLeave(req) => call_result(
             calls
                 .leave(me, session.connection_id, req.call_id as i64)
@@ -246,7 +271,11 @@ pub async fn dispatch(
 fn allowed_for_bots(payload: &Payload) -> bool {
     matches!(
         payload,
-        Payload::Ping(_) | Payload::SendChannelMessage(_) | Payload::GetChannelHistory(_)
+        Payload::Ping(_)
+            | Payload::SendChannelMessage(_)
+            | Payload::GetChannelHistory(_)
+            | Payload::CallJoin(_)
+            | Payload::CallLeave(_)
     )
 }
 
