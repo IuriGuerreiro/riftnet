@@ -2,7 +2,7 @@
 
 ## In plain terms
 
-Both the Riftnet web app and the Electron desktop app are built from one React + TypeScript codebase in `client/`. On the web, it uses standard browser APIs. On desktop, a small Electron bridge adds the custom screen picker, global push-to-talk, Share Play remote control, native notifications, and signed app updates. There is no mobile app workspace in this repository.
+Both the Riftnet web app and the Electron desktop app are built from one React + TypeScript codebase in `client/`. On the web, it uses standard browser APIs. On desktop, a small Electron bridge adds the custom screen picker, global push-to-talk, Share Play remote control, native notifications, and signed app updates. The Android app is a separate React Native workspace in [`mobile/`](../../mobile/README.md). It is only a shell with sample data so far.
 
 ## Stack
 

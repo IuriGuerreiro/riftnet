@@ -25,6 +25,8 @@ export default tseslint.config(
       "site/.vitepress/.temp",
       "target",
       "tools/loadtest",
+      "mobile/android",
+      "mobile/.expo",
     ],
   },
 
@@ -44,6 +46,7 @@ export default tseslint.config(
           "./tools/mock/tsconfig.json",
           "./libs/bot-sdk/tsconfig.json",
           "./site/tsconfig.json",
+          "./mobile/tsconfig.json",
         ],
         tsconfigRootDir: import.meta.dirname,
       },
@@ -98,6 +101,13 @@ export default tseslint.config(
         { checksVoidReturn: { attributes: false } },
       ],
     },
+  },
+
+  {
+    files: ["mobile/**/*.{ts,tsx}"],
+    extends: [reactX.configs["recommended-type-checked"]],
+    plugins: { "react-hooks": reactHooks },
+    rules: reactHooks.configs.recommended.rules,
   },
 
   {

@@ -9,3 +9,5 @@ client/electron-dist
 client/release
 site/.vitepress/cache/
 site/.vitepress/.temp/
+mobile/android/
+mobile/.expo/
