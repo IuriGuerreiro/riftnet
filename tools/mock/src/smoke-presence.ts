@@ -1,101 +1,26 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
-import {
-  AuthenticateSchema,
-  type Envelope,
-  EnvelopeSchema,
-  PingSchema,
-} from "../../../client/src/gen/v1/envelope_pb.ts";
-
-const HTTP = process.env.API_HTTP ?? "http://127.0.0.1:7100";
-const WS = HTTP.replace(/^http/, "ws") + "/ws";
-let failed = 0;
-const check = (name: string, ok: boolean, extra = "") => {
-  console.log(`${ok ? "✓" : "✗"} ${name}${extra ? ` (${extra})` : ""}`);
-  if (!ok) failed++;
-};
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-
-async function api(token: string, method: string, path: string, body?: unknown) {
-  const res = await fetch(HTTP + path, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  return { status: res.status, json: (text ? JSON.parse(text) : null) as unknown };
-}
-
-async function newUser(prefix: string) {
-  const tag = `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
-  const res = await fetch(`${HTTP}/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `${tag}@test.local`,
-      password: "Password1!",
-      device: { name: "smoke", platform: "web" },
-    }),
-  });
-  const session = (await res.json()) as { access_token: string; user: { id: string } };
-  const named = await api(session.access_token, "PUT", "/me/username", { username: tag });
-  check(`register + username ${tag}`, res.ok && named.status === 200);
-  return { token: session.access_token, id: session.user.id, username: tag };
-}
+import { PingSchema } from "../../../client/src/gen/v1/envelope_pb.ts";
 import { PresenceStatus } from "../../../client/src/gen/v1/presence_pb.ts";
-interface Update {
-  userId: bigint;
-  status: PresenceStatus;
-}
+import { api, check, connect, type Connection, finish, newUser, sleep } from "./client.ts";
 
 async function open(token: string) {
-  const ws = new WebSocket(WS);
-  ws.binaryType = "arraybuffer";
-  const pushes: Update[] = [];
-  const waiting = new Map<bigint, (p: Envelope["payload"]) => void>();
-  let nextId = 2n;
-  await new Promise<void>((res) => {
-    ws.onopen = () =>
-      ws.send(
-        toBinary(
-          EnvelopeSchema,
-          create(EnvelopeSchema, {
-            id: 1n,
-            payload: {
-              case: "authenticate",
-              value: create(AuthenticateSchema, { accessToken: token }),
-            },
-          }),
-        ),
-      );
-    ws.onmessage = (ev) => {
-      const env = fromBinary(EnvelopeSchema, new Uint8Array(ev.data as ArrayBuffer));
-      if (env.payload.case === "authOk") res();
-      else if (env.payload.case === "presenceUpdated") pushes.push(env.payload.value);
-      else waiting.get(env.id)?.(env.payload);
-    };
-  });
-  const request = (payload: Envelope["payload"]) =>
-    new Promise<Envelope["payload"]>((res) => {
-      const id = nextId++;
-      waiting.set(id, res);
-      ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id, payload })));
-    });
+  const socket = await connect(token);
   // INVARIANT: authOk precedes presence registration. The request loop starts after registration.
-  await request({ case: "ping", value: create(PingSchema) });
-  return { pushes, request, stop: () => ws.close() };
+  await socket.request({ case: "ping", value: create(PingSchema) });
+  return socket;
 }
 
-const about = (pushes: Update[], id: string) =>
-  pushes.filter((p) => p.userId.toString() === id).map((p) => PresenceStatus[p.status]);
+const about = (pushes: Connection["pushes"], id: string) =>
+  pushes
+    .flatMap((e) => (e.payload.case === "presenceUpdated" ? [e.payload.value] : []))
+    .filter((p) => p.userId.toString() === id)
+    .map((p) => PresenceStatus[p.status]);
 const setIdle = (idle: boolean) => ({
   case: "setIdle" as const,
   value: { $typeName: "app.v1.SetIdle" as const, idle },
 });
-async function presence(sock: Awaited<ReturnType<typeof open>>, ids: string[]) {
+async function presence(sock: Connection, ids: string[]) {
   const reply = await sock.request({
     case: "getPresence",
     value: { $typeName: "app.v1.GetPresence", userIds: ids.map(BigInt) },
@@ -166,5 +91,4 @@ check(
 
 bobSock.stop();
 danSock.stop();
-console.log(failed ? `\n${failed} failed` : "\nall good");
-process.exit(failed ? 1 : 0);
+finish();

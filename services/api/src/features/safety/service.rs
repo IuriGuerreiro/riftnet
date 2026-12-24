@@ -26,6 +26,8 @@ pub struct ReportInput {
     pub also_block: bool,
 }
 
+#[allow(clippy::too_many_arguments)]
+#[derive(derive_more::Constructor)]
 pub struct SafetyService {
     blocks: Arc<dyn BlockRepo>,
     reports: Arc<PgReportRepo>,
@@ -40,33 +42,6 @@ pub struct SafetyService {
 }
 
 impl SafetyService {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        blocks: Arc<dyn BlockRepo>,
-        reports: Arc<PgReportRepo>,
-        users: Arc<dyn UserRepo>,
-        conversations: Arc<dyn ConversationRepo>,
-        messages: Arc<dyn MessageRepo>,
-        friends: Arc<FriendService>,
-        calls: Arc<CallService>,
-        presence: Arc<PresenceService>,
-        events: Arc<dyn EventBus>,
-        ids: Arc<Snowflake>,
-    ) -> Self {
-        Self {
-            blocks,
-            reports,
-            users,
-            conversations,
-            messages,
-            friends,
-            calls,
-            presence,
-            events,
-            ids,
-        }
-    }
-
     #[tracing::instrument(name = "safety.list_blocks", skip_all, fields(user.id = me))]
     pub async fn list_blocks(&self, me: i64) -> Result<Vec<User>, ApiError> {
         let ids = self.blocks.list(me).await?;

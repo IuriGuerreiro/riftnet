@@ -4,21 +4,6 @@ use serde_json::{Value, json};
 
 use crate::harness::*;
 
-async fn ok(request: RequestBuilder) -> Value {
-    let response = request.send().await.unwrap();
-    let status = response.status();
-    let text = response.text().await.unwrap();
-    assert!(status.is_success(), "{status}: {text}");
-    serde_json::from_str(&text).unwrap_or(Value::Null)
-}
-
-async fn denied(request: RequestBuilder, status: StatusCode, code: &str) {
-    let response = request.send().await.unwrap();
-    let actual = response.status();
-    let body: Value = response.json().await.unwrap();
-    assert_eq!((actual, body["code"].as_str().unwrap()), (status, code));
-}
-
 fn id(value: &Value) -> String {
     value["id"].as_str().unwrap().to_owned()
 }

@@ -1,4 +1,5 @@
 use protocol::v1::{self, envelope::Payload};
+use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::harness::*;
@@ -58,17 +59,10 @@ async fn bans_and_leave_revoke_open_connections() {
     let member = seed_user().await;
     let outsider = seed_user().await;
     let http = Http::new();
-    let created: Value = http
+    let created = ok(http
         .post(&owner, "/servers")
-        .json(&json!({"name":"Membership test"}))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+        .json(&json!({"name":"Membership test"})))
+    .await;
     let server_id = created["server"]["id"]
         .as_str()
         .unwrap()
@@ -80,24 +74,9 @@ async fn bans_and_leave_revoke_open_connections() {
         .parse::<u64>()
         .unwrap();
     let base = format!("/servers/{server_id}");
-    let invite: Value = http
-        .post(&owner, &format!("{base}/invite"))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    let invite = ok(http.post(&owner, &format!("{base}/invite"))).await;
     let join = json!({"token":invite["token"]});
-    http.post(&member, "/servers/join")
-        .json(&join)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    ok(http.post(&member, "/servers/join").json(&join)).await;
 
     let mut owner_ws = Client::connect(&owner).await;
     let mut member_ws = Client::connect(&member).await;
@@ -105,46 +84,31 @@ async fn bans_and_leave_revoke_open_connections() {
     let mut outsider_ws = Client::connect(&outsider).await;
 
     denied_channel(&mut outsider_ws, channel_id).await;
-    assert_eq!(
-        http.get(&outsider, &format!("{base}/channels"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        http.get(&outsider, &format!("{base}/members"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        http.post(&member, &format!("{base}/bans/{}", owner.id))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        403
-    );
-    assert_eq!(
-        http.post(&outsider, &format!("{base}/bans/{}", member.id))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        http.post(&owner, &format!("{base}/bans/{}", owner.id))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        409
-    );
+    expect_status(
+        http.get(&outsider, &format!("{base}/channels")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    expect_status(
+        http.get(&outsider, &format!("{base}/members")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    expect_status(
+        http.post(&member, &format!("{base}/bans/{}", owner.id)),
+        StatusCode::FORBIDDEN,
+    )
+    .await;
+    expect_status(
+        http.post(&outsider, &format!("{base}/bans/{}", member.id)),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    expect_status(
+        http.post(&owner, &format!("{base}/bans/{}", owner.id)),
+        StatusCode::CONFLICT,
+    )
+    .await;
     let blocked = http
         .post(&owner, &format!("{base}/leave"))
         .send()
@@ -166,12 +130,7 @@ async fn bans_and_leave_revoke_open_connections() {
         "before removal"
     );
     outsider_ws.no_push(channel_push(channel_id)).await;
-    http.post(&owner, &format!("{base}/bans/{}", member.id))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    ok(http.post(&owner, &format!("{base}/bans/{}", member.id))).await;
     member_ws.push(removal(server_id)).await;
     member_other_ws.push(removal(server_id)).await;
 
@@ -180,22 +139,12 @@ async fn bans_and_leave_revoke_open_connections() {
     member_other_ws.no_push(channel_push(channel_id)).await;
     denied_channel(&mut member_ws, channel_id).await;
     denied_channel(&mut member_other_ws, channel_id).await;
-    assert_eq!(
-        http.get(&member, &format!("{base}/channels"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    let servers: Value = http
-        .get(&member, "/servers")
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    expect_status(
+        http.get(&member, &format!("{base}/channels")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let servers = ok(http.get(&member, "/servers")).await;
     assert!(servers.as_array().unwrap().is_empty());
 
     let banned = http
@@ -209,89 +158,41 @@ async fn bans_and_leave_revoke_open_connections() {
         banned.json::<Value>().await.unwrap()["code"],
         "server_banned"
     );
-    assert_eq!(
-        http.get(&member, &format!("{base}/bans"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    assert_eq!(
-        http.delete(&outsider, &format!("{base}/bans/{}", member.id))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    let bans: Value = http
-        .get(&owner, &format!("{base}/bans"))
-        .send()
-        .await
-        .unwrap()
-        .json()
-        .await
-        .unwrap();
+    expect_status(
+        http.get(&member, &format!("{base}/bans")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    expect_status(
+        http.delete(&outsider, &format!("{base}/bans/{}", member.id)),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    let bans = ok(http.get(&owner, &format!("{base}/bans"))).await;
     assert_eq!(bans["members"][0]["id"], member.id.to_string());
-    http.delete(&owner, &format!("{base}/bans/{}", member.id))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
-    assert_eq!(
-        http.get(&member, &format!("{base}/channels"))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        404
-    );
-    http.post(&member, "/servers/join")
-        .json(&join)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    ok(http.delete(&owner, &format!("{base}/bans/{}", member.id))).await;
+    expect_status(
+        http.get(&member, &format!("{base}/channels")),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    ok(http.post(&member, "/servers/join").json(&join)).await;
     channel_send(&mut owner_ws, channel_id, "rejoined").await;
     assert_eq!(member_ws.push(channel_push(channel_id)).await, "rejoined");
     assert_eq!(
         member_other_ws.push(channel_push(channel_id)).await,
         "rejoined"
     );
-    http.post(&member, &format!("{base}/leave"))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    ok(http.post(&member, &format!("{base}/leave"))).await;
     member_ws.push(removal(server_id)).await;
     member_other_ws.push(removal(server_id)).await;
     channel_send(&mut owner_ws, channel_id, "after leaving").await;
     member_ws.no_push(channel_push(channel_id)).await;
     denied_channel(&mut member_ws, channel_id).await;
 
-    http.post(&member, "/servers/join")
-        .json(&join)
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
-    http.delete(&owner, &format!("{base}/invite"))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
-    http.post(&member, &format!("{base}/leave"))
-        .send()
-        .await
-        .unwrap()
-        .error_for_status()
-        .unwrap();
+    ok(http.post(&member, "/servers/join").json(&join)).await;
+    ok(http.delete(&owner, &format!("{base}/invite"))).await;
+    ok(http.post(&member, &format!("{base}/leave"))).await;
     let revoked = http
         .post(&member, "/servers/join")
         .json(&join)

@@ -42,15 +42,7 @@ pub struct ScyllaReactionRepo {
 
 impl ScyllaReactionRepo {
     pub async fn new(session: Arc<Session>) -> anyhow::Result<Self> {
-        let prepare = |cql: &'static str| {
-            let session = session.clone();
-            async move {
-                session
-                    .prepare(cql)
-                    .await
-                    .with_context(|| format!("prepare: {cql}"))
-            }
-        };
+        let prepare = |cql| db::prepare(&session, cql);
         Ok(Self {
             add: prepare(q::ADD_REACTION).await?,
             remove: prepare(q::REMOVE_REACTION).await?,

@@ -697,16 +697,13 @@ fn not_found() -> ApiError {
 
 #[cfg(test)]
 mod tests {
-    use bytes::Bytes;
-    use protocol::Message as _;
-    use protocol::v1::Envelope;
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use async_trait::async_trait;
-    use futures::stream::BoxStream;
 
     use super::*;
+    use crate::common::events::tests::FakeEvents;
     use crate::features::conversations::tests::FakeConversations;
 
     const ALICE: i64 = 1;
@@ -742,45 +739,31 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeEvents {
-        sent: Mutex<Vec<(i64, String)>>,
-    }
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let env = Envelope::decode(payload)?;
-            let kind = match env.payload {
-                Some(Payload::CallIncoming(_)) => "incoming",
-                Some(Payload::CallUpdated(_)) => "updated",
-                Some(Payload::CallEnded(_)) => "ended",
-                Some(Payload::CallP2pSignal(_)) => "p2p_signal",
-                _ => "other",
-            };
-            let mut sent = self.sent.lock().unwrap();
-            sent.extend(user_ids.iter().map(|u| (*u, kind.to_string())));
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
+    type Events = FakeEvents<&'static str>;
+
+    fn kind(payload: Payload) -> Option<&'static str> {
+        Some(match payload {
+            Payload::CallIncoming(_) => "incoming",
+            Payload::CallUpdated(_) => "updated",
+            Payload::CallEnded(_) => "ended",
+            Payload::CallP2pSignal(_) => "p2p_signal",
+            _ => "other",
+        })
     }
 
-    fn setup() -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
+    fn setup() -> (Arc<CallService>, Arc<Events>, Arc<FakeMedia>) {
         setup_with_members(vec![ALICE, BOB])
     }
 
-    fn setup_with_members(
-        members: Vec<i64>,
-    ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
+    fn setup_with_members(members: Vec<i64>) -> (Arc<CallService>, Arc<Events>, Arc<FakeMedia>) {
         setup_with(members, true)
     }
 
     fn setup_with(
         members: Vec<i64>,
         h264: bool,
-    ) -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>) {
-        let events = Arc::new(FakeEvents::default());
+    ) -> (Arc<CallService>, Arc<Events>, Arc<FakeMedia>) {
+        let events = Arc::new(FakeEvents::new(kind));
         let media = Arc::new(FakeMedia::default());
         let svc = Arc::new(CallService::new(
             Arc::new(FakeConversations::dm(DM, members)),
@@ -809,11 +792,11 @@ mod tests {
         }
     }
 
-    fn pushes(events: &FakeEvents, user: i64) -> Vec<String> {
+    fn pushes(events: &Events, user: i64) -> Vec<&'static str> {
         let sent = events.sent.lock().unwrap();
         sent.iter()
             .filter(|(u, _)| *u == user)
-            .map(|(_, k)| k.clone())
+            .map(|(_, k)| *k)
             .collect()
     }
 
@@ -950,7 +933,7 @@ mod tests {
         let call = svc.start(ALICE, DM).await.unwrap();
         svc.accept(BOB, call.id).await.unwrap();
         svc.decline(BOB, call.id).await.unwrap();
-        assert!(!pushes(&events, ALICE).contains(&"ended".to_string()));
+        assert!(!pushes(&events, ALICE).contains(&"ended"));
         assert!(svc.accept(BOB, call.id).await.is_ok());
     }
 
@@ -965,9 +948,9 @@ mod tests {
             .await
             .unwrap();
         svc.connection_closed(101).await;
-        assert!(!pushes(&events, BOB).contains(&"ended".to_string()));
+        assert!(!pushes(&events, BOB).contains(&"ended"));
         svc.connection_closed(100).await;
-        assert_eq!(pushes(&events, BOB).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, BOB).last().unwrap(), &"ended");
     }
 
     #[tokio::test]
@@ -985,7 +968,7 @@ mod tests {
         let call = svc.start(ALICE, DM).await.unwrap();
         svc.decline(BOB, call.id).await.unwrap();
 
-        assert!(!pushes(&events, EVE).iter().any(|event| event == "ended"));
+        assert!(!pushes(&events, EVE).contains(&"ended"));
         assert!(svc.accept(EVE, call.id).await.is_ok());
     }
 
@@ -1078,7 +1061,7 @@ mod tests {
             .unwrap();
 
         svc.leave(BOB, 20, call.id).await.unwrap();
-        assert_eq!(pushes(&events, ALICE).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, ALICE).last().unwrap(), &"ended");
         assert_eq!(media.left.lock().unwrap().len(), 2);
     }
 
@@ -1096,7 +1079,7 @@ mod tests {
         svc.member_left(DM, EVE).await;
 
         assert_eq!(*media.left.lock().unwrap(), [3]);
-        assert_eq!(pushes(&events, EVE).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, EVE).last().unwrap(), &"ended");
         let departed_pushes = pushes(&events, EVE);
         let call = svc
             .screen_share(BOB, BOB as u64, call.id, true, false, false)
@@ -1104,7 +1087,7 @@ mod tests {
             .unwrap();
         assert_eq!(call.participant_user_ids(), [ALICE, BOB]);
         assert_eq!(pushes(&events, EVE), departed_pushes);
-        assert_eq!(pushes(&events, BOB).last().unwrap(), "updated");
+        assert_eq!(pushes(&events, BOB).last().unwrap(), &"updated");
     }
 
     #[tokio::test]
@@ -1145,10 +1128,10 @@ mod tests {
         svc.join(ALICE, 10, 10, call.id, "offer".into())
             .await
             .unwrap();
-        assert!(!pushes(&events, BOB).contains(&"ended".to_string()));
+        assert!(!pushes(&events, BOB).contains(&"ended"));
 
         svc.connection_closed(10).await;
-        assert_eq!(pushes(&events, BOB).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, BOB).last().unwrap(), &"ended");
     }
 
     async fn share_play_call() -> (Arc<CallService>, Arc<FakeMedia>, i64) {
@@ -1404,8 +1387,8 @@ mod tests {
 
         svc.end_dm_call(BOB, ALICE).await;
         assert!(svc.store.get(call.id).is_none());
-        assert!(pushes(&events, ALICE).contains(&"ended".to_string()));
-        assert!(pushes(&events, BOB).contains(&"ended".to_string()));
+        assert!(pushes(&events, ALICE).contains(&"ended"));
+        assert!(pushes(&events, BOB).contains(&"ended"));
     }
 
     #[tokio::test]
@@ -1613,11 +1596,11 @@ mod tests {
             ..signal.clone()
         };
         assert_eq!(code(ALICE, 10, huge).await, "bad_request");
-        assert!(!pushes(&events, BOB).contains(&"p2p_signal".to_string()));
+        assert!(!pushes(&events, BOB).contains(&"p2p_signal"));
 
         svc.p2p_signal(ALICE, 10, signal).await.unwrap();
-        assert!(pushes(&events, BOB).contains(&"p2p_signal".to_string()));
-        assert!(!pushes(&events, ALICE).contains(&"p2p_signal".to_string()));
+        assert!(pushes(&events, BOB).contains(&"p2p_signal"));
+        assert!(!pushes(&events, ALICE).contains(&"p2p_signal"));
     }
 
     #[tokio::test]
@@ -1637,7 +1620,7 @@ mod tests {
 
     const BOT: i64 = 50;
 
-    async fn joined_group_with_bot() -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>, i64) {
+    async fn joined_group_with_bot() -> (Arc<CallService>, Arc<Events>, Arc<FakeMedia>, i64) {
         let (svc, events, media) = setup_with_members(vec![ALICE, BOB, EVE]);
         let id = svc.start(ALICE, DM).await.unwrap().id;
         for user in [ALICE, BOB] {
@@ -1665,7 +1648,7 @@ mod tests {
         assert_eq!(call.participant_user_ids(), [ALICE, BOB, BOT]);
         assert_eq!(call.member_ids, [ALICE, BOB, EVE]);
         assert_eq!(pushes(&events, BOT)[0], "incoming");
-        assert_eq!(pushes(&events, BOT).last().unwrap(), "updated");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), &"updated");
         let uninvited = svc.join(51, 51, 51, id, "offer".into()).await;
         assert_eq!(code(uninvited), "call_not_found");
     }
@@ -1696,7 +1679,7 @@ mod tests {
         svc.join(BOB, 2, 2, id, "offer".into()).await.unwrap();
         svc.connection_closed(2).await;
         assert!(svc.store.get(id).is_none());
-        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), &"ended");
         assert!(media.left.lock().unwrap().contains(&2));
     }
 
@@ -1705,7 +1688,7 @@ mod tests {
         let (svc, events, media, id) = joined_group_with_bot().await;
         svc.remove_bot(BOB, BOB as u64, id, BOT).await.unwrap();
         assert_eq!(*media.left.lock().unwrap(), [3]);
-        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), &"ended");
         let back = svc.join(BOT, BOT, BOT as u64, id, "offer".into()).await;
         assert_eq!(code(back), "call_not_found");
 
@@ -1720,7 +1703,7 @@ mod tests {
         let (svc, events, _, id) = joined_group_with_bot().await;
         svc.connection_closed(BOT as u64).await;
         svc.repeat_invites(BOT).await;
-        assert_eq!(pushes(&events, BOT).last().unwrap(), "incoming");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), &"incoming");
         assert_eq!(
             svc.store.get(id).unwrap().participant_user_ids(),
             [ALICE, BOB]
@@ -1741,7 +1724,7 @@ mod tests {
         let mut left = media.left.lock().unwrap().clone();
         left.sort_unstable();
         assert_eq!(left, [1, 3]);
-        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), &"ended");
     }
 
     #[tokio::test]

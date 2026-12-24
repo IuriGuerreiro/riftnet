@@ -21,27 +21,24 @@ async fn preferences_persist_partial_updates_and_stay_private() {
     let b = seed_user().await;
     let defaults = json!({"messages": true, "incoming_calls": true, "friend_requests": true, "friend_activity": true});
     assert_eq!(read(&http, &a, NOTIFICATIONS).await, defaults);
-    let response = http
-        .patch(&a, NOTIFICATIONS)
-        .json(&json!({"messages": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let response = http
-        .patch(&a, NOTIFICATIONS)
-        .json(&json!({"incoming_calls": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
-    let response = http
-        .patch(&a, NOTIFICATIONS)
-        .json(&json!({"friend_activity": false}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    expect_status(
+        http.patch(&a, NOTIFICATIONS)
+            .json(&json!({"messages": false})),
+        StatusCode::OK,
+    )
+    .await;
+    expect_status(
+        http.patch(&a, NOTIFICATIONS)
+            .json(&json!({"incoming_calls": false})),
+        StatusCode::OK,
+    )
+    .await;
+    expect_status(
+        http.patch(&a, NOTIFICATIONS)
+            .json(&json!({"friend_activity": false})),
+        StatusCode::OK,
+    )
+    .await;
     assert_eq!(
         read(&http, &a, NOTIFICATIONS).await,
         json!({
@@ -52,30 +49,23 @@ async fn preferences_persist_partial_updates_and_stay_private() {
         })
     );
     assert_eq!(read(&http, &b, NOTIFICATIONS).await, defaults);
-    assert_eq!(
+    expect_status(
         http.patch(&a, NOTIFICATIONS)
-            .json(&json!({"messages": "false"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    assert_eq!(
+            .json(&json!({"messages": "false"})),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    expect_status(
         http.patch(&a, NOTIFICATIONS)
-            .json(&json!({"unknown": false}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
-    let response = reqwest::Client::new()
-        .get(format!("http://{}{NOTIFICATIONS}", server().addr))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+            .json(&json!({"unknown": false})),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
+    expect_status(
+        reqwest::Client::new().get(format!("http://{}{NOTIFICATIONS}", server().addr)),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
 }
 
 #[tokio::test]
@@ -90,40 +80,25 @@ async fn conversation_mutes_require_membership_and_are_per_user() {
     let path = format!("{NOTIFICATIONS}/conversations/{}", dm.id);
     assert_eq!(read(&http, &a, &path).await, json!({"muted": false}));
     for _ in 0..2 {
-        assert_eq!(
-            http.put(&a, &path)
-                .json(&json!({"muted": true}))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
+        expect_status(
+            http.put(&a, &path).json(&json!({"muted": true})),
+            StatusCode::OK,
+        )
+        .await;
     }
     assert_eq!(read(&http, &a, &path).await, json!({"muted": true}));
     assert_eq!(read(&http, &b, &path).await, json!({"muted": false}));
-    assert_eq!(
-        http.get(&outsider, &path).send().await.unwrap().status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        http.put(&outsider, &path)
-            .json(&json!({"muted": true}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::NOT_FOUND
-    );
-    assert_eq!(
-        http.put(&a, &path)
-            .json(&json!({"muted": false}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    expect_status(http.get(&outsider, &path), StatusCode::NOT_FOUND).await;
+    expect_status(
+        http.put(&outsider, &path).json(&json!({"muted": true})),
+        StatusCode::NOT_FOUND,
+    )
+    .await;
+    expect_status(
+        http.put(&a, &path).json(&json!({"muted": false})),
+        StatusCode::OK,
+    )
+    .await;
     assert_eq!(read(&http, &a, &path).await, json!({"muted": false}));
     alice.close().await;
 }
@@ -137,13 +112,12 @@ async fn custom_status_is_validated_saved_and_pushed() {
     let mut alice = Client::connect(&a).await;
     let _dm = open_dm(&mut alice, &b).await;
     let mut bob = Client::connect(&b).await;
-    let response = http
-        .patch(&a, "/me")
-        .json(&json!({"custom_status": "  Building things  "}))
-        .send()
-        .await
-        .unwrap();
-    assert_eq!(response.status(), StatusCode::OK);
+    expect_status(
+        http.patch(&a, "/me")
+            .json(&json!({"custom_status": "  Building things  "})),
+        StatusCode::OK,
+    )
+    .await;
     assert_eq!(
         read(&http, &a, "/me").await["custom_status"],
         "Building things"
@@ -160,38 +134,27 @@ async fn custom_status_is_validated_saved_and_pushed() {
         .await;
     assert_eq!(status, "Building things");
     for invalid in ["x".repeat(129), "two\nlines".into()] {
-        assert_eq!(
+        expect_status(
             http.patch(&a, "/me")
-                .json(&json!({"custom_status": invalid}))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::BAD_REQUEST
-        );
+                .json(&json!({"custom_status": invalid})),
+            StatusCode::BAD_REQUEST,
+        )
+        .await;
     }
-    assert_eq!(
-        http.patch(&a, "/me")
-            .json(&json!({"bio": "bio"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    expect_status(
+        http.patch(&a, "/me").json(&json!({"bio": "bio"})),
+        StatusCode::OK,
+    )
+    .await;
     assert_eq!(
         read(&http, &a, "/me").await["custom_status"],
         "Building things"
     );
-    assert_eq!(
-        http.patch(&a, "/me")
-            .json(&json!({"custom_status": ""}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+    expect_status(
+        http.patch(&a, "/me").json(&json!({"custom_status": ""})),
+        StatusCode::OK,
+    )
+    .await;
     assert!(read(&http, &a, "/me").await["custom_status"].is_null());
     alice.close().await;
     bob.close().await;
@@ -212,15 +175,11 @@ async fn manual_presence_overrides_activity_and_survives_reconnect() {
         ("invisible", v1::PresenceStatus::Offline),
         ("online", v1::PresenceStatus::Online),
     ] {
-        assert_eq!(
-            http.put(&a, PRESENCE)
-                .json(&json!({"presence": setting}))
-                .send()
-                .await
-                .unwrap()
-                .status(),
-            StatusCode::OK
-        );
+        expect_status(
+            http.put(&a, PRESENCE).json(&json!({"presence": setting})),
+            StatusCode::OK,
+        )
+        .await;
         assert_eq!(read(&http, &a, PRESENCE).await["presence"], setting);
         let seen = bob
             .push(|p| match p {
@@ -234,15 +193,12 @@ async fn manual_presence_overrides_activity_and_survives_reconnect() {
             .await;
         assert_eq!(seen, expected);
     }
-    assert_eq!(
+    expect_status(
         http.put(&a, PRESENCE)
-            .json(&json!({"presence": "invisible"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::OK
-    );
+            .json(&json!({"presence": "invisible"})),
+        StatusCode::OK,
+    )
+    .await;
     alice.close().await;
     let mut alice = Client::connect(&a).await;
     assert_eq!(read(&http, &a, PRESENCE).await["presence"], "invisible");
@@ -255,15 +211,11 @@ async fn manual_presence_overrides_activity_and_survives_reconnect() {
         panic!("expected presences")
     };
     assert_eq!(result.presences[0].status(), v1::PresenceStatus::Offline);
-    assert_eq!(
-        http.put(&a, PRESENCE)
-            .json(&json!({"presence": "invalid"}))
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        StatusCode::UNPROCESSABLE_ENTITY
-    );
+    expect_status(
+        http.put(&a, PRESENCE).json(&json!({"presence": "invalid"})),
+        StatusCode::UNPROCESSABLE_ENTITY,
+    )
+    .await;
     alice
         .request(Payload::SetIdle(v1::SetIdle { idle: false }))
         .await;

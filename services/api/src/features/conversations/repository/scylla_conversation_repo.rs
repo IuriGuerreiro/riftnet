@@ -43,10 +43,7 @@ type Row = (
 
 impl ScyllaConversationRepo {
     pub async fn new(session: Arc<Session>) -> anyhow::Result<Self> {
-        let prepare = |cql: &'static str| {
-            let session = session.clone();
-            async move { session.prepare(cql).await }
-        };
+        let prepare = |cql| db::prepare(&session, cql);
         Ok(Self {
             claim_dm_key: prepare(q::CLAIM_DM_KEY).await?,
             get_dm_key: prepare(q::GET_DM_KEY).await?,

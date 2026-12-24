@@ -10,7 +10,9 @@ use api::features::auth::tokens::TokenService;
 use futures::{SinkExt, StreamExt};
 use metrics_exporter_prometheus::PrometheusBuilder;
 use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, Envelope, FriendState, envelope::Payload};
+use reqwest::{Method, RequestBuilder, StatusCode};
+use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
@@ -240,22 +242,30 @@ impl Http {
         }
     }
 
-    pub fn post(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
+    fn request(&self, method: Method, user: &TestUser, path: &str) -> RequestBuilder {
         self.client
-            .post(format!("{}{path}", self.base))
+            .request(method, format!("{}{path}", self.base))
             .bearer_auth(&user.token)
     }
 
-    pub fn get(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+    pub fn get(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::GET, user, path)
     }
 
-    pub fn delete(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .delete(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+    pub fn post(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::POST, user, path)
+    }
+
+    pub fn put(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::PUT, user, path)
+    }
+
+    pub fn patch(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::PATCH, user, path)
+    }
+
+    pub fn delete(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::DELETE, user, path)
     }
 }
 
@@ -455,16 +465,32 @@ pub async fn send_text(client: &mut Client, conversation_id: u64, text: &str) ->
     }
 }
 
-impl Http {
-    pub fn patch(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .patch(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
-    }
+pub async fn ok(request: RequestBuilder) -> Value {
+    let response = request.send().await.unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert!(status.is_success(), "{status}: {text}");
+    serde_json::from_str(&text).unwrap_or(Value::Null)
+}
 
-    pub fn put(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .put(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+pub async fn denied(request: RequestBuilder, status: StatusCode, code: &str) {
+    let response = request.send().await.unwrap();
+    let actual = response.status();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!((actual, body["code"].as_str().unwrap()), (status, code));
+}
+
+pub async fn expect_status(request: RequestBuilder, expected: StatusCode) {
+    assert_eq!(request.send().await.unwrap().status(), expected);
+}
+
+pub fn friend_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<FriendState> {
+    let other_id = other.id as u64;
+    move |p| match p {
+        Payload::FriendUpdated(v1::FriendUpdated {
+            user: Some(u),
+            state,
+        }) if u.id == other_id => FriendState::try_from(*state).ok(),
+        _ => None,
     }
 }

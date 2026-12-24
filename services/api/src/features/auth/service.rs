@@ -24,6 +24,7 @@ pub struct Session {
     pub user: User,
 }
 
+#[derive(derive_more::Constructor)]
 pub struct AuthService {
     passwords: Arc<Passwords>,
     users: Arc<dyn UserRepo>,
@@ -35,26 +36,6 @@ pub struct AuthService {
 }
 
 impl AuthService {
-    pub fn new(
-        passwords: Arc<Passwords>,
-        users: Arc<dyn UserRepo>,
-        repo: Arc<dyn AuthRepo>,
-        tokens: Arc<TokenService>,
-        ids: Arc<Snowflake>,
-        events: Arc<dyn EventBus>,
-        mailer: Arc<dyn Mailer>,
-    ) -> Self {
-        Self {
-            passwords,
-            users,
-            repo,
-            tokens,
-            ids,
-            events,
-            mailer,
-        }
-    }
-
     #[tracing::instrument(name = "auth.register", skip_all, fields(user.id = tracing::field::Empty, device.id = tracing::field::Empty, outcome = tracing::field::Empty))]
     pub async fn register(
         &self,
@@ -692,47 +673,7 @@ mod tests {
 
         use super::*;
         use crate::features::auth::models::{Credentials, RefreshTokenRecord};
-
-        struct NoUsers;
-        #[async_trait]
-        impl UserRepo for NoUsers {
-            async fn find_by_id(&self, _: i64) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn find_by_username(&self, _: &str) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn search_by_username_prefix(
-                &self,
-                _: &str,
-                _: &str,
-                _: i64,
-                _: i64,
-            ) -> Result<Vec<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn set_profile(
-                &self,
-                _: i64,
-                _: crate::features::users::repository::ProfileUpdate<'_>,
-            ) -> Result<Option<User>, RepoError> {
-                unimplemented!()
-            }
-            async fn set_image(
-                &self,
-                _: i64,
-                _: crate::features::users::image::ProfileImage,
-                _: Option<&[u8]>,
-            ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-                unimplemented!()
-            }
-        }
+        use crate::features::users::repository::tests::FakeUsers;
 
         #[derive(Default)]
         pub(crate) struct FakeRepo {
@@ -852,7 +793,7 @@ mod tests {
             let events = Arc::new(FakeEvents::default());
             let service = AuthService::new(
                 Arc::new(Passwords::new(1)),
-                Arc::new(NoUsers),
+                Arc::new(FakeUsers::new(&[])),
                 repo.clone(),
                 Arc::new(TokenService::new(SigningKey::from_bytes(&[7u8; 32]))),
                 Arc::new(Snowflake::new(1)),

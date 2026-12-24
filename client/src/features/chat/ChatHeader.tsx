@@ -1,3 +1,4 @@
+import { toneFor } from "@riftnet/client-shared/tone";
 import { LogOut, Pencil, Phone, PhoneCall, Settings2, UserPlus, Users } from "lucide-react";
 import { type ComponentProps, useEffect, useState } from "react";
 
@@ -9,7 +10,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
 import { useCalls } from "@/stores/calls";
 import { useProfile } from "@/stores/profiles";

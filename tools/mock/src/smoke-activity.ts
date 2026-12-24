@@ -1,95 +1,22 @@
 import assert from "node:assert/strict";
 
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
 import { CreateGroupSchema, OpenDmSchema } from "../../../client/src/gen/v1/conversations_pb.ts";
-import {
-  AuthenticateSchema,
-  type Envelope,
-  EnvelopeSchema,
-} from "../../../client/src/gen/v1/envelope_pb.ts";
 import {
   GetActivitiesSchema,
   JoinFriendCallSchema,
   SetActivitySchema,
 } from "../../../client/src/gen/v1/presence_pb.ts";
+import { api, connect, type Connection, newUser } from "./client.ts";
 
-const http = process.env.API_HTTP ?? "http://127.0.0.1:7100";
-const sockets: WebSocket[] = [];
-async function api(token: string, method: string, path: string, body?: unknown) {
-  return fetch(http + path, {
-    method,
-    headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-}
-async function user(prefix: string) {
-  const username = `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 10000)}`;
-  const res = await api("", "POST", "/auth/register", {
-    email: `${username}@test.local`,
-    password: "Password1!",
-    device: { name: "activity smoke", platform: "web" },
-  });
-  assert.equal(res.status, 200);
-  const data: unknown = await res.json();
-  if (
-    !data ||
-    typeof data !== "object" ||
-    !("access_token" in data) ||
-    typeof data.access_token !== "string" ||
-    !("user" in data) ||
-    !data.user ||
-    typeof data.user !== "object" ||
-    !("id" in data.user) ||
-    typeof data.user.id !== "string"
-  ) {
-    throw new Error("Invalid registration response");
-  }
-  const token = data.access_token;
-  assert.equal((await api(token, "PUT", "/me/username", { username })).status, 200);
-  return { token, id: data.user.id, username };
-}
+const sockets: Connection[] = [];
 async function open(token: string) {
-  const ws = new WebSocket(http.replace(/^http/, "ws") + "/ws");
-  sockets.push(ws);
-  ws.binaryType = "arraybuffer";
-  const waiting = new Map<bigint, (payload: Envelope["payload"]) => void>();
-  let id = 0n;
-  ws.onmessage = (event) => {
-    if (!(event.data instanceof ArrayBuffer)) throw new Error("Expected binary frame");
-    const envelope = fromBinary(EnvelopeSchema, new Uint8Array(event.data));
-    waiting.get(envelope.id)?.(envelope.payload);
-  };
-  await new Promise<void>((resolve, reject) => {
-    ws.onopen = () => resolve();
-    ws.onerror = () => reject(new Error("WebSocket failed"));
-  });
-  const request = (payload: Envelope["payload"]) =>
-    new Promise<Envelope["payload"]>((resolve, reject) => {
-      const requestId = ++id;
-      const timer = setTimeout(() => {
-        waiting.delete(requestId);
-        reject(new Error(`Timeout: ${payload.case}`));
-      }, 10_000);
-      waiting.set(requestId, (reply) => {
-        clearTimeout(timer);
-        waiting.delete(requestId);
-        resolve(reply);
-      });
-      ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id: requestId, payload })));
-    });
-  assert.equal(
-    (
-      await request({
-        case: "authenticate",
-        value: create(AuthenticateSchema, { accessToken: token }),
-      })
-    ).case,
-    "authOk",
-  );
-  return { ws, request };
+  const socket = await connect(token);
+  sockets.push(socket);
+  return socket;
 }
-async function read(socket: Awaited<ReturnType<typeof open>>, ids: string[]) {
+async function read(socket: Connection, ids: string[]) {
   const reply = await socket.request({
     case: "getActivities",
     value: create(GetActivitiesSchema, { userIds: ids.map(BigInt) }),
@@ -102,9 +29,9 @@ const deadline = setTimeout(() => {
   process.exit(1);
 }, 90_000);
 try {
-  const ana = await user("actana");
-  const bob = await user("actbob");
-  const cat = await user("actcat");
+  const ana = await newUser("actana");
+  const bob = await newUser("actbob");
+  const cat = await newUser("actcat");
   const [a, b, c] = await Promise.all([open(ana.token), open(bob.token), open(cat.token)]);
   assert.equal(
     (await api(ana.token, "POST", "/friends/requests", { username: bob.username })).status,
@@ -202,5 +129,5 @@ try {
   console.log("✓ Activity follows its connection across devices and disconnects");
 } finally {
   clearTimeout(deadline);
-  for (const socket of sockets) socket.close();
+  for (const socket of sockets) socket.stop();
 }

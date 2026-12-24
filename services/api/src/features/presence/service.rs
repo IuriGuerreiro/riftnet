@@ -16,6 +16,7 @@ use crate::features::settings::{PresencePreference, PresenceSettings};
 
 pub const MAX_PRESENCE_IDS: usize = 200;
 
+#[derive(derive_more::Constructor)]
 pub struct PresenceService {
     store: Arc<dyn PresenceStore>,
     preferences: Arc<dyn PreferenceRepository>,
@@ -26,24 +27,6 @@ pub struct PresenceService {
 }
 
 impl PresenceService {
-    pub fn new(
-        store: Arc<dyn PresenceStore>,
-        preferences: Arc<dyn PreferenceRepository>,
-        friends: Arc<dyn FriendRepo>,
-        conversations: Arc<dyn ConversationRepo>,
-        blocks: Arc<dyn BlockRepo>,
-        events: Arc<dyn EventBus>,
-    ) -> Self {
-        Self {
-            store,
-            preferences,
-            friends,
-            conversations,
-            blocks,
-            events,
-        }
-    }
-
     #[tracing::instrument(name = "presence.connected", skip_all, fields(user.id = user_id))]
     pub async fn connected(&self, user_id: i64, connection_id: u64) {
         self.apply(user_id, connection_id, Op::Touch).await;

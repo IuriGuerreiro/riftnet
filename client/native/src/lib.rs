@@ -158,8 +158,3 @@ pub fn share_play_input(
     with_host(|h| h.push(from, event).map_err(err))?;
     Ok(true)
 }
-
-#[napi]
-pub fn core_ping() -> Buffer {
-    client_core::encode_ping(1).into()
-}

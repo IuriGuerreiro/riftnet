@@ -1,3 +1,4 @@
+use anyhow::Context;
 use std::sync::Arc;
 
 use scylla::client::session::Session;
@@ -48,6 +49,13 @@ pub async fn connect(
         }
     }
     Ok(Arc::new(session))
+}
+
+pub async fn prepare(session: &Session, cql: &str) -> anyhow::Result<PreparedStatement> {
+    session
+        .prepare(cql)
+        .await
+        .with_context(|| format!("prepare: {cql}"))
 }
 
 pub async fn rows(

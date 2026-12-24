@@ -495,16 +495,13 @@ fn not_your_message() -> ApiError {
 
 #[cfg(test)]
 mod tests {
-    use protocol::Message as _;
-    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use bytes::Bytes;
-    use futures::stream::BoxStream;
 
     use super::*;
     use crate::common::error::RepoError;
+    use crate::common::events::tests::FakeEvents;
     use crate::features::conversations::tests::FakeConversations;
     use crate::features::messages::models::{MessageChange, ReactionRow};
 
@@ -708,42 +705,27 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeEvents {
-        sent: Mutex<Vec<(i64, &'static str)>>,
-    }
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let kind = match Envelope::decode(payload)?.payload {
-                Some(Payload::MessageCreated(_)) => "created",
-                Some(Payload::MessageUpdated(_)) => "updated",
-                Some(Payload::MessageDeleted(_)) => "deleted",
-                Some(Payload::ReactionUpdated(_)) => "reaction",
-                _ => "other",
-            };
-            self.sent
-                .lock()
-                .unwrap()
-                .extend(user_ids.iter().map(|u| (*u, kind)));
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
+    fn kind(payload: Payload) -> Option<&'static str> {
+        Some(match payload {
+            Payload::MessageCreated(_) => "created",
+            Payload::MessageUpdated(_) => "updated",
+            Payload::MessageDeleted(_) => "deleted",
+            Payload::ReactionUpdated(_) => "reaction",
+            _ => "other",
+        })
     }
 
     struct Setup {
         svc: MessageService,
         repo: Arc<FakeMessages>,
         conversations: Arc<FakeConversations>,
-        events: Arc<FakeEvents>,
+        events: Arc<FakeEvents<&'static str>>,
         blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
         let repo = Arc::new(FakeMessages::default());
-        let events = Arc::new(FakeEvents::default());
+        let events = Arc::new(FakeEvents::new(kind));
         let conversations = Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB]));
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let svc = MessageService::new(

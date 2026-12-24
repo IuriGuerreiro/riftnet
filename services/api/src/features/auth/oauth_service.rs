@@ -401,14 +401,12 @@ mod tests {
     mod postgres {
         use axum::routing::{get, post};
         use axum::{Json, Router};
-        use bytes::Bytes;
         use ed25519_dalek::SigningKey;
-        use futures::stream::BoxStream;
         use serde_json::json;
         use sqlx::PgPool;
 
         use super::*;
-        use crate::common::events::EventBus;
+        use crate::common::events::tests::FakeEvents;
         use crate::common::mailer::LogMailer;
         use crate::config::OAuthClient;
         use crate::features::auth::oauth::Endpoints;
@@ -417,17 +415,6 @@ mod tests {
         use crate::features::auth::repository::PgAuthRepo;
         use crate::features::auth::tokens::TokenService;
         use crate::features::users::repository::PgUserRepo;
-
-        struct NoEvents;
-        #[async_trait]
-        impl EventBus for NoEvents {
-            async fn publish_to_users(&self, _: &[i64], _: Bytes) -> anyhow::Result<()> {
-                Ok(())
-            }
-            async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-                unimplemented!()
-            }
-        }
 
         async fn fake_google() -> String {
             let app = Router::new()
@@ -485,7 +472,7 @@ mod tests {
                 Arc::new(PgAuthRepo::new(pool.clone())),
                 Arc::new(TokenService::new(SigningKey::from_bytes(&[7u8; 32]))),
                 ids.clone(),
-                Arc::new(NoEvents),
+                Arc::new(FakeEvents::new(Some)),
                 Arc::new(LogMailer { show_body: false }),
             ));
             let google = fake_google().await;

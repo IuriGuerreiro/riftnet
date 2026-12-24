@@ -99,3 +99,38 @@ impl EventBus for NatsEventBus {
         Ok(sub.map(|_| ()).boxed())
     }
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    pub struct FakeEvents<T> {
+        pub sent: Mutex<Vec<(i64, T)>>,
+        record: fn(Payload) -> Option<T>,
+    }
+
+    impl<T> FakeEvents<T> {
+        pub fn new(record: fn(Payload) -> Option<T>) -> Self {
+            Self {
+                sent: Mutex::default(),
+                record,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl<T: Clone + Send> EventBus for FakeEvents<T> {
+        async fn publish_to_users(&self, ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
+            if let Some(event) = Envelope::decode(payload)?.payload.and_then(self.record) {
+                let mut sent = self.sent.lock().unwrap();
+                sent.extend(ids.iter().map(|id| (*id, event.clone())));
+            }
+            Ok(())
+        }
+        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
+            unimplemented!()
+        }
+    }
+}

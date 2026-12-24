@@ -1,3 +1,4 @@
+import { toneFor } from "@riftnet/client-shared/tone";
 import { AudioLines, MicOff, MoreHorizontal, Settings2, VolumeX } from "lucide-react";
 
 import { Avatar } from "@/components/Avatar";
@@ -9,7 +10,6 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { BotBadge } from "@/features/chat/MessageFrame";
 import { useNameFor } from "@/features/session/useRealtime";
-import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
 import { myId, useCalls } from "@/stores/calls";
 import { useProfileCard } from "@/stores/profileCard";
