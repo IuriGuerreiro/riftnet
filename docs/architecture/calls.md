@@ -75,7 +75,8 @@ sequenceDiagram
 3. **Join:** Each participant creates an SDP offer with audio and a sendrecv video slot and sends `CallJoin` (or `JoinFriendCall` from an activity card). API checks permissions, requests a peer from `services/media` over NATS, and returns `CallJoined` with the SDP answer.
 4. **Per-peer audio renegotiation:** The client opens a `call-audio-v1` WebRTC data channel. The SFU uses it to renegotiate individual `voice-<user>-<peer>` and `screen-<user>-<peer>` receive tracks as people join or leave, enabling group DM audio and per-person mixing without extra API round trips.
 5. **Screen sharing:** The client fills its existing video slot via `replaceTrack` at the chosen quality and sends `CallScreenShare` so viewers know who is sharing and whether laser pointers or Share Play are enabled. The SFU forwards video packets and PLI/FIR keyframe requests.
-6. **Leave or timeout:** `CallLeave`, a dropped WebSocket, or 15 seconds of media silence removes the participant. After a call has been active, it ends when fewer than two participants remain.
+6. **Leave or timeout:** `CallLeave`, a dropped WebSocket, or 15 seconds of media silence removes the participant. After a call has been active, it ends when fewer than two people remain. Bots don't count.
+7. **Bots:** Someone in the call sends `CallAddBot` for a bot they own. The bot becomes a guest of the call (`Call.bots`), not a member of the conversation, so it only gets call pushes. It receives `CallIncoming`, again on every sign-in while the call lasts, and may send `CallJoin` and `CallLeave`. Guests never answer a ringing call, lower the video codec, or keep a call alive. `CallRemoveBot` works for anyone in the call. The bot SDK connects with [werift](https://github.com/shinyoshiaki/werift-webrtc) and copies the codec lines of rejected audio sections into its answers, because str0m refuses an answer without them.
 
 ### Signaling protocol
 

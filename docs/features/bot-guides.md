@@ -1,12 +1,20 @@
 # Bot guides
 
-Short examples for common jobs. Each one is a full program: save it as `bot.mjs`, then run it with your key. If you don't have a bot yet, [set one up first](bots.md#set-up-a-bot).
+Short examples for common jobs. Each one is a full program. If you don't have a bot yet, [set one up first](bots.md#set-up-a-bot). The [Bot SDK](bot-sdk.md) page lists every method and event.
+
+## Before you start
+
+The SDK is not on npm yet, so the examples run from the Riftnet repo.
+
+1. In the repo folder, run `pnpm install`, then `pnpm --filter @riftnet/bot build`.
+2. Save the example as `libs/bot-sdk/examples/bot.mjs`, so Node can find `@riftnet/bot`.
+3. From `libs/bot-sdk`, run it with your key:
 
 ```sh
-RIFTNET_BOT_KEY=rift_bot_... node bot.mjs
+RIFTNET_BOT_KEY=rift_bot_... node examples/bot.mjs
 ```
 
-Until the SDK is on npm, keep the file in `libs/bot-sdk/examples/` so Node can find `@riftnet/bot`. The [Bot SDK](bot-sdk.md) page lists every method and event.
+On Windows, put `RIFTNET_BOT_KEY=rift_bot_...` in `libs/bot-sdk/.env` and run `node --env-file=.env examples/bot.mjs`. Git ignores `.env`.
 
 ## Read messages
 
@@ -20,12 +28,15 @@ const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
 bot.on("message", (message) => {
   console.log(`#${message.channelId} ${message.author.name}: ${message.text}`);
 });
+bot.on("disconnect", (reason) => console.warn("Disconnected:", reason.message));
 bot.on("error", console.error);
 
 await bot.start();
 ```
 
 To follow one channel only, compare `message.channelId` with that channel's ID.
+
+The bot reconnects on its own. The `disconnect` listener only tells you it happened. The other examples leave it out to stay short.
 
 ## Answer certain words
 
@@ -76,6 +87,8 @@ await bot.start();
 
 `send` needs a channel ID. Look it up by name, then send on a timer. This bot posts every day at 18:00, in the time zone of the computer it runs on.
 
+Server and channel names don't have to be unique. If two match, this takes the first one. To be sure, copy the IDs once and use them directly.
+
 ```js
 import { Bot } from "@riftnet/bot";
 
@@ -90,12 +103,12 @@ async function findChannel(serverName, channelName) {
   return channel.id;
 }
 
-function everyDayAt(hour, job) {
-  const next = new Date();
+function everyDayAt(hour, job, after = new Date()) {
+  const next = new Date(after);
   next.setHours(hour, 0, 0, 0);
-  if (next <= new Date()) next.setDate(next.getDate() + 1);
+  if (next <= after) next.setDate(next.getDate() + 1);
   setTimeout(() => {
-    everyDayAt(hour, job);
+    everyDayAt(hour, job, next);
     job().catch(console.error);
   }, next - new Date());
 }
@@ -106,6 +119,7 @@ everyDayAt(18, () => bot.send(channelId, "Game night starts in an hour!"));
 ```
 
 - The program must keep running. If it is off at 18:00, that day's message is skipped.
+- Each run is planned from the one before, not from the clock, so a timer that fires a little early can't post twice.
 - A bot can send 60 messages a minute. Past that, `send` waits and tries again.
 
 ## Read older messages
@@ -136,13 +150,79 @@ bot.stop();
 
 Messages sent while the bot was offline don't fire `message` later. Use `history` to catch up.
 
+## Play sound in a call
+
+This is an early test. It works in calls in group DMs and direct messages, see [Calls](bot-sdk.md#calls).
+
+First turn your sound into Ogg Opus. [FFmpeg](https://ffmpeg.org/) can do it from almost any file:
+
+```sh
+ffmpeg -i hello.mp3 -c:a libopus hello.ogg
+```
+
+This bot joins every call it is added to, plays the sound and leaves.
+
+```js
+import { Bot } from "@riftnet/bot";
+
+const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
+
+bot.on("call", async (call) => {
+  await call.join();
+  await call.play("hello.ogg");
+  await call.leave();
+});
+bot.on("error", console.error);
+
+await bot.start();
+```
+
+Run it, start a call, then choose **Bots in this call** and **Add** next to your bot.
+
+To play something without saving it first, pass a stream:
+
+```js
+import { spawn } from "node:child_process";
+
+const ffmpeg = spawn("ffmpeg", ["-i", "song.mp3", "-c:a", "libopus", "-f", "ogg", "-"]);
+await call.play(ffmpeg.stdout);
+```
+
+## Listen to a call
+
+`audio` fires for every bit of sound, with the ID of the person talking. This bot counts how long each person spoke and prints it when the call ends.
+
+```js
+import { Bot } from "@riftnet/bot";
+
+const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
+
+bot.on("call", async (call) => {
+  const packets = new Map();
+  call.on("audio", ({ userId, kind }) => {
+    if (kind === "voice") packets.set(userId, (packets.get(userId) ?? 0) + 1);
+  });
+  call.on("end", () => {
+    for (const [userId, count] of packets) console.log(userId, `${Math.round(count / 50)} seconds`);
+  });
+  await call.join();
+});
+bot.on("error", console.error);
+
+await bot.start();
+```
+
+An open microphone also counts, even when nobody speaks. The sound is compressed Opus. To get plain samples, decode it with a library like [opusscript](https://www.npmjs.com/package/opusscript).
+
+Tell people before you record them. In many places the law requires it.
+
 ## Planned
 
-**None of this works yet.** It is what we want to add, and it may change. Server channels are text only for people too, so most of it has to reach the app first.
+**None of this works yet.** It is what we want to add, and it may change. Most of it has to reach the app first, because people can't do it in servers yet either.
 
 | Feature | What a bot could do |
 | --- | --- |
-| Calls | Join a call, play sound and listen. This is next. |
+| Server voice channels | Join a voice channel in a server. This is where bot calls are going. Calls in DMs are only the test |
 | Screen sharing | Show a video or a live picture in a call |
 | Embeds | Send cards with a title, colour, image and fields |
 | Files | Send and read images and other files |

@@ -7,6 +7,7 @@ import { Bot } from "@riftnet/bot";
 
 const bot = new Bot({ token: process.env.RIFTNET_BOT_KEY });
 bot.command("ping", ({ reply }) => reply("pong"));
+bot.on("error", console.error);
 await bot.start();
 ```
 

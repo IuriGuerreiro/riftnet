@@ -376,8 +376,13 @@ impl Client {
     }
 
     pub async fn closed(&mut self) -> u16 {
+        self.closed_within(WAIT).await
+    }
+
+    pub async fn closed_within(&mut self, limit: Duration) -> u16 {
+        let deadline = tokio::time::Instant::now() + limit;
         loop {
-            match tokio::time::timeout(WAIT, self.ws.next()).await {
+            match tokio::time::timeout_at(deadline, self.ws.next()).await {
                 Ok(Some(Ok(WsMessage::Close(Some(frame))))) => return frame.code.into(),
                 Ok(Some(Ok(_))) => continue,
                 other => panic!(

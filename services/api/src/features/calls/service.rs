@@ -6,8 +6,8 @@ use protocol::v1::{self, envelope::Payload};
 use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
-    Call, CallState, ControlAction, ControlError, EndReason, P2pAction, P2pError, Participant,
-    RING_TIMEOUT, WatchAction, WatchError,
+    Call, CallState, ControlAction, ControlError, EndReason, Guest, GuestError, MAX_GUESTS,
+    P2pAction, P2pError, Participant, RING_TIMEOUT, WatchAction, WatchError,
 };
 use super::proto::now_ms;
 use super::store::{AddError, CallStore};
@@ -67,6 +67,7 @@ impl CallService {
             caller_id: me,
             state: CallState::Ringing,
             member_ids: conversation.member_ids.clone(),
+            guests: Vec::new(),
             participants: Vec::new(),
             control: None,
             watch: None,
@@ -180,7 +181,7 @@ impl CallService {
             share_id: 0,
             h264,
         };
-        let activate = call.caller_id != me;
+        let activate = call.caller_id != me && !call.is_guest(me);
         let call = match self.store.add_participant(call_id, participant, activate) {
             Ok(call) => call,
             Err(e) => {
@@ -197,10 +198,87 @@ impl CallService {
 
     #[tracing::instrument(name = "calls.leave", skip_all, fields(user.id = me, call.id = call_id))]
     pub async fn leave(&self, me: i64, connection_id: u64, call_id: i64) -> Result<Call, ApiError> {
-        self.member_call(me, call_id, false).await?;
+        let call = self.member_call(me, call_id, false).await?;
+        if call.is_guest(me) {
+            return self.remove_guest(call_id, me).await;
+        }
         self.remove_connection(call_id, connection_id)
             .await
             .ok_or_else(not_found)
+    }
+
+    #[tracing::instrument(name = "calls.add_bot", skip_all, fields(user.id = me, call.id = call_id, bot.id = bot_id))]
+    pub async fn add_bot(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        bot_id: i64,
+        name: String,
+    ) -> Result<Call, ApiError> {
+        self.member_call(me, call_id, true).await?;
+        let guest = Guest {
+            user_id: bot_id,
+            name,
+            added_by: me,
+        };
+        let (call, added) = self
+            .store
+            .update(call_id, |c| c.add_guest(connection_id, guest))
+            .ok_or_else(not_found)?;
+        added.map_err(guest_error)?;
+        self.push_invite(bot_id, &call).await;
+        self.push_updated(&call).await;
+        Ok(call)
+    }
+
+    pub async fn repeat_invites(&self, bot_id: i64) {
+        for call in self.store.invited(bot_id) {
+            self.push_invite(bot_id, &call).await;
+        }
+    }
+
+    async fn push_invite(&self, bot_id: i64, call: &Call) {
+        let invite = Payload::CallIncoming(v1::CallIncoming {
+            call: Some(call.into()),
+        });
+        self.push(&[bot_id], invite).await;
+    }
+
+    #[tracing::instrument(name = "calls.remove_bot", skip_all, fields(user.id = me, call.id = call_id, bot.id = bot_id))]
+    pub async fn remove_bot(
+        &self,
+        me: i64,
+        connection_id: u64,
+        call_id: i64,
+        bot_id: i64,
+    ) -> Result<Call, ApiError> {
+        let call = self.member_call(me, call_id, false).await?;
+        if !call
+            .participants
+            .iter()
+            .any(|p| p.connection_id == connection_id)
+        {
+            return Err(guest_error(GuestError::NotJoined));
+        }
+        self.remove_guest(call_id, bot_id).await
+    }
+
+    async fn remove_guest(&self, call_id: i64, bot_id: i64) -> Result<Call, ApiError> {
+        let (call, (user_ids, participants)) = self
+            .store
+            .update(call_id, |c| {
+                let taken = c.take_guests(|g| g.user_id == bot_id);
+                c.settle();
+                taken
+            })
+            .ok_or_else(not_found)?;
+        for p in participants {
+            let _ = self.media.leave(p.peer_id).await;
+        }
+        self.push_ended(&call, &user_ids, EndReason::Hangup).await;
+        self.push_updated(&call).await;
+        Ok(call)
     }
 
     #[tracing::instrument(name = "calls.screen_share", skip_all, fields(user.id = me, call.id = call_id, sharing))]
@@ -390,21 +468,21 @@ impl CallService {
     }
 
     pub async fn member_left(&self, conversation_id: i64, user_id: i64) {
-        let Some((call, participant)) = self.store.withdraw_member(conversation_id, user_id) else {
+        let Some((call, gone)) = self.store.withdraw_member(conversation_id, user_id) else {
             return;
         };
-        let removed_participant = participant.is_some();
-        if let Some(participant) = participant
-            && let Err(error) = self.media.leave(participant.peer_id).await
-        {
-            tracing::warn!(%error, peer_id = participant.peer_id, "call peer removal failed");
+        for peer_id in gone.peer_ids {
+            if let Err(error) = self.media.leave(peer_id).await {
+                tracing::warn!(%error, peer_id, "call peer removal failed");
+            }
         }
 
-        self.push_ended(&call, &[user_id], EndReason::Hangup).await;
+        self.push_ended(&call, &gone.user_ids, EndReason::Hangup)
+            .await;
         self.end_if(call.id, EndReason::Hangup, |c| {
             c.member_ids.len() < 2
                 || (still_ringing(c) && !c.member_ids.contains(&c.caller_id))
-                || (removed_participant && c.state == CallState::Active && c.participants.len() < 2)
+                || (gone.left_call && c.state == CallState::Active && c.people_in_call() < 2)
         })
         .await;
         self.push_updated(&call).await;
@@ -432,8 +510,8 @@ impl CallService {
         for peer_id in peers {
             let _ = self.media.leave(peer_id).await;
         }
-        let alone = call.state == CallState::Active && call.participant_user_ids().len() < 2;
-        if call.participants.is_empty() || alone {
+        let people = call.people_in_call();
+        if people == 0 || (call.state == CallState::Active && people < 2) {
             self.end(call_id, EndReason::Hangup).await;
         } else {
             self.push_updated(&call).await;
@@ -454,7 +532,7 @@ impl CallService {
         }
         let _ = self.media.route(call_id, u64::MAX, None).await;
         tracing::info!(call.id = call_id, ?reason, "call ended");
-        self.push_ended(&call, &call.member_ids, reason).await;
+        self.push_ended(&call, &call.audience(), reason).await;
     }
 
     async fn push_ended(&self, call: &Call, user_ids: &[i64], reason: EndReason) {
@@ -505,8 +583,11 @@ impl CallService {
         let call = self
             .store
             .get(call_id)
-            .filter(|c| c.member_ids.contains(&me))
+            .filter(|c| c.can_enter(me))
             .ok_or_else(not_found)?;
+        if call.is_guest(me) {
+            return Ok(call);
+        }
         let conversation = self
             .conversations
             .get(call.conversation_id)
@@ -533,7 +614,7 @@ impl CallService {
         let payload = Payload::CallUpdated(v1::CallUpdated {
             call: Some((&call).into()),
         });
-        self.push(&call.member_ids, payload).await;
+        self.push(&call.audience(), payload).await;
     }
 
     async fn push(&self, user_ids: &[i64], payload: Payload) {
@@ -550,6 +631,18 @@ fn already_in() -> ApiError {
         "already_in_call",
         "you're already in this call on another device",
     )
+}
+
+fn guest_error(e: GuestError) -> ApiError {
+    match e {
+        GuestError::NotJoined => {
+            ApiError::bad_request("not_joined", "this connection is not in the call")
+        }
+        GuestError::TooMany => ApiError::conflict(
+            "too_many_bots_in_call",
+            format!("A call can have up to {MAX_GUESTS} bots"),
+        ),
+    }
 }
 
 fn p2p_error(e: P2pError) -> ApiError {
@@ -708,6 +801,7 @@ mod tests {
             caller_id: ALICE,
             state: CallState::Ringing,
             member_ids: vec![ALICE, BOB],
+            guests: Vec::new(),
             participants: Vec::new(),
             control: None,
             watch: None,
@@ -1538,6 +1632,129 @@ mod tests {
         assert!(call.p2p.is_some());
         call.participants[1].peer_id += 100;
         call.settle();
+        assert_eq!(call.p2p, None);
+    }
+
+    const BOT: i64 = 50;
+
+    async fn joined_group_with_bot() -> (Arc<CallService>, Arc<FakeEvents>, Arc<FakeMedia>, i64) {
+        let (svc, events, media) = setup_with_members(vec![ALICE, BOB, EVE]);
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        for user in [ALICE, BOB] {
+            svc.join(user, user, user as u64, id, "offer".into())
+                .await
+                .unwrap();
+        }
+        svc.add_bot(ALICE, ALICE as u64, id, BOT, "Botty".into())
+            .await
+            .unwrap();
+        svc.join(BOT, BOT, BOT as u64, id, "offer".into())
+            .await
+            .unwrap();
+        (svc, events, media, id)
+    }
+
+    fn code<T: std::fmt::Debug>(result: Result<T, ApiError>) -> String {
+        result.unwrap_err().describe().1.to_string()
+    }
+
+    #[tokio::test]
+    async fn an_invited_bot_joins_without_joining_the_conversation() {
+        let (svc, events, _, id) = joined_group_with_bot().await;
+        let call = svc.store.get(id).unwrap();
+        assert_eq!(call.participant_user_ids(), [ALICE, BOB, BOT]);
+        assert_eq!(call.member_ids, [ALICE, BOB, EVE]);
+        assert_eq!(pushes(&events, BOT)[0], "incoming");
+        assert_eq!(pushes(&events, BOT).last().unwrap(), "updated");
+        let uninvited = svc.join(51, 51, 51, id, "offer".into()).await;
+        assert_eq!(code(uninvited), "call_not_found");
+    }
+
+    #[tokio::test]
+    async fn only_someone_in_the_call_can_invite_or_remove_a_bot() {
+        let (svc, _, _, id) = joined_group_with_bot().await;
+        let add = |me: i64, bot: i64| svc.add_bot(me, me as u64, id, bot, "B".into());
+        assert_eq!(code(add(EVE, 51).await), "not_joined");
+        let removed = svc.remove_bot(EVE, EVE as u64, id, BOT).await;
+        assert_eq!(code(removed), "not_joined");
+        add(BOB, 51).await.unwrap();
+        add(BOB, 52).await.unwrap();
+        assert_eq!(add(BOB, 52).await.unwrap().guests.len(), 3);
+        assert_eq!(code(add(BOB, 53).await), "too_many_bots_in_call");
+    }
+
+    #[tokio::test]
+    async fn a_bot_does_not_answer_or_keep_a_call_alive() {
+        let (svc, events, media) = setup_with_members(vec![ALICE, BOB, EVE]);
+        let id = svc.start(ALICE, DM).await.unwrap().id;
+        svc.join(ALICE, 1, 1, id, "offer".into()).await.unwrap();
+        svc.add_bot(ALICE, 1, id, BOT, "Botty".into())
+            .await
+            .unwrap();
+        let (call, _) = svc.join(BOT, 50, 50, id, "offer".into()).await.unwrap();
+        assert_eq!(call.state, CallState::Ringing);
+        svc.join(BOB, 2, 2, id, "offer".into()).await.unwrap();
+        svc.connection_closed(2).await;
+        assert!(svc.store.get(id).is_none());
+        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+        assert!(media.left.lock().unwrap().contains(&2));
+    }
+
+    #[tokio::test]
+    async fn a_removed_or_leaving_bot_loses_its_invite() {
+        let (svc, events, media, id) = joined_group_with_bot().await;
+        svc.remove_bot(BOB, BOB as u64, id, BOT).await.unwrap();
+        assert_eq!(*media.left.lock().unwrap(), [3]);
+        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+        let back = svc.join(BOT, BOT, BOT as u64, id, "offer".into()).await;
+        assert_eq!(code(back), "call_not_found");
+
+        let (svc, _, _, id) = joined_group_with_bot().await;
+        let call = svc.leave(BOT, BOT as u64, id).await.unwrap();
+        assert!(call.guests.is_empty());
+        assert_eq!(call.participant_user_ids(), [ALICE, BOB]);
+    }
+
+    #[tokio::test]
+    async fn a_bot_can_come_back_after_losing_its_connection() {
+        let (svc, events, _, id) = joined_group_with_bot().await;
+        svc.connection_closed(BOT as u64).await;
+        svc.repeat_invites(BOT).await;
+        assert_eq!(pushes(&events, BOT).last().unwrap(), "incoming");
+        assert_eq!(
+            svc.store.get(id).unwrap().participant_user_ids(),
+            [ALICE, BOB]
+        );
+        svc.join(BOT, BOT, 51, id, "offer".into()).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn a_bot_leaves_with_the_group_member_who_added_it() {
+        let (svc, events, media, id) = joined_group_with_bot().await;
+        svc.join(EVE, EVE, EVE as u64, id, "offer".into())
+            .await
+            .unwrap();
+        svc.member_left(DM, ALICE).await;
+        let call = svc.store.get(id).unwrap();
+        assert!(call.guests.is_empty());
+        assert_eq!(call.participant_user_ids(), [BOB, EVE]);
+        let mut left = media.left.lock().unwrap().clone();
+        left.sort_unstable();
+        assert_eq!(left, [1, 3]);
+        assert_eq!(pushes(&events, BOT).last().unwrap(), "ended");
+    }
+
+    #[tokio::test]
+    async fn a_bot_joining_ends_the_direct_link() {
+        let (svc, id) = joined_dm().await;
+        let request_id = ask_p2p(&svc, id).await;
+        svc.p2p(BOB, 20, id, P2pAction::Accept { request_id })
+            .await
+            .unwrap();
+        svc.add_bot(ALICE, 10, id, BOT, "Botty".into())
+            .await
+            .unwrap();
+        let (call, _) = svc.join(BOT, 50, 50, id, "offer".into()).await.unwrap();
         assert_eq!(call.p2p, None);
     }
 }

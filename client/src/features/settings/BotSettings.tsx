@@ -45,13 +45,16 @@ function NameDialog({
 }) {
   const [name, setName] = useState("");
   const trimmed = name.trim();
+  const close = () => {
+    if (!pending) onClose();
+  };
   return (
-    <Modal open title={title} onClose={onClose}>
+    <Modal open title={title} onClose={close}>
       <form
         className="space-y-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (trimmed) onSubmit(trimmed);
+          if (trimmed && !pending) onSubmit(trimmed);
         }}
       >
         <Input
@@ -63,7 +66,7 @@ function NameDialog({
         />
         <ErrorText error={error} />
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" disabled={pending} onClick={close}>
             Cancel
           </Button>
           <Button type="submit" disabled={!trimmed || pending}>
@@ -93,7 +96,7 @@ function NewKeyDialog({ issued, onClose }: { issued: IssuedBotKey; onClose: () =
         />
         <Button
           onClick={() => {
-            if (!globalThis.isSecureContext) {
+            if (!globalThis.isSecureContext || !(navigator as Partial<Navigator>).clipboard) {
               setCopy("failed");
               return;
             }

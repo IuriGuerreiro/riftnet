@@ -34,7 +34,9 @@ impl FromRequestParts<AppState> for SignedInBot {
     type Rejection = ApiError;
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
-        Ok(Self(state.bots.authenticate(bearer_token(parts)?).await?))
+        let bot = state.bots.authenticate(bearer_token(parts)?).await?;
+        state.limiter.per_minute("bot_http:bot", bot.id, 120)?;
+        Ok(Self(bot))
     }
 }
 

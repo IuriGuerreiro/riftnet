@@ -739,6 +739,11 @@ export async function sendP2p(ws: WsClient, callId: bigint, action: CallP2pActio
   }
 }
 
+export async function setCallBot(ws: WsClient, callId: bigint, botId: bigint, present: boolean) {
+  if (present) await ws.request("callAddBot", { callId, botId });
+  else await ws.request("callRemoveBot", { callId, botId });
+}
+
 export function testNetwork() {
   direct?.testNetwork();
 }

@@ -16,6 +16,16 @@ pub const SEND_MESSAGE: Rule = Rule {
     max: 10,
     window: Duration::from_secs(10),
 };
+pub const CHANNEL_MESSAGE: Rule = Rule {
+    name: "channel_message",
+    max: 60,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_HISTORY: Rule = Rule {
+    name: "channel_history",
+    max: 120,
+    window: Duration::from_secs(60),
+};
 pub const GROUP_CHANGE: Rule = Rule {
     name: "group_change",
     max: 20,
@@ -29,6 +39,11 @@ pub const P2P_SIGNAL: Rule = Rule {
 pub const CALL_WATCH: Rule = Rule {
     name: "call_watch",
     max: 90,
+    window: Duration::from_secs(60),
+};
+pub const CALL_BOT: Rule = Rule {
+    name: "call_bot",
+    max: 20,
     window: Duration::from_secs(60),
 };
 pub const FRIEND_REQUEST: Rule = Rule {

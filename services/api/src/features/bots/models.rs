@@ -20,6 +20,12 @@ pub enum AddToServer {
     NotFound,
 }
 
+pub enum InsertKey {
+    Added(KeyMetadata),
+    TooMany,
+    NotFound,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow, serde::Serialize)]
 pub struct KeyMetadata {
     #[serde(serialize_with = "crate::common::serialize_id")]

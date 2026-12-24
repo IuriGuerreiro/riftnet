@@ -828,7 +828,6 @@ footer .brand {
   }
   .menu {
     display: block;
-    order: 1;
     margin-left: 12px;
     font-size: 17px;
   }

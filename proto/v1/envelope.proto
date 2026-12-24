@@ -87,6 +87,8 @@ message Envelope {
     CallWatch call_watch = 107;
     CallP2p call_p2p = 108;
     CallP2pSignal call_p2p_signal = 109;
+    CallAddBot call_add_bot = 110;
+    CallRemoveBot call_remove_bot = 111;
     CallResult call_result = 120;
     CallJoined call_joined = 121;
     CallIncoming call_incoming = 130;
@@ -106,7 +108,8 @@ message Error {
 }
 
 // Bots send their API key (rift_bot_...) as the token. They can only ping, send
-// channel messages and read channel history; the rest gets "not_for_bots".
+// channel messages, read channel history, and join or leave a call they were
+// invited to; the rest gets "not_for_bots".
 message Authenticate {
   string access_token = 1;
 }
