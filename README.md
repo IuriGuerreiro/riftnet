@@ -21,6 +21,7 @@ services/         Backend binaries
   api/            HTTP + WebSocket server (accounts, friends, DMs, servers, signaling)
   media/          Rust WebRTC SFU (forwards call audio, screen video, and data channels)
 libs/             Shared Rust crates
+  client-shared/  TypeScript shared by the desktop/web client and the mobile app
   client-core/    Reserved for future SDK work (currently a minimal ping encoder)
   common/         Snowflake IDs, NATS helpers, OpenTelemetry tracing setup
   protocol/       Rust types generated from proto/
