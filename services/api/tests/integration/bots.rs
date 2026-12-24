@@ -202,6 +202,10 @@ fn channel_text(want: &'static str) -> impl FnMut(&Payload) -> Option<v1::Channe
     }
 }
 
+fn updated(payload: &Payload) -> Option<()> {
+    matches!(payload, Payload::ServerUpdated(_)).then_some(())
+}
+
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
 async fn a_bot_chats_in_a_server_it_was_added_to() {
@@ -213,13 +217,14 @@ async fn a_bot_chats_in_a_server_it_was_added_to() {
     let mut bot_ws = Client::connect(&bot).await;
 
     let outside = bot_ws.request(send_to(channel_id, "too early")).await;
-    assert_eq!(error_code(&outside), "not_found");
+    assert_eq!(error_code(&outside), "channel_not_found");
 
     let membership = format!("/bots/{}/servers/{server_id}", bot.id);
     for _ in 0..2 {
         let added = http.put(&owner, &membership).send().await.unwrap();
         assert_eq!(added.status(), StatusCode::NO_CONTENT);
     }
+    owner_ws.push(updated).await;
 
     let servers: Value = http
         .get(&bot, "/bot/servers")
@@ -254,7 +259,7 @@ async fn a_bot_chats_in_a_server_it_was_added_to() {
     let removed = http.delete(&owner, &membership).send().await.unwrap();
     assert_eq!(removed.status(), StatusCode::NO_CONTENT);
     let gone = bot_ws.request(send_to(channel_id, "still here?")).await;
-    assert_eq!(error_code(&gone), "not_found");
+    assert_eq!(error_code(&gone), "channel_not_found");
 
     let revoked = http
         .delete(&owner, &format!("/bots/{}/keys/{key_id}", bot.id))

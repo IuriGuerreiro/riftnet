@@ -27,6 +27,7 @@ This page logs the major technical and product choices behind Riftnet so contrib
 | 2026-12-05 | Email over SMTP with 6-digit codes for verification and password reset | Provider-agnostic; codes work in the desktop app without deep links | [identity-auth](architecture/identity-auth.md) |
 | 2026-12-06 | Replace Tauri with Electron; keep Rust as a Node addon (`client/native`) for Share Play and push-to-talk | WebKitGTK WebRTC was unreliable on Linux; Chromium gives one WebRTC engine across Windows and Linux | [tech-stack](architecture/tech-stack.md) |
 | 2026-12-18 | Google login (no GitHub, no Apple for now): system browser; desktop catches the redirect on `127.0.0.1` (RFC 8252), web on `/auth/callback`; one-time code + PKCE swap for our tokens. Auto-link only verified-to-verified emails | No deep links or installer changes; standard native-app flow; blocks pre-registration takeover | [identity-auth](architecture/identity-auth.md) |
+| 2026-12-20 | Server roles add permissions up; each channel lists which roles can see and post, with no per-channel deny rules | Much easier to understand than allow/deny grids, and covers private and read-only channels | [servers](features/servers.md#roles) |
 
 ## Open questions
 
@@ -34,7 +35,7 @@ This page logs the major technical and product choices behind Riftnet so contrib
 
 - [ ] Peer-to-peer call transport (trusted direct mode + TURN fallback)
 - [ ] Higher frame rate screen sharing and user-selectable resolution/FPS controls
-- [ ] Server voice channels and role-based permissions
+- [ ] Server voice channels
 - [ ] OS keychain storage for desktop auth tokens (currently `localStorage`)
 - [ ] Production observability backend (self-hosted SigNoz vs Grafana stack) and trace sampling
 - [ ] Standalone / self-hosted community nodes and hub-to-node trust

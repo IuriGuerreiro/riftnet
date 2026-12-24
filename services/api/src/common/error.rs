@@ -11,8 +11,12 @@ pub enum ApiError {
     Unauthorized(&'static str),
     #[error("{message}")]
     Conflict { code: &'static str, message: String },
+    #[error("{message}")]
+    Forbidden { code: &'static str, message: String },
     #[error("not found")]
     NotFound,
+    #[error("{message}")]
+    Missing { code: &'static str, message: String },
     #[error("too many requests")]
     TooManyRequests,
     #[error("rate limited")]
@@ -31,6 +35,20 @@ impl ApiError {
 
     pub fn conversation_not_found() -> Self {
         Self::bad_request("conversation_not_found", "conversation not found")
+    }
+
+    pub fn forbidden(code: &'static str, message: impl Into<String>) -> Self {
+        Self::Forbidden {
+            code,
+            message: message.into(),
+        }
+    }
+
+    pub fn missing(code: &'static str, message: impl Into<String>) -> Self {
+        Self::Missing {
+            code,
+            message: message.into(),
+        }
     }
 
     pub fn conflict(code: &'static str, message: impl Into<String>) -> Self {
@@ -56,6 +74,8 @@ impl ApiError {
             Self::BadRequest { code, message } => (StatusCode::BAD_REQUEST, *code, message.clone()),
             Self::Unauthorized(code) => (StatusCode::UNAUTHORIZED, *code, "unauthorized".into()),
             Self::Conflict { code, message } => (StatusCode::CONFLICT, *code, message.clone()),
+            Self::Forbidden { code, message } => (StatusCode::FORBIDDEN, *code, message.clone()),
+            Self::Missing { code, message } => (StatusCode::NOT_FOUND, *code, message.clone()),
             Self::NotFound => (StatusCode::NOT_FOUND, "not_found", "not found".into()),
             Self::TooManyRequests => (
                 StatusCode::TOO_MANY_REQUESTS,

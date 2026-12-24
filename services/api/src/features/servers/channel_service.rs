@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use super::models::Author;
 use super::repository::PgServerRepo;
+use super::service::channel_not_found;
 use crate::features::messages::repository::ChannelMessageRepo;
 use common::snowflake::{Snowflake, timestamp_ms};
 use protocol::v1::{self, envelope::Payload};
@@ -40,11 +41,11 @@ impl ChannelMessageService {
         user_id: i64,
         req: v1::GetChannelHistory,
     ) -> Result<v1::ChannelHistory, ApiError> {
-        let channel_id = i64::try_from(req.channel_id).map_err(|_| ApiError::NotFound)?;
+        let channel_id = i64::try_from(req.channel_id).map_err(|_| channel_not_found())?;
         self.servers
-            .member_server(user_id, channel_id)
+            .channel_grant(user_id, channel_id)
             .await?
-            .ok_or(ApiError::NotFound)?;
+            .ok_or_else(channel_not_found)?;
         let before_id = match req.before_id {
             0 => None,
             id => Some(
@@ -89,12 +90,18 @@ impl ChannelMessageService {
         user_id: i64,
         req: v1::SendChannelMessage,
     ) -> Result<v1::ChannelMessage, ApiError> {
-        let channel_id = i64::try_from(req.channel_id).map_err(|_| ApiError::NotFound)?;
-        let server_id = self
+        let channel_id = i64::try_from(req.channel_id).map_err(|_| channel_not_found())?;
+        let grant = self
             .servers
-            .member_server(user_id, channel_id)
+            .channel_grant(user_id, channel_id)
             .await?
-            .ok_or(ApiError::NotFound)?;
+            .ok_or_else(channel_not_found)?;
+        if !grant.can_post {
+            return Err(ApiError::forbidden(
+                "channel_read_only",
+                "You can read this channel but not post in it",
+            ));
+        }
         let text = req.text.trim();
         if text.is_empty() || text.len() > MAX_CONTENT_BYTES {
             return Err(ApiError::bad_request(
@@ -139,16 +146,16 @@ impl ChannelMessageService {
         }
 
         let message = to_channel_message(message, &authors);
-        if let Err(error) = self.publish(server_id, &message).await {
+        if let Err(error) = self.publish(channel_id, &message).await {
             tracing::warn!(%error, channel.id = channel_id, "channel message live delivery failed");
         }
         Ok(message)
     }
 
-    async fn publish(&self, server_id: i64, message: &v1::ChannelMessage) -> anyhow::Result<()> {
-        let members = self.servers.member_ids(server_id).await?;
+    async fn publish(&self, channel_id: i64, message: &v1::ChannelMessage) -> anyhow::Result<()> {
+        let viewers = self.servers.channel_viewer_ids(channel_id).await?;
         let payload = Payload::ChannelMessage(message.clone());
-        self.events.push(&members, payload).await
+        self.events.push(&viewers, payload).await
     }
 }
 

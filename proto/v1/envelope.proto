@@ -74,6 +74,7 @@ message Envelope {
     ChannelMessage channel_message = 74;
     ServerRemoved server_removed = 75;
     BlockUpdated block_updated = 77;
+    ServerUpdated server_updated = 78;
 
     // calls: field numbers 100-139 are reserved for them
     CallStart call_start = 100;
@@ -118,5 +119,10 @@ message AuthOk {
 }
 
 message ServerRemoved {
+  uint64 server_id = 1;
+}
+
+// The server's name, channels, roles or members changed. Refetch what you show.
+message ServerUpdated {
   uint64 server_id = 1;
 }

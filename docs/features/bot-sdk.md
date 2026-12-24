@@ -60,7 +60,7 @@ To test against your own Riftnet server, also set `RIFTNET_API_URL`, like `http:
 | `send(channelId, text)`         | Sends a message. If the connection drops, it tries again, and Riftnet still posts it only once. |
 | `history(channelId, beforeId?)` | Up to 50 messages, newest first. For older ones, pass the last message's `id` as `beforeId`. |
 | `servers()`                     | The servers the bot is in.                                            |
-| `channels(serverId)`            | The channels in one server.                                           |
+| `channels(serverId)`            | The channels the bot can see in one server.                           |
 
 A server and a channel are both `{ id, name }`. A message has:
 
@@ -169,7 +169,9 @@ Failed calls throw a `RiftnetError` with a `code` and a `message`:
 | `stopped`         | The bot isn't running. Call `start()` before `send` or `history` |
 | `invalid_id`      | An ID isn't a number in a string, like `"123"`. Names don't work, use the ID |
 | `invalid_message` | The text is empty or over 8192 bytes. The SDK checks this before sending |
-| `not_found`       | No such channel or server, or the bot isn't in it              |
+| `not_found`       | No such server, or the bot isn't in it                         |
+| `channel_not_found` | No such channel, or the bot can't see it                     |
+| `channel_read_only` | The bot can read this channel but not post in it             |
 | `bad_cursor`      | `history` got a `beforeId` Riftnet can't use                   |
 | `rate_limited`    | Sending too fast. `send` and `history` wait and try again, so you only see this if the wait would run past 23 hours |
 | `timeout`         | Riftnet took over 15 seconds to answer. `send` and `history` try 5 times first |

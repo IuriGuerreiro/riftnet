@@ -7,7 +7,7 @@ use super::models::{Bot, KeyMetadata};
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::{AuthUser, bearer_token};
-use crate::features::servers::models::{Server, ServerMembership};
+use crate::features::servers::models::{Channel, ServerMembership};
 
 #[derive(serde::Deserialize)]
 pub struct NameInput {
@@ -96,6 +96,7 @@ pub async fn add_to_server(
 ) -> Result<StatusCode, ApiError> {
     state.limiter.per_minute("bot_server:user", owner, 30)?;
     state.bots.add_to_server(owner, bot_id, server_id).await?;
+    state.servers.notify_updated(server_id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -134,6 +135,6 @@ pub async fn my_channels(
     SignedInBot(bot): SignedInBot,
     State(state): State<AppState>,
     Path(server_id): Path<i64>,
-) -> Result<Json<Vec<Server>>, ApiError> {
+) -> Result<Json<Vec<Channel>>, ApiError> {
     Ok(Json(state.servers.list_channels(bot.id, server_id).await?))
 }

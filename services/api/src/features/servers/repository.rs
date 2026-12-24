@@ -1,12 +1,39 @@
 use std::collections::HashMap;
 
-use sqlx::PgPool;
+use sqlx::{PgExecutor, PgPool};
 
+use super::edit::ServerEdit;
 use super::models::{
-    Author, ChannelWrite, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
+    Author, Channel, ChannelGrant, JoinOutcome, LeaveOutcome, Role, Server, ServerMember,
+    ServerMembership,
 };
+use super::permissions::{Permissions, Standing};
 use crate::common::error::RepoError;
 use crate::sql;
+
+pub(super) const STANDING: &str =
+    "SELECT m.role = 'owner', COALESCE(bit_or(r.permissions), 0), COALESCE(max(r.position), 0)
+     FROM server_members m
+     LEFT JOIN server_member_grants g ON g.server_id = m.server_id AND g.user_id = m.user_id
+     LEFT JOIN server_roles r ON r.server_id = g.server_id AND r.id = g.role_id
+     WHERE m.server_id = $1 AND m.user_id = $2 GROUP BY m.role";
+
+pub(super) async fn visible_channels(
+    db: impl PgExecutor<'_>,
+    server_id: i64,
+    user_id: i64,
+    channel_id: Option<i64>,
+) -> Result<Vec<Channel>, RepoError> {
+    let sql = "SELECT c.id, c.name, bool_or(g.can_post) AS can_post,
+             ARRAY(SELECT a.role_id FROM server_channel_access a
+                   WHERE a.channel_id = c.id ORDER BY a.role_id) AS view_role_ids,
+             ARRAY(SELECT a.role_id FROM server_channel_access a
+                   WHERE a.channel_id = c.id AND a.can_post ORDER BY a.role_id) AS post_role_ids
+         FROM server_channel_grants g JOIN server_channels c ON c.id = g.channel_id
+         WHERE g.server_id = $1 AND g.user_id = $2 AND ($3::bigint IS NULL OR g.channel_id = $3)
+         GROUP BY c.id ORDER BY c.id";
+    sql!(db, all, sql, server_id, user_id, channel_id)
+}
 
 pub struct PgServerRepo {
     pool: PgPool,
@@ -17,66 +44,51 @@ impl PgServerRepo {
         Self { pool }
     }
 
-    pub async fn ban_member(
+    pub async fn edit(
         &self,
-        owner_id: i64,
         server_id: i64,
         user_id: i64,
-    ) -> Result<bool, RepoError> {
+    ) -> Result<Option<(ServerEdit, Standing)>, RepoError> {
         let mut tx = self.pool.begin().await?;
+        // INVARIANT: this lock serializes management, so a permission check holds until commit.
         let sql = "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
-             WHERE s.id = $1 AND m.user_id = $2 AND m.role = 'owner'
-             FOR NO KEY UPDATE OF s FOR SHARE OF m";
-        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, owner_id)?;
-        if owner.is_none() {
-            return Ok(false);
+             WHERE s.id = $1 AND m.user_id = $2 FOR NO KEY UPDATE OF s FOR SHARE OF m";
+        let member: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, user_id)?;
+        if member.is_none() {
+            return Ok(None);
         }
-        let sql = "INSERT INTO server_bans (server_id, user_id)
-             SELECT $1, id FROM users WHERE id = $2 AND id <> $3
-             ON CONFLICT DO NOTHING";
-        sql!(&mut *tx, exec, sql, server_id, user_id, owner_id)?;
-        let sql =
-            "DELETE FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'member'";
-        sql!(&mut *tx, exec, sql, server_id, user_id)?;
-        tx.commit().await?;
-        Ok(true)
+        let mut edit = ServerEdit { tx, server_id };
+        let standing = edit.standing(user_id).await?;
+        Ok(standing.map(|standing| (edit, standing)))
     }
 
-    pub async fn unban_member(
+    pub async fn standing(
         &self,
-        owner_id: i64,
         server_id: i64,
         user_id: i64,
-    ) -> Result<bool, RepoError> {
-        let sql = "WITH owner AS (
-                SELECT server_id FROM server_members
-                WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE
-             ), unbanned AS (
-                DELETE FROM server_bans WHERE server_id IN (SELECT server_id FROM owner) AND user_id = $3
-             ) SELECT server_id FROM owner";
-        let owner: Option<i64> = sql!(&self.pool, scalar_opt, sql, server_id, owner_id, user_id)?;
-        Ok(owner.is_some())
+    ) -> Result<Option<Standing>, RepoError> {
+        let row: Option<(bool, Permissions, i32)> =
+            sql!(&self.pool, opt, STANDING, server_id, user_id)?;
+        Ok(row.map(|(owner, permissions, rank)| Standing::new(owner, permissions, rank)))
+    }
+
+    pub async fn roles(&self, server_id: i64) -> Result<Vec<Role>, RepoError> {
+        let sql = "SELECT id, kind, name, color, permissions, position FROM server_roles
+             WHERE server_id = $1 ORDER BY position DESC";
+        sql!(&self.pool, all, sql, server_id)
     }
 
     pub async fn list_bans(
         &self,
-        owner_id: i64,
         server_id: i64,
         after_id: i64,
-    ) -> Result<Option<Vec<ServerMember>>, RepoError> {
-        let mut tx = self.pool.begin().await?;
-        let sql = "SELECT server_id FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE";
-        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, owner_id)?;
-        if owner.is_none() {
-            return Ok(None);
-        }
+    ) -> Result<Vec<ServerMember>, RepoError> {
         let sql =
             "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
-             false AS is_owner FROM server_bans b JOIN users u ON u.id = b.user_id
+             false AS is_owner, '{}'::bigint[] AS role_ids
+             FROM server_bans b JOIN users u ON u.id = b.user_id
              WHERE b.server_id = $1 AND b.user_id > $2 ORDER BY b.user_id LIMIT 101";
-        let rows = sql!(&mut *tx, all, sql, server_id, after_id)?;
-        tx.commit().await?;
-        Ok(Some(rows))
+        sql!(&self.pool, all, sql, server_id, after_id)
     }
 
     pub async fn leave(&self, user_id: i64, server_id: i64) -> Result<LeaveOutcome, RepoError> {
@@ -95,51 +107,6 @@ impl PgServerRepo {
         })
     }
 
-    pub async fn create_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<ChannelWrite, RepoError> {
-        let mut tx = self.pool.begin().await?;
-        let sql = "SELECT s.id FROM servers s JOIN server_members m ON m.server_id = s.id
-             WHERE s.id = $1 AND m.user_id = $2 AND m.role = 'owner'
-             FOR UPDATE OF s FOR SHARE OF m";
-        let owner: Option<i64> = sql!(&mut *tx, scalar_opt, sql, server_id, user_id)?;
-        if owner.is_none() {
-            return Ok(ChannelWrite::NotFound);
-        }
-        let sql = "SELECT count(*) FROM server_channels WHERE server_id = $1";
-        let count: i64 = sql!(&mut *tx, scalar, sql, server_id)?;
-        if count >= 100 {
-            return Ok(ChannelWrite::LimitReached);
-        }
-        let sql = "INSERT INTO server_channels (id, server_id, name) VALUES ($1, $2, $3)";
-        sql!(&mut *tx, exec, sql, channel_id, server_id, name)?;
-        tx.commit().await?;
-        Ok(ChannelWrite::Saved(Server {
-            id: channel_id,
-            name: name.into(),
-        }))
-    }
-
-    pub async fn rename_channel(
-        &self,
-        user_id: i64,
-        server_id: i64,
-        channel_id: i64,
-        name: &str,
-    ) -> Result<Option<Server>, RepoError> {
-        let sql = "WITH owner AS (
-                SELECT server_id FROM server_members WHERE server_id = $1 AND user_id = $2 AND role = 'owner' FOR SHARE
-             ) UPDATE server_channels SET name = $4
-             WHERE id = $3 AND server_id IN (SELECT server_id FROM owner) RETURNING id, name";
-        let row: Option<(i64, String)> =
-            sql!(&self.pool, opt, sql, server_id, user_id, channel_id, name)?;
-        Ok(row.map(|(id, name)| Server { id, name }))
-    }
-
     pub async fn list_members(
         &self,
         user_id: i64,
@@ -155,7 +122,9 @@ impl PgServerRepo {
         }
         let sql =
             "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
-             m.role = 'owner' AS is_owner
+             m.role = 'owner' AS is_owner,
+             ARRAY(SELECT r.role_id FROM server_member_roles r WHERE r.server_id = m.server_id
+                   AND r.user_id = m.user_id ORDER BY r.role_id) AS role_ids
              FROM server_members m JOIN users u ON u.id = m.user_id
              WHERE m.server_id = $1 AND m.user_id > $2 ORDER BY m.user_id LIMIT 101";
         let rows = sql!(&mut *tx, all, sql, server_id, after_id)?;
@@ -168,6 +137,7 @@ impl PgServerRepo {
         user_id: i64,
         server_id: i64,
         channel_id: i64,
+        admin_role_id: i64,
         name: &str,
     ) -> Result<(), RepoError> {
         let mut transaction = self.pool.begin().await.map_err(RepoError::from)?;
@@ -184,86 +154,63 @@ impl PgServerRepo {
             server_id,
             "general"
         )?;
+        let sql = "INSERT INTO server_roles (id, server_id, kind, name, permissions, position)
+             VALUES ($1, $1, 'everyone', 'Everyone', 0, 0), ($2, $1, 'admin', 'Admin', $3, 1000)";
+        sql!(
+            &mut *transaction,
+            exec,
+            sql,
+            server_id,
+            admin_role_id,
+            Permissions::ALL
+        )?;
+        let sql = "INSERT INTO server_channel_access (server_id, channel_id, role_id, can_post)
+             VALUES ($1, $2, $1, TRUE)";
+        sql!(&mut *transaction, exec, sql, server_id, channel_id)?;
         transaction.commit().await.map_err(RepoError::from)?;
 
         Ok(())
     }
 
     pub async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
-        let servers = sqlx::query_as::<_, (i64, String, bool)>(
-            "SELECT s.id, s.name, m.role = 'owner'
+        let sql = "SELECT s.id, s.name, m.role = 'owner', COALESCE(bit_or(r.permissions), 0),
+                 COALESCE(max(r.position), 0)
              FROM server_members m JOIN servers s ON s.id = m.server_id
-             WHERE m.user_id = $1 ORDER BY s.id",
-        )
-        .bind(user_id)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(servers
+             LEFT JOIN server_member_grants g ON g.server_id = m.server_id AND g.user_id = m.user_id
+             LEFT JOIN server_roles r ON r.server_id = g.server_id AND r.id = g.role_id
+             WHERE m.user_id = $1 GROUP BY s.id, m.role ORDER BY s.id";
+        let rows: Vec<(i64, String, bool, Permissions, i32)> = sql!(&self.pool, all, sql, user_id)?;
+        Ok(rows
             .into_iter()
-            .map(|(id, name, is_owner)| ServerMembership {
-                server: Server { id, name },
-                is_owner,
+            .map(|(id, name, owner, permissions, rank)| {
+                let standing = Standing::new(owner, permissions, rank);
+                ServerMembership {
+                    server: Server { id, name },
+                    is_owner: standing.is_owner,
+                    permissions: standing.permissions,
+                    rank: standing.rank,
+                }
             })
             .collect())
     }
 
-    pub async fn list_channels(
-        &self,
-        user_id: i64,
-        server_id: i64,
-    ) -> Result<Option<Vec<Server>>, RepoError> {
-        let rows = sqlx::query_as::<_, (Option<i64>, Option<String>)>(
-            "SELECT c.id, c.name
-             FROM server_members m LEFT JOIN server_channels c ON c.server_id = m.server_id
-             WHERE m.user_id = $1 AND m.server_id = $2 ORDER BY c.id",
-        )
-        .bind(user_id)
-        .bind(server_id)
-        .fetch_all(&self.pool)
-        .await
-        .map_err(RepoError::from)?;
-        if rows.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(
-            rows.into_iter()
-                .filter_map(|(id, name)| {
-                    Some(Server {
-                        id: id?,
-                        name: name?,
-                    })
-                })
-                .collect(),
-        ))
+    pub async fn channels(&self, server_id: i64, user_id: i64) -> Result<Vec<Channel>, RepoError> {
+        visible_channels(&self.pool, server_id, user_id, None).await
     }
 
-    pub async fn invite(
+    pub async fn channel_grant(
         &self,
         user_id: i64,
-        server_id: i64,
-        candidate: &str,
-    ) -> Result<Option<String>, RepoError> {
-        let sql = "INSERT INTO server_invites (server_id, token)
-             SELECT server_id, $3 FROM server_members
-             WHERE server_id = $1 AND user_id = $2 AND role = 'owner'
-             FOR SHARE
-             ON CONFLICT (server_id) DO UPDATE SET token = server_invites.token
-             RETURNING token";
-        let token = sql!(&self.pool, scalar_opt, sql, server_id, user_id, candidate)?;
-        Ok(token)
+        channel_id: i64,
+    ) -> Result<Option<ChannelGrant>, RepoError> {
+        let sql = "SELECT server_id, bool_or(can_post) AS can_post FROM server_channel_grants
+             WHERE channel_id = $1 AND user_id = $2 GROUP BY server_id";
+        sql!(&self.pool, opt, sql, channel_id, user_id)
     }
 
-    pub async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<bool, RepoError> {
-        let sql = "WITH owner AS (
-                 SELECT server_id FROM server_members
-                 WHERE server_id = $1 AND user_id = $2 AND role = 'owner'
-                 FOR SHARE
-             ), revoked AS (
-                 DELETE FROM server_invites WHERE server_id IN (SELECT server_id FROM owner)
-             )
-             SELECT server_id FROM owner";
-        let owner: Option<i64> = sql!(&self.pool, scalar_opt, sql, server_id, user_id)?;
-        Ok(owner.is_some())
+    pub async fn channel_viewer_ids(&self, channel_id: i64) -> Result<Vec<i64>, RepoError> {
+        let sql = "SELECT DISTINCT user_id FROM server_channel_grants WHERE channel_id = $1";
+        sql!(&self.pool, scalar_all, sql, channel_id)
     }
 
     pub async fn join(&self, user_id: i64, token: &str) -> Result<JoinOutcome, RepoError> {
@@ -288,16 +235,7 @@ impl PgServerRepo {
             name,
         }))
     }
-    pub async fn member_server(
-        &self,
-        user_id: i64,
-        channel_id: i64,
-    ) -> Result<Option<i64>, RepoError> {
-        let sql = "SELECT c.server_id FROM server_channels c
-             JOIN server_members m ON m.server_id = c.server_id
-             WHERE c.id = $1 AND m.user_id = $2";
-        sql!(&self.pool, scalar_opt, sql, channel_id, user_id)
-    }
+
     pub async fn authors(&self, ids: &[i64]) -> Result<HashMap<i64, Author>, RepoError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
@@ -307,6 +245,7 @@ impl PgServerRepo {
         let authors: Vec<Author> = sql!(&self.pool, all, sql, ids)?;
         Ok(authors.into_iter().map(|a| (a.id, a)).collect())
     }
+
     pub async fn member_ids(&self, server_id: i64) -> Result<Vec<i64>, RepoError> {
         let sql = "SELECT user_id FROM server_members WHERE server_id = $1";
         sql!(&self.pool, scalar_all, sql, server_id)
@@ -359,7 +298,7 @@ mod tests {
         }
         .await;
         pool.close().await;
-        sqlx::query(&format!("DROP DATABASE {database}"))
+        sqlx::query(&format!("DROP DATABASE {database} WITH (FORCE)"))
             .execute(&admin)
             .await
             .unwrap();
@@ -371,8 +310,8 @@ mod tests {
         sqlx::query("INSERT INTO users (id, legacy_identity_id, username) VALUES (1, 'owner', 'owner'), (2, 'member', 'member'), (3, 'outsider', 'outsider')")
             .execute(&pool).await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
-        repo.create(1, 10, 11, "First").await?;
-        repo.create(3, 20, 21, "Other").await?;
+        repo.create(1, 10, 11, 12, "First").await?;
+        repo.create(3, 20, 21, 22, "Other").await?;
         sqlx::query("INSERT INTO server_members VALUES (10, 2, 'member')")
             .execute(&pool)
             .await?;
@@ -381,35 +320,41 @@ mod tests {
             Arc::new(Snowflake::new(999)),
             Arc::new(NoEvents),
         );
-        let channel = service.create_channel(1, 10, "  planning  ").await?;
+        let channel = service.create_channel(1, 10, "  planning  ", None).await?;
         assert_eq!(channel.name, "planning");
         assert!(matches!(
-            service.create_channel(2, 10, "denied").await,
-            Err(crate::common::error::ApiError::NotFound)
+            service.create_channel(2, 10, "denied", None).await,
+            Err(crate::common::error::ApiError::Forbidden { .. })
         ));
         assert!(matches!(
-            service.rename_channel(2, 10, channel.id, "denied").await,
-            Err(crate::common::error::ApiError::NotFound)
+            service
+                .update_channel(2, 10, channel.id, "denied", None)
+                .await,
+            Err(crate::common::error::ApiError::Forbidden { .. })
         ));
         assert!(matches!(
-            service.rename_channel(1, 10, 21, "cross-server").await,
-            Err(crate::common::error::ApiError::NotFound)
+            service
+                .update_channel(1, 10, 21, "cross-server", None)
+                .await,
+            Err(crate::common::error::ApiError::Missing { .. })
         ));
-        let renamed = service.rename_channel(1, 10, channel.id, "roadmap").await?;
+        let renamed = service
+            .update_channel(1, 10, channel.id, "roadmap", None)
+            .await?;
         assert_eq!(renamed.name, "roadmap");
         assert!(matches!(
-            service.create_channel(1, 10, "roadmap").await,
+            service.create_channel(1, 10, "roadmap", None).await,
             Err(crate::common::error::ApiError::Conflict {
                 code: "channel_name_taken",
                 ..
             })
         ));
         for name in ["".into(), " ".into(), "a".repeat(101), "bad\0name".into()] {
-            assert!(service.create_channel(1, 10, &name).await.is_err());
+            assert!(service.create_channel(1, 10, &name, None).await.is_err());
         }
         assert!(
             service
-                .create_channel(1, 10, &"é".repeat(100))
+                .create_channel(1, 10, &"é".repeat(100), None)
                 .await
                 .is_ok()
         );
@@ -426,8 +371,8 @@ mod tests {
         sqlx::query("INSERT INTO server_channels (id, server_id, name) SELECT 1000 + n, 10, 'channel-' || n FROM generate_series(1, 96) n")
             .execute(&pool).await?;
         let (first, second) = tokio::join!(
-            service.create_channel(1, 10, "last-one"),
-            service.create_channel(1, 10, "last-two")
+            service.create_channel(1, 10, "last-one", None),
+            service.create_channel(1, 10, "last-two", None)
         );
         assert_eq!(usize::from(first.is_ok()) + usize::from(second.is_ok()), 1);
         let count: i64 =
@@ -437,7 +382,7 @@ mod tests {
         assert_eq!(count, 100);
         assert!(matches!(
             service.ban_member(2, 10, 1).await,
-            Err(crate::common::error::ApiError::NotFound)
+            Err(crate::common::error::ApiError::Forbidden { .. })
         ));
         assert!(matches!(
             service.ban_member(3, 10, 2).await,
@@ -459,8 +404,8 @@ mod tests {
         ));
         service.ban_member(1, 10, 2).await?;
         service.ban_member(1, 10, 2).await?;
-        assert!(repo.member_server(2, 11).await?.is_none());
-        assert!(repo.list_channels(2, 10).await?.is_none());
+        assert!(repo.channel_grant(2, 11).await?.is_none());
+        assert!(service.list_channels(2, 10).await.is_err());
         assert!(repo.list_members(2, 10, 0).await?.is_none());
         let invite = service.invite(1, 10).await?;
         assert!(matches!(
@@ -482,10 +427,10 @@ mod tests {
         service.unban_member(1, 10, 2).await?;
         service.unban_member(1, 10, 2).await?;
         service.join(2, &invite).await?;
-        assert!(repo.member_server(2, 11).await?.is_some());
+        assert!(repo.channel_grant(2, 11).await?.is_some());
         service.leave(2, 10).await?;
-        assert!(repo.member_server(2, 11).await?.is_none());
-        assert!(repo.member_server(1, 11).await?.is_some());
+        assert!(repo.channel_grant(2, 11).await?.is_none());
+        assert!(repo.channel_grant(1, 11).await?.is_some());
         service.unban_member(1, 10, 2).await?;
         let (banned, joined) =
             tokio::join!(service.ban_member(1, 10, 2), service.join(2, &invite),);
@@ -499,7 +444,7 @@ mod tests {
                 }
             ));
         }
-        assert!(repo.member_server(2, 11).await?.is_none());
+        assert!(repo.channel_grant(2, 11).await?.is_none());
         assert!(matches!(
             service.join(2, &invite).await,
             Err(crate::common::error::ApiError::Conflict {
@@ -509,6 +454,44 @@ mod tests {
         ));
         Ok(())
     }
+    #[tokio::test]
+    #[ignore = "requires local Postgres"]
+    async fn existing_servers_gain_roles_and_stay_open() {
+        with_database(verify_role_migration).await;
+    }
+
+    async fn verify_role_migration(pool: PgPool, _: &str) -> anyhow::Result<()> {
+        let roles = include_str!("../../../migrations/0019_server_roles.sql");
+        sqlx::raw_sql(
+            "DROP VIEW server_channel_grants, server_member_grants;
+             DROP TABLE server_channel_access, server_member_roles, server_roles;
+             ALTER TABLE server_channels DROP CONSTRAINT server_channels_server_id_id_key;
+             INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member');
+             INSERT INTO servers VALUES (10, 'First'), (20, 'Second'), (30, 'No channels');
+             INSERT INTO server_members VALUES (10, 1, 'owner'), (10, 2, 'member'), (20, 2, 'owner'), (30, 1, 'owner');
+             INSERT INTO server_channels VALUES (11, 10, 'general'), (12, 10, 'games'), (21, 20, 'general')",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::raw_sql(roles).execute(&pool).await?;
+        let repo = PgServerRepo::new(pool);
+        for server_id in [10, 20, 30] {
+            let names: Vec<_> = repo.roles(server_id).await?;
+            let names: Vec<_> = names.into_iter().map(|role| role.name).collect();
+            assert_eq!(names, ["Admin", "Everyone"]);
+        }
+        let channels = repo.channels(10, 2).await?;
+        assert_eq!(channels.len(), 2);
+        assert!(channels.iter().all(|channel| channel.can_post));
+        assert!(repo.channels(20, 1).await?.is_empty());
+        let standing = repo.standing(10, 2).await?.unwrap();
+        assert_eq!(
+            (standing.permissions, standing.rank),
+            (Permissions::default(), 0)
+        );
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn invite_join_waits_for_pending_ban() {
@@ -522,10 +505,15 @@ mod tests {
         .execute(&pool)
         .await?;
         let repo = Arc::new(PgServerRepo::new(pool.clone()));
-        repo.create(1, 10, 11, "Server").await?;
-        repo.invite(1, 10, "invite").await?;
+        repo.create(1, 10, 11, 12, "Server").await?;
+        let service = Arc::new(ServerService::new(
+            repo.clone(),
+            Arc::new(Snowflake::new(999)),
+            Arc::new(NoEvents),
+        ));
+        let invite = service.invite(1, 10).await?;
         assert!(matches!(
-            repo.join(2, "invite").await?,
+            repo.join(2, &invite).await?,
             JoinOutcome::Joined(_)
         ));
         let mut blocker = pool.begin().await?;
@@ -534,20 +522,20 @@ mod tests {
         )
         .execute(&mut *blocker)
         .await?;
-        let banning_repo = repo.clone();
-        let banning = tokio::spawn(async move { banning_repo.ban_member(1, 10, 2).await });
+        let banning_service = service.clone();
+        let banning = tokio::spawn(async move { banning_service.ban_member(1, 10, 2).await });
         wait_for_query_lock(&pool, database, "DELETE FROM server_members").await?;
         let joining_repo = repo.clone();
-        let joining = tokio::spawn(async move { joining_repo.join(2, "invite").await });
+        let joining = tokio::spawn(async move { joining_repo.join(2, &invite).await });
         wait_for_query_lock(&pool, database, "FROM server_invites i JOIN servers").await?;
         anyhow::ensure!(
             !joining.is_finished(),
             "invite joined before the pending ban committed"
         );
         blocker.commit().await?;
-        assert!(banning.await??);
+        banning.await??;
         assert!(matches!(joining.await??, JoinOutcome::Banned));
-        assert!(repo.member_server(2, 11).await?.is_none());
+        assert!(repo.channel_grant(2, 11).await?.is_none());
         Ok(())
     }
     async fn wait_for_query_lock(

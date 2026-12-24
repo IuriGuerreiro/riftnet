@@ -40,7 +40,7 @@ async fn denied_channel(client: &mut Client, channel_id: u64) {
             before_id: 0,
         }))
         .await;
-    assert_eq!(error_code(&history), "not_found");
+    assert_eq!(error_code(&history), "channel_not_found");
     let send = client
         .request(Payload::SendChannelMessage(v1::SendChannelMessage {
             channel_id,
@@ -48,7 +48,7 @@ async fn denied_channel(client: &mut Client, channel_id: u64) {
             nonce: "denied".into(),
         }))
         .await;
-    assert_eq!(error_code(&send), "not_found");
+    assert_eq!(error_code(&send), "channel_not_found");
 }
 
 #[tokio::test]
@@ -127,7 +127,7 @@ async fn bans_and_leave_revoke_open_connections() {
             .await
             .unwrap()
             .status(),
-        404
+        403
     );
     assert_eq!(
         http.post(&outsider, &format!("{base}/bans/{}", member.id))

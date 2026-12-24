@@ -3,84 +3,182 @@ use common::snowflake::Snowflake;
 use rand::{RngCore, rngs::OsRng};
 use std::sync::Arc;
 
+use super::edit::ServerEdit;
 use super::models::{
-    ChannelWrite, CreatedServer, JoinOutcome, LeaveOutcome, Server, ServerMember, ServerMembership,
+    Channel, ChannelAccess, CreatedServer, JoinOutcome, LeaveOutcome, Server, ServerMember,
+    ServerMembership,
 };
+use super::permissions::{Permission, Standing};
 use super::repository::PgServerRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
-use protocol::v1::{ServerRemoved, envelope::Payload};
+use crate::notify;
+use protocol::v1::{ServerRemoved, ServerUpdated, envelope::Payload};
 
 const DEFAULT_CHANNEL_NAME: &str = "general";
+const MAX_CHANNELS: i64 = 100;
 
 pub struct ServerService {
-    repo: Arc<PgServerRepo>,
-    ids: Arc<Snowflake>,
+    pub(super) repo: Arc<PgServerRepo>,
+    pub(super) ids: Arc<Snowflake>,
     events: Arc<dyn EventBus>,
 }
+
 impl ServerService {
     pub fn new(repo: Arc<PgServerRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
         Self { repo, ids, events }
     }
-    pub async fn create(&self, user_id: i64, name: &str) -> Result<CreatedServer, ApiError> {
-        let name = name.trim();
-        if !(1..=100).contains(&name.chars().count()) || name.contains('\0') {
-            return Err(ApiError::bad_request(
-                "invalid_server_name",
-                "Server name must be 1 to 100 characters and cannot contain null characters",
-            ));
-        }
 
+    pub(super) async fn edit(
+        &self,
+        user_id: i64,
+        server_id: i64,
+        needed: Permission,
+    ) -> Result<(ServerEdit, Standing), ApiError> {
+        let (edit, standing) = self
+            .repo
+            .edit(server_id, user_id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        require(&standing, needed)?;
+        Ok((edit, standing))
+    }
+
+    pub(super) async fn finish(&self, edit: ServerEdit, server_id: i64) -> Result<(), ApiError> {
+        edit.commit().await?;
+        self.notify_updated(server_id).await;
+        Ok(())
+    }
+
+    pub async fn create(&self, user_id: i64, name: &str) -> Result<CreatedServer, ApiError> {
+        let name = server_name(name)?;
         let server_id = self.ids.next_id() as i64;
         let channel_id = self.ids.next_id() as i64;
+        let admin_role_id = self.ids.next_id() as i64;
         self.repo
-            .create(user_id, server_id, channel_id, name)
+            .create(user_id, server_id, channel_id, admin_role_id, name)
             .await?;
         Ok(CreatedServer {
             server: Server {
                 id: server_id,
                 name: name.into(),
             },
-            default_channel: Server {
+            default_channel: Channel {
                 id: channel_id,
                 name: DEFAULT_CHANNEL_NAME.into(),
+                can_post: true,
+                view_role_ids: vec![server_id],
+                post_role_ids: vec![server_id],
             },
         })
     }
+
+    pub async fn rename(
+        &self,
+        user_id: i64,
+        server_id: i64,
+        name: &str,
+    ) -> Result<Server, ApiError> {
+        let name = server_name(name)?;
+        let (mut edit, _) = self
+            .edit(user_id, server_id, Permission::ManageServer)
+            .await?;
+        edit.rename_server(name).await?;
+        self.finish(edit, server_id).await?;
+        Ok(Server {
+            id: server_id,
+            name: name.into(),
+        })
+    }
+
     pub async fn create_channel(
         &self,
         user_id: i64,
         server_id: i64,
         name: &str,
-    ) -> Result<Server, ApiError> {
+        access: Option<ChannelAccess>,
+    ) -> Result<Channel, ApiError> {
         let name = channel_name(name)?;
-        match self
-            .repo
-            .create_channel(user_id, server_id, self.ids.next_id() as i64, name)
-            .await
-            .map_err(channel_error)?
-        {
-            ChannelWrite::Saved(channel) => Ok(channel),
-            ChannelWrite::NotFound => Err(ApiError::NotFound),
-            ChannelWrite::LimitReached => Err(ApiError::conflict(
+        let (mut edit, _) = self
+            .edit(user_id, server_id, Permission::ManageChannels)
+            .await?;
+        if edit.count_channels().await? >= MAX_CHANNELS {
+            return Err(ApiError::conflict(
                 "channel_limit",
                 "A server can have up to 100 text channels",
-            )),
+            ));
         }
+        let channel_id = self.ids.next_id() as i64;
+        edit.add_channel(channel_id, name)
+            .await
+            .map_err(channel_error)?;
+        let access = access.unwrap_or_else(|| ChannelAccess {
+            view_role_ids: vec![server_id],
+            post_role_ids: vec![server_id],
+        });
+        set_access(&mut edit, channel_id, &access).await?;
+        self.finish_channel(edit, user_id, server_id, channel_id)
+            .await
     }
-    pub async fn rename_channel(
+
+    pub async fn update_channel(
         &self,
         user_id: i64,
         server_id: i64,
         channel_id: i64,
         name: &str,
-    ) -> Result<Server, ApiError> {
-        self.repo
-            .rename_channel(user_id, server_id, channel_id, channel_name(name)?)
+        access: Option<ChannelAccess>,
+    ) -> Result<Channel, ApiError> {
+        let name = channel_name(name)?;
+        let (mut edit, _) = self
+            .edit(user_id, server_id, Permission::ManageChannels)
+            .await?;
+        edit.channel(user_id, channel_id)
+            .await?
+            .ok_or_else(channel_not_found)?;
+        edit.rename_channel(channel_id, name)
             .await
-            .map_err(channel_error)?
-            .ok_or(ApiError::NotFound)
+            .map_err(channel_error)?;
+        if let Some(access) = access {
+            set_access(&mut edit, channel_id, &access).await?;
+        }
+        self.finish_channel(edit, user_id, server_id, channel_id)
+            .await
     }
+
+    async fn finish_channel(
+        &self,
+        mut edit: ServerEdit,
+        user_id: i64,
+        server_id: i64,
+        channel_id: i64,
+    ) -> Result<Channel, ApiError> {
+        let channel = edit.channel(user_id, channel_id).await?.ok_or_else(|| {
+            ApiError::conflict(
+                "channel_access_lost",
+                "You'd lose access to this channel. Include one of your own roles",
+            )
+        })?;
+        self.finish(edit, server_id).await?;
+        Ok(channel)
+    }
+
+    pub async fn delete_channel(
+        &self,
+        user_id: i64,
+        server_id: i64,
+        channel_id: i64,
+    ) -> Result<(), ApiError> {
+        let (mut edit, _) = self
+            .edit(user_id, server_id, Permission::ManageChannels)
+            .await?;
+        edit.channel(user_id, channel_id)
+            .await?
+            .ok_or_else(channel_not_found)?;
+        edit.delete_channel(channel_id).await?;
+        self.finish(edit, server_id).await
+    }
+
     pub async fn list_members(
         &self,
         user_id: i64,
@@ -95,52 +193,87 @@ impl ServerService {
             .await?
             .ok_or(ApiError::NotFound)
     }
+    pub async fn kick_member(
+        &self,
+        actor_id: i64,
+        server_id: i64,
+        user_id: i64,
+    ) -> Result<(), ApiError> {
+        let (mut edit, standing) = self.edit(actor_id, server_id, Permission::Kick).await?;
+        let target = edit.standing(user_id).await?.ok_or_else(member_not_found)?;
+        require_above(&standing, &target)?;
+        edit.remove_member(user_id).await?;
+        edit.commit().await?;
+        self.notify_removed(user_id, server_id).await;
+        self.notify_updated(server_id).await;
+        Ok(())
+    }
+
     pub async fn ban_member(
         &self,
-        owner_id: i64,
+        actor_id: i64,
         server_id: i64,
         user_id: i64,
     ) -> Result<(), ApiError> {
-        if !self.repo.ban_member(owner_id, server_id, user_id).await? {
-            return Err(ApiError::NotFound);
+        let (mut edit, standing) = self.edit(actor_id, server_id, Permission::Ban).await?;
+        if let Some(target) = edit.standing(user_id).await? {
+            if target.is_owner {
+                return Err(ApiError::conflict(
+                    "owner_cannot_be_banned",
+                    "The server owner cannot be banned",
+                ));
+            }
+            require_above(&standing, &target)?;
         }
-        if owner_id == user_id {
-            return Err(ApiError::conflict(
-                "owner_cannot_be_banned",
-                "The server owner cannot be banned",
-            ));
-        }
+        edit.ban(user_id).await?;
+        edit.remove_member(user_id).await?;
+        edit.commit().await?;
         self.notify_removed(user_id, server_id).await;
+        self.notify_updated(server_id).await;
         Ok(())
     }
+
     pub async fn unban_member(
         &self,
-        owner_id: i64,
+        actor_id: i64,
         server_id: i64,
         user_id: i64,
     ) -> Result<(), ApiError> {
-        if !self.repo.unban_member(owner_id, server_id, user_id).await? {
-            return Err(ApiError::NotFound);
-        }
-        Ok(())
+        let (mut edit, _) = self.edit(actor_id, server_id, Permission::Ban).await?;
+        edit.unban(user_id).await?;
+        self.finish(edit, server_id).await
     }
+
     pub async fn list_bans(
         &self,
-        owner_id: i64,
+        user_id: i64,
         server_id: i64,
         after_id: i64,
     ) -> Result<Vec<ServerMember>, ApiError> {
         if after_id < 0 {
             return Err(ApiError::bad_request("bad_cursor", "Invalid member cursor"));
         }
+        require(&self.standing(user_id, server_id).await?, Permission::Ban)?;
+        Ok(self.repo.list_bans(server_id, after_id).await?)
+    }
+
+    pub(super) async fn standing(
+        &self,
+        user_id: i64,
+        server_id: i64,
+    ) -> Result<Standing, ApiError> {
         self.repo
-            .list_bans(owner_id, server_id, after_id)
+            .standing(server_id, user_id)
             .await?
             .ok_or(ApiError::NotFound)
     }
+
     pub async fn leave(&self, user_id: i64, server_id: i64) -> Result<(), ApiError> {
         match self.repo.leave(user_id, server_id).await? {
-            LeaveOutcome::Left => self.notify_removed(user_id, server_id).await,
+            LeaveOutcome::Left => {
+                self.notify_removed(user_id, server_id).await;
+                self.notify_updated(server_id).await;
+            }
             LeaveOutcome::Owner => {
                 return Err(ApiError::conflict(
                     "owner_cannot_leave",
@@ -151,45 +284,73 @@ impl ServerService {
         }
         Ok(())
     }
+
     async fn notify_removed(&self, user_id: i64, server_id: i64) {
         let payload = Payload::ServerRemoved(ServerRemoved {
             server_id: server_id as u64,
         });
-        if let Err(error) = self.events.push(&[user_id], payload).await {
-            tracing::warn!(%error, server.id = server_id, "server removal notification failed");
+        notify!(
+            self.events,
+            &[user_id],
+            payload,
+            "server removal notification failed"
+        );
+    }
+
+    pub async fn notify_updated(&self, server_id: i64) {
+        let payload = Payload::ServerUpdated(ServerUpdated {
+            server_id: server_id as u64,
+        });
+        match self.repo.member_ids(server_id).await {
+            Ok(members) => notify!(
+                self.events,
+                &members,
+                payload,
+                "server update notification failed"
+            ),
+            Err(error) => {
+                tracing::warn!(%error, server.id = server_id, "server update audience failed");
+            }
         }
     }
+
     pub async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, ApiError> {
         Ok(self.repo.list(user_id).await?)
     }
+
     pub async fn list_channels(
         &self,
         user_id: i64,
         server_id: i64,
-    ) -> Result<Vec<Server>, ApiError> {
-        self.repo
-            .list_channels(user_id, server_id)
-            .await?
-            .ok_or(ApiError::NotFound)
+    ) -> Result<Vec<Channel>, ApiError> {
+        self.standing(user_id, server_id).await?;
+        Ok(self.repo.channels(server_id, user_id).await?)
     }
+
     pub async fn invite(&self, user_id: i64, server_id: i64) -> Result<String, ApiError> {
         let mut bytes = [0; 24];
         OsRng.fill_bytes(&mut bytes);
         let token = format!("si_{}", URL_SAFE_NO_PAD.encode(bytes));
-        self.repo
-            .invite(user_id, server_id, &token)
-            .await?
-            .ok_or(ApiError::NotFound)
+        let (mut edit, _) = self.edit(user_id, server_id, Permission::Invite).await?;
+        let token = edit.invite(&token).await?;
+        edit.commit().await?;
+        Ok(token)
     }
+
     pub async fn revoke_invite(&self, user_id: i64, server_id: i64) -> Result<(), ApiError> {
-        if !self.repo.revoke_invite(user_id, server_id).await? {
-            return Err(ApiError::NotFound);
-        }
-        Ok(())
+        let (mut edit, _) = self
+            .edit(user_id, server_id, Permission::ManageServer)
+            .await?;
+        edit.revoke_invite().await?;
+        Ok(edit.commit().await?)
     }
+
     pub async fn join(&self, user_id: i64, token: &str) -> Result<Server, ApiError> {
         match self.repo.join(user_id, token).await? {
-            JoinOutcome::Joined(server) => Ok(server),
+            JoinOutcome::Joined(server) => {
+                self.notify_updated(server.id).await;
+                Ok(server)
+            }
             JoinOutcome::Banned => Err(ApiError::conflict(
                 "server_banned",
                 "You are banned from this server",
@@ -200,6 +361,59 @@ impl ServerService {
             )),
         }
     }
+}
+
+pub(super) fn require(standing: &Standing, needed: Permission) -> Result<(), ApiError> {
+    if standing.permissions.has(needed) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "missing_permission",
+        "You don't have permission to do that",
+    ))
+}
+
+pub(super) fn require_above(standing: &Standing, target: &Standing) -> Result<(), ApiError> {
+    if standing.outranks(target.rank) {
+        return Ok(());
+    }
+    Err(ApiError::forbidden(
+        "member_above_you",
+        "You can only manage members ranked below you",
+    ))
+}
+
+pub(super) fn member_not_found() -> ApiError {
+    ApiError::missing("member_not_found", "That person isn't in this server")
+}
+
+pub(super) fn channel_not_found() -> ApiError {
+    ApiError::missing("channel_not_found", "This channel isn't available")
+}
+
+async fn set_access(
+    edit: &mut ServerEdit,
+    channel_id: i64,
+    access: &ChannelAccess,
+) -> Result<(), ApiError> {
+    if edit.set_access(channel_id, access).await? {
+        return Ok(());
+    }
+    Err(ApiError::bad_request(
+        "invalid_role",
+        "Pick roles from this server. Admins always have access",
+    ))
+}
+
+fn server_name(name: &str) -> Result<&str, ApiError> {
+    let name = name.trim();
+    if !(1..=100).contains(&name.chars().count()) || name.contains('\0') {
+        return Err(ApiError::bad_request(
+            "invalid_server_name",
+            "Server name must be 1 to 100 characters and cannot contain null characters",
+        ));
+    }
+    Ok(name)
 }
 
 fn channel_name(name: &str) -> Result<&str, ApiError> {

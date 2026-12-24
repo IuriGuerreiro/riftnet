@@ -1,5 +1,5 @@
-use super::dto::{MembersPage, MembersQuery, NameInput, ServerInvite};
-use super::models::{CreatedServer, Server, ServerMembership};
+use super::dto::{ChannelInput, MembersPage, MembersQuery, NameInput, ServerInvite};
+use super::models::{Channel, CreatedServer, Server, ServerMembership};
 use crate::{
     app::AppState,
     common::{error::ApiError, middleware::auth::AuthUser},
@@ -36,7 +36,7 @@ pub async fn list_channels(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(server_id): Path<i64>,
-) -> Result<Json<Vec<Server>>, ApiError> {
+) -> Result<Json<Vec<Channel>>, ApiError> {
     Ok(Json(
         state.servers.list_channels(auth.user_id, server_id).await?,
     ))
@@ -72,41 +72,87 @@ pub async fn join(
     Ok(Json(state.servers.join(auth.user_id, &body.token).await?))
 }
 
-pub async fn create_channel(
+pub async fn rename(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(server_id): Path<i64>,
     Json(body): Json<NameInput>,
-) -> Result<(StatusCode, Json<Server>), ApiError> {
-    state
-        .limiter
-        .per_minute("channel_create:user", auth.user_id, 30)?;
-    Ok((
-        StatusCode::CREATED,
-        Json(
-            state
-                .servers
-                .create_channel(auth.user_id, server_id, &body.name)
-                .await?,
-        ),
-    ))
-}
-pub async fn rename_channel(
-    auth: AuthUser,
-    State(state): State<AppState>,
-    Path((server_id, channel_id)): Path<(i64, i64)>,
-    Json(body): Json<NameInput>,
 ) -> Result<Json<Server>, ApiError> {
     state
         .limiter
-        .per_minute("channel_rename:user", auth.user_id, 30)?;
+        .per_minute("server_rename:user", auth.user_id, 30)?;
     Ok(Json(
         state
             .servers
-            .rename_channel(auth.user_id, server_id, channel_id, &body.name)
+            .rename(auth.user_id, server_id, &body.name)
             .await?,
     ))
 }
+
+pub async fn create_channel(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(server_id): Path<i64>,
+    Json(body): Json<ChannelInput>,
+) -> Result<(StatusCode, Json<Channel>), ApiError> {
+    state
+        .limiter
+        .per_minute("channel_create:user", auth.user_id, 30)?;
+    let access = body.access()?;
+    let channel = state
+        .servers
+        .create_channel(auth.user_id, server_id, &body.name, access)
+        .await?;
+    Ok((StatusCode::CREATED, Json(channel)))
+}
+
+pub async fn update_channel(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path((server_id, channel_id)): Path<(i64, i64)>,
+    Json(body): Json<ChannelInput>,
+) -> Result<Json<Channel>, ApiError> {
+    state
+        .limiter
+        .per_minute("channel_update:user", auth.user_id, 30)?;
+    let access = body.access()?;
+    let channel = state
+        .servers
+        .update_channel(auth.user_id, server_id, channel_id, &body.name, access)
+        .await?;
+    Ok(Json(channel))
+}
+
+pub async fn delete_channel(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path((server_id, channel_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .limiter
+        .per_minute("channel_delete:user", auth.user_id, 30)?;
+    state
+        .servers
+        .delete_channel(auth.user_id, server_id, channel_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub async fn kick_member(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path((server_id, user_id)): Path<(i64, i64)>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .limiter
+        .per_minute("server_kick:user", auth.user_id, 30)?;
+    state
+        .servers
+        .kick_member(auth.user_id, server_id, user_id)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 pub async fn list_members(
     auth: AuthUser,
     State(state): State<AppState>,
