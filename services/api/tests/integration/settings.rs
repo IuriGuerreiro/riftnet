@@ -13,6 +13,18 @@ async fn read(http: &Http, user: &TestUser, path: &str) -> Value {
     response.json().await.unwrap()
 }
 
+async fn assert_offline(client: &mut Client, user: &TestUser) {
+    let result = client
+        .request(Payload::GetPresence(v1::GetPresence {
+            user_ids: vec![user.id as u64],
+        }))
+        .await;
+    let Payload::Presences(result) = result else {
+        panic!("expected presences")
+    };
+    assert_eq!(result.presences[0].status(), v1::PresenceStatus::Offline);
+}
+
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
 async fn preferences_persist_partial_updates_and_stay_private() {
@@ -202,15 +214,7 @@ async fn manual_presence_overrides_activity_and_survives_reconnect() {
     alice.close().await;
     let mut alice = Client::connect(&a).await;
     assert_eq!(read(&http, &a, PRESENCE).await["presence"], "invisible");
-    let result = bob
-        .request(Payload::GetPresence(v1::GetPresence {
-            user_ids: vec![a.id as u64],
-        }))
-        .await;
-    let Payload::Presences(result) = result else {
-        panic!("expected presences")
-    };
-    assert_eq!(result.presences[0].status(), v1::PresenceStatus::Offline);
+    assert_offline(&mut bob, &a).await;
     expect_status(
         http.put(&a, PRESENCE).json(&json!({"presence": "invalid"})),
         StatusCode::UNPROCESSABLE_ENTITY,
@@ -219,15 +223,7 @@ async fn manual_presence_overrides_activity_and_survives_reconnect() {
     alice
         .request(Payload::SetIdle(v1::SetIdle { idle: false }))
         .await;
-    let result = bob
-        .request(Payload::GetPresence(v1::GetPresence {
-            user_ids: vec![a.id as u64],
-        }))
-        .await;
-    let Payload::Presences(result) = result else {
-        panic!("expected presences")
-    };
-    assert_eq!(result.presences[0].status(), v1::PresenceStatus::Offline);
+    assert_offline(&mut bob, &a).await;
     alice.close().await;
     bob.close().await;
 }

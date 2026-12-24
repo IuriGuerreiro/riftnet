@@ -49,6 +49,7 @@ export function PromptDialog({
   label,
   initial = "",
   placeholder,
+  maxLength,
   submitLabel,
   mutation: { isPending: pending, error } = idle,
   onSubmit,
@@ -57,6 +58,7 @@ export function PromptDialog({
   label: string;
   initial?: string;
   placeholder?: string;
+  maxLength?: number;
   submitLabel: string;
   onSubmit: (value: string) => void;
 }) {
@@ -91,6 +93,7 @@ export function PromptDialog({
           label={label}
           value={value}
           placeholder={placeholder}
+          maxLength={maxLength}
           onChange={(e) => setValue(e.target.value)}
         />
         <ErrorText error={error} />

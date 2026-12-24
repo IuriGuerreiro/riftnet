@@ -442,29 +442,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires local Postgres"]
         async fn full_flow_against_postgres() {
-            let admin_url = std::env::var("IT_DATABASE_URL")
-                .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
-            let admin = PgPool::connect(&admin_url).await.unwrap();
-            let database = format!("oauth_flow_{}", rand::random::<u32>());
-            sqlx::query(&format!("CREATE DATABASE {database}"))
-                .execute(&admin)
-                .await
-                .unwrap();
-            let base = admin_url.rsplit_once('/').unwrap().0;
-            let pool = PgPool::connect(&format!("{base}/{database}"))
-                .await
-                .unwrap();
-            let result = verify_flow(pool.clone()).await;
-            pool.close().await;
-            sqlx::query(&format!("DROP DATABASE {database}"))
-                .execute(&admin)
-                .await
-                .unwrap();
-            result.unwrap();
+            crate::common::db::tests::with_database(verify_flow).await;
         }
 
-        async fn verify_flow(pool: PgPool) -> anyhow::Result<()> {
-            sqlx::migrate!("./migrations").run(&pool).await?;
+        async fn verify_flow(pool: PgPool, _: &str) -> anyhow::Result<()> {
             let ids = Arc::new(Snowflake::new(1));
             let auth = Arc::new(AuthService::new(
                 Arc::new(Passwords::new(1)),

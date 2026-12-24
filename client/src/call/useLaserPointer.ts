@@ -2,7 +2,7 @@ import { type RefObject, useEffect } from "react";
 
 import { sendBeam } from "./laser";
 import { LASER_HEARTBEAT_MS } from "./laserWire";
-import { normalizePointer } from "./sharePlayWire";
+import { pointerOn } from "./sharePlayWire";
 
 // INVARIANT: laser input only draws a dot; it never feeds Share Play remote input.
 export function useLaserPointer(
@@ -18,14 +18,7 @@ export function useLaserPointer(
     let frame = 0;
     let heartbeat = 0;
 
-    const at = (e: PointerEvent) =>
-      normalizePointer(
-        e.clientX,
-        e.clientY,
-        el.getBoundingClientRect(),
-        el.videoWidth,
-        el.videoHeight,
-      );
+    const at = (e: PointerEvent) => pointerOn(el, e);
     const send = () => {
       if (last) sendBeam({ host: hostId, ...last, on: true });
       else sendBeam({ host: hostId, x: 0, y: 0, on: false });
@@ -70,20 +63,17 @@ export function useLaserPointer(
       if (e.pointerId === held) release();
     };
 
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("lostpointercapture", up);
-    window.addEventListener("blur", release);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    el.addEventListener("pointerdown", down, { signal });
+    el.addEventListener("pointermove", move, { signal });
+    el.addEventListener("pointerup", up, { signal });
+    el.addEventListener("pointercancel", up, { signal });
+    el.addEventListener("lostpointercapture", up, { signal });
+    window.addEventListener("blur", release, { signal });
     return () => {
       release();
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      el.removeEventListener("lostpointercapture", up);
-      window.removeEventListener("blur", release);
+      listeners.abort();
     };
   }, [video, hostId, active]);
 }

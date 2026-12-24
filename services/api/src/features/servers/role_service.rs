@@ -6,13 +6,16 @@ use crate::common::error::ApiError;
 
 const MAX_CUSTOM_ROLES: usize = 50;
 
+#[derive(serde::Deserialize)]
 pub struct NewRole {
     pub name: String,
+    #[serde(default)]
     pub color: i32,
+    #[serde(default)]
     pub permissions: Permissions,
 }
 
-#[derive(Default)]
+#[derive(Default, serde::Deserialize)]
 pub struct RoleChanges {
     pub name: Option<String>,
     pub color: Option<i32>,

@@ -46,14 +46,9 @@ pub trait AttachmentRepo: Send + Sync {
     async fn delete(&self, id: i64) -> Result<(), RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgAttachmentRepo {
     pool: PgPool,
-}
-
-impl PgAttachmentRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]

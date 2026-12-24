@@ -75,3 +75,35 @@ macro_rules! pg_span {
         )
     };
 }
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use sqlx::PgPool;
+
+    pub async fn with_database(check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>) {
+        let admin_url = std::env::var("IT_DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
+        let admin = PgPool::connect(&admin_url).await.unwrap();
+        let database = format!("api_test_{}", rand::random::<u32>());
+        sqlx::query(&format!("CREATE DATABASE {database}"))
+            .execute(&admin)
+            .await
+            .unwrap();
+        let base = admin_url.rsplit_once('/').unwrap().0;
+        let pool = PgPool::connect(&format!("{base}/{database}"))
+            .await
+            .unwrap();
+        let result: anyhow::Result<()> = async {
+            sqlx::migrate!("./migrations").run(&pool).await?;
+            check(pool.clone(), &database).await
+        }
+        .await;
+        pool.close().await;
+        sqlx::query(&format!("DROP DATABASE {database} WITH (FORCE)"))
+            .execute(&admin)
+            .await
+            .unwrap();
+        admin.close().await;
+        result.unwrap();
+    }
+}

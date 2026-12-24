@@ -91,6 +91,9 @@ export function normalizePointer(
   return { x, y };
 }
 
+export const pointerOn = (el: HTMLVideoElement, e: MouseEvent) =>
+  normalizePointer(e.clientX, e.clientY, el.getBoundingClientRect(), el.videoWidth, el.videoHeight);
+
 export function wheelLines(delta: number, mode: number): number {
   const lines = mode === 0 ? delta / 100 : mode === 1 ? delta : delta * 10;
   const r = Math.trunc(lines) || Math.sign(lines);

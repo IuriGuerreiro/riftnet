@@ -86,6 +86,19 @@ export function TextField<T extends FieldValues>({
   );
 }
 
+export function EmailField<T extends FieldValues>(props: Omit<FieldProps<T>, "label">) {
+  return (
+    <TextField
+      label="Email"
+      placeholder="you@example.com"
+      keyboardType="email-address"
+      autoComplete="email"
+      normalize={(text) => text.trim()}
+      {...props}
+    />
+  );
+}
+
 export function PasswordRules({ password }: { password: string }) {
   return (
     <View style={styles.rules}>

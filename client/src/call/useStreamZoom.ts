@@ -108,22 +108,16 @@ export function useStreamZoom(
       setView((v) => (isZoomed(v) ? IDENTITY : zoomAt(v, 2, p.x, p.y)));
     };
 
-    el.addEventListener("pointerdown", down);
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerup", up);
-    el.addEventListener("pointercancel", up);
-    el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("dblclick", dbl);
-    el.addEventListener("mousedown", noAutoscroll);
-    return () => {
-      el.removeEventListener("mousedown", noAutoscroll);
-      el.removeEventListener("pointerdown", down);
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerup", up);
-      el.removeEventListener("pointercancel", up);
-      el.removeEventListener("wheel", wheel);
-      el.removeEventListener("dblclick", dbl);
-    };
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    el.addEventListener("pointerdown", down, { signal });
+    el.addEventListener("pointermove", move, { signal });
+    el.addEventListener("pointerup", up, { signal });
+    el.addEventListener("pointercancel", up, { signal });
+    el.addEventListener("wheel", wheel, { passive: false, signal });
+    el.addEventListener("dblclick", dbl, { signal });
+    el.addEventListener("mousedown", noAutoscroll, { signal });
+    return () => listeners.abort();
   }, [box, enabled, resetKey, laser]);
 
   const zoomBy = useCallback((factor: number) => setView((v) => zoomAt(v, factor)), []);

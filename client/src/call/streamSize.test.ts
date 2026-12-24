@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { Quality } from "./streamQuality";
+import { report } from "./streamReport.fixture";
 import { type Progress, progress, scaleFor, SizePicker } from "./streamSize";
 
 describe("scaleFor", () => {
@@ -169,16 +170,6 @@ describe("SizePicker with H.264", () => {
     expect(run(10, { bitrate: 6e6, qp: 50 })).toEqual([2]);
   });
 });
-
-const report = (encoded: number, bitrate: number) =>
-  new Map<string, object>([
-    ["S", { type: "media-source", frames: encoded * 2 }],
-    ["C1", { type: "codec", mimeType: "video/VP8" }],
-    ["C2", { type: "codec", mimeType: "video/rtx" }],
-    ["O", { type: "outbound-rtp", framesEncoded: encoded, qpSum: encoded * 100, codecId: "C1" }],
-    ["P1", { type: "candidate-pair", availableOutgoingBitrate: bitrate }],
-    ["P2", { type: "candidate-pair" }],
-  ]);
 
 describe("progress", () => {
   it("reads the numbers of our stream", () => {

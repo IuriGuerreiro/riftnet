@@ -494,3 +494,29 @@ pub fn friend_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<FriendS
         _ => None,
     }
 }
+
+pub async fn post_channel(client: &mut Client, channel_id: u64, text: &str) -> Payload {
+    client
+        .request(Payload::SendChannelMessage(v1::SendChannelMessage {
+            channel_id,
+            text: text.into(),
+            nonce: text.into(),
+        }))
+        .await
+}
+
+pub async fn read_channel(client: &mut Client, channel_id: u64) -> Payload {
+    client
+        .request(Payload::GetChannelHistory(v1::GetChannelHistory {
+            channel_id,
+            before_id: 0,
+        }))
+        .await
+}
+
+pub fn text_in(channel_id: u64) -> impl Fn(&Payload) -> Option<String> {
+    move |payload| match payload {
+        Payload::ChannelMessage(m) if m.channel_id == channel_id => Some(m.text.clone()),
+        _ => None,
+    }
+}

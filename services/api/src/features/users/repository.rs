@@ -42,14 +42,9 @@ pub trait UserRepo: Send + Sync {
     ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgUserRepo {
     pool: PgPool,
-}
-
-impl PgUserRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]

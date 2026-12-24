@@ -100,15 +100,14 @@ function FloatingCard({
     const onScroll = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onClose);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    document.addEventListener("mousedown", onDown, { signal });
+    document.addEventListener("keydown", onKey, { signal });
+    document.addEventListener("scroll", onScroll, { capture: true, signal });
+    window.addEventListener("resize", onClose, { signal });
     return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onClose);
+      listeners.abort();
       if (opener?.isConnected && card?.contains(document.activeElement)) opener.focus();
     };
   }, [onClose]);

@@ -5,25 +5,9 @@ use serde_json::{Value, json};
 use crate::harness::*;
 
 async fn channel_send(client: &mut Client, channel_id: u64, text: &str) -> v1::ChannelMessage {
-    match client
-        .request(Payload::SendChannelMessage(v1::SendChannelMessage {
-            channel_id,
-            text: text.into(),
-            nonce: text.into(),
-        }))
-        .await
-    {
+    match post_channel(client, channel_id, text).await {
         Payload::ChannelMessage(message) => message,
         other => panic!("expected channel ack, got {other:?}"),
-    }
-}
-
-fn channel_push(channel_id: u64) -> impl Fn(&Payload) -> Option<String> {
-    move |payload| match payload {
-        Payload::ChannelMessage(message) if message.channel_id == channel_id => {
-            Some(message.text.clone())
-        }
-        _ => None,
     }
 }
 
@@ -35,20 +19,9 @@ fn removal(server_id: u64) -> impl Fn(&Payload) -> Option<()> {
 }
 
 async fn denied_channel(client: &mut Client, channel_id: u64) {
-    let history = client
-        .request(Payload::GetChannelHistory(v1::GetChannelHistory {
-            channel_id,
-            before_id: 0,
-        }))
-        .await;
+    let history = read_channel(client, channel_id).await;
     assert_eq!(error_code(&history), "channel_not_found");
-    let send = client
-        .request(Payload::SendChannelMessage(v1::SendChannelMessage {
-            channel_id,
-            text: "denied".into(),
-            nonce: "denied".into(),
-        }))
-        .await;
+    let send = post_channel(client, channel_id, "denied").await;
     assert_eq!(error_code(&send), "channel_not_found");
 }
 
@@ -121,22 +94,19 @@ async fn bans_and_leave_revoke_open_connections() {
     );
 
     channel_send(&mut owner_ws, channel_id, "before removal").await;
+    assert_eq!(member_ws.push(text_in(channel_id)).await, "before removal");
     assert_eq!(
-        member_ws.push(channel_push(channel_id)).await,
+        member_other_ws.push(text_in(channel_id)).await,
         "before removal"
     );
-    assert_eq!(
-        member_other_ws.push(channel_push(channel_id)).await,
-        "before removal"
-    );
-    outsider_ws.no_push(channel_push(channel_id)).await;
+    outsider_ws.no_push(text_in(channel_id)).await;
     ok(http.post(&owner, &format!("{base}/bans/{}", member.id))).await;
     member_ws.push(removal(server_id)).await;
     member_other_ws.push(removal(server_id)).await;
 
     channel_send(&mut owner_ws, channel_id, "after removal").await;
-    member_ws.no_push(channel_push(channel_id)).await;
-    member_other_ws.no_push(channel_push(channel_id)).await;
+    member_ws.no_push(text_in(channel_id)).await;
+    member_other_ws.no_push(text_in(channel_id)).await;
     denied_channel(&mut member_ws, channel_id).await;
     denied_channel(&mut member_other_ws, channel_id).await;
     expect_status(
@@ -178,16 +148,13 @@ async fn bans_and_leave_revoke_open_connections() {
     .await;
     ok(http.post(&member, "/servers/join").json(&join)).await;
     channel_send(&mut owner_ws, channel_id, "rejoined").await;
-    assert_eq!(member_ws.push(channel_push(channel_id)).await, "rejoined");
-    assert_eq!(
-        member_other_ws.push(channel_push(channel_id)).await,
-        "rejoined"
-    );
+    assert_eq!(member_ws.push(text_in(channel_id)).await, "rejoined");
+    assert_eq!(member_other_ws.push(text_in(channel_id)).await, "rejoined");
     ok(http.post(&member, &format!("{base}/leave"))).await;
     member_ws.push(removal(server_id)).await;
     member_other_ws.push(removal(server_id)).await;
     channel_send(&mut owner_ws, channel_id, "after leaving").await;
-    member_ws.no_push(channel_push(channel_id)).await;
+    member_ws.no_push(text_in(channel_id)).await;
     denied_channel(&mut member_ws, channel_id).await;
 
     ok(http.post(&member, "/servers/join").json(&join)).await;

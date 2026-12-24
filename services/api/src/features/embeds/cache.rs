@@ -11,16 +11,13 @@ use super::source::PreviewSource;
 const FOUND_TTL: Duration = Duration::from_secs(6 * 60 * 60);
 const MISSING_TTL: Duration = Duration::from_secs(10 * 60);
 
+#[derive(derive_more::Constructor)]
 pub struct CachedPreviewSource {
     inner: Arc<dyn PreviewSource>,
     redis: ConnectionManager,
 }
 
 impl CachedPreviewSource {
-    pub fn new(inner: Arc<dyn PreviewSource>, redis: ConnectionManager) -> Self {
-        Self { inner, redis }
-    }
-
     fn key(target: &Target) -> String {
         format!("embed:v1:{}", blake3::hash(target.url.as_bytes()).to_hex())
     }

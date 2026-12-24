@@ -1,4 +1,4 @@
-import { Bot as BotIcon, Check, ChevronRight, Copy, KeyRound, Plus } from "lucide-react";
+import { Bot as BotIcon, ChevronRight, KeyRound, Plus } from "lucide-react";
 import { useState } from "react";
 
 import {
@@ -13,7 +13,15 @@ import {
   useRevokeBotKey,
   useSetBotServer,
 } from "@/api/bots";
-import { Button, ConfirmDialog, ErrorText, fieldClass, Input, Modal } from "@/components/form";
+import {
+  Button,
+  ConfirmDialog,
+  CopyField,
+  ErrorText,
+  fieldClass,
+  Modal,
+  PromptDialog,
+} from "@/components/form";
 import { useMyServers } from "@/features/servers/useMyServers";
 import { cn } from "@/lib/utils";
 
@@ -24,97 +32,19 @@ function formatDate(iso: string) {
   return new Date(iso).toLocaleDateString(undefined, { dateStyle: "medium" });
 }
 
-function NameDialog({
-  title,
-  label,
-  maxLength,
-  submitLabel,
-  pending,
-  error,
-  onSubmit,
-  onClose,
-}: {
-  title: string;
-  label: string;
-  maxLength: number;
-  submitLabel: string;
-  pending: boolean;
-  error: unknown;
-  onSubmit: (name: string) => void;
-  onClose: () => void;
-}) {
-  const [name, setName] = useState("");
-  const trimmed = name.trim();
-  const close = () => {
-    if (!pending) onClose();
-  };
-  return (
-    <Modal open title={title} onClose={close}>
-      <form
-        className="space-y-4"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (trimmed && !pending) onSubmit(trimmed);
-        }}
-      >
-        <Input
-          label={label}
-          value={name}
-          maxLength={maxLength}
-          autoFocus
-          onChange={(e) => setName(e.target.value)}
-        />
-        <ErrorText error={error} />
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" disabled={pending} onClick={close}>
-            Cancel
-          </Button>
-          <Button type="submit" disabled={!trimmed || pending}>
-            {submitLabel}
-          </Button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
-
 function NewKeyDialog({ issued, onClose }: { issued: IssuedBotKey; onClose: () => void }) {
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   return (
     <Modal open title="Copy your key" onClose={onClose}>
       <p className="text-sm text-muted-foreground">
         This is the only time you'll see this key. Store it somewhere safe. Anyone with it can act
         as your bot.
       </p>
-      <div className="flex gap-2">
-        <Input
-          aria-label={`Key ${issued.key.name}`}
-          value={issued.token}
-          readOnly
-          className="font-mono text-xs"
-          onFocus={(e) => e.currentTarget.select()}
-        />
-        <Button
-          onClick={() => {
-            if (!globalThis.isSecureContext || !(navigator as Partial<Navigator>).clipboard) {
-              setCopy("failed");
-              return;
-            }
-            void navigator.clipboard.writeText(issued.token).then(
-              () => setCopy("copied"),
-              () => setCopy("failed"),
-            );
-          }}
-        >
-          {copy === "copied" ? <Check size={16} /> : <Copy size={16} />}
-          {copy === "copied" ? "Copied" : "Copy"}
-        </Button>
-      </div>
-      {copy === "failed" && (
-        <p role="status" className="text-xs text-muted-foreground">
-          Couldn't copy. Select the key and copy it yourself.
-        </p>
-      )}
+      <CopyField
+        label={`Key ${issued.key.name}`}
+        value={issued.token}
+        noun="key"
+        className="font-mono text-xs"
+      />
       <div className="flex justify-end">
         <Button onClick={onClose}>Done</Button>
       </div>
@@ -191,14 +121,15 @@ function BotKeys({ bot }: { bot: Bot }) {
       <ErrorText error={keys.error} />
 
       {naming && (
-        <NameDialog
+        <PromptDialog
           title="New API key"
           label="Key name"
           maxLength={MAX_KEY_NAME}
           submitLabel="Create key"
-          pending={issue.isPending}
-          error={issue.error}
-          onClose={() => setNaming(false)}
+          mutation={issue}
+          onClose={() => {
+            if (!issue.isPending) setNaming(false);
+          }}
           onSubmit={(name) =>
             issue.mutate(name, {
               onSuccess: (result) => {
@@ -363,14 +294,15 @@ export function BotSettings() {
       <ErrorText error={bots.error} />
 
       {creating && (
-        <NameDialog
+        <PromptDialog
           title="New bot"
           label="Bot name"
           maxLength={MAX_BOT_NAME}
           submitLabel="Create bot"
-          pending={create.isPending}
-          error={create.error}
-          onClose={() => setCreating(false)}
+          mutation={create}
+          onClose={() => {
+            if (!create.isPending) setCreating(false);
+          }}
           onSubmit={(name) =>
             create.mutate(name, {
               onSuccess: (created) => {

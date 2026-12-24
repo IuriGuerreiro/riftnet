@@ -707,6 +707,23 @@ mod tests {
         )
     }
 
+    async fn forget(redis: &mut redis::aio::ConnectionManager, user: i64) {
+        redis::cmd("DEL")
+            .arg(format!("presence:{user}"))
+            .arg(format!("presence-preference:{user}"))
+            .query_async::<()>(redis)
+            .await
+            .unwrap();
+    }
+
+    async fn assert_status(
+        store: &super::super::store::RedisPresenceStore,
+        user: i64,
+        expected: Status,
+    ) {
+        assert_eq!(store.snapshots(&[user]).await.unwrap()[0].status, expected);
+    }
+
     #[tokio::test]
     #[ignore = "needs Redis"]
     async fn warm_heartbeats_and_disconnects_keep_working_when_postgres_fails() {
@@ -717,16 +734,10 @@ mod tests {
         preferences.fail_reads.store(true, SeqCst);
         service.heartbeat(user, 1).await;
         service.set_idle(user, 1, true).await;
-        assert_eq!(
-            store.snapshots(&[user]).await.unwrap()[0].status,
-            Status::Idle
-        );
+        assert_status(&store, user, Status::Idle).await;
         service.set_idle(user, 1, false).await;
         service.disconnected(user, 1).await;
-        assert_eq!(
-            store.snapshots(&[user]).await.unwrap()[0].status,
-            Status::Offline
-        );
+        assert_status(&store, user, Status::Offline).await;
         assert_eq!(preferences.reads.load(SeqCst), 1);
         service.connected(user - 1, 2).await;
         let cold = store.snapshots(&[user - 1]).await.unwrap()[0];
@@ -741,14 +752,8 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(recovered.after, Status::Online);
-        redis::cmd("DEL")
-            .arg(format!("presence:{user}"))
-            .arg(format!("presence-preference:{user}"))
-            .arg(format!("presence:{}", user - 1))
-            .arg(format!("presence-preference:{}", user - 1))
-            .query_async::<()>(&mut redis)
-            .await
-            .unwrap();
+        forget(&mut redis, user).await;
+        forget(&mut redis, user - 1).await;
     }
 
     #[tokio::test]
@@ -772,17 +777,9 @@ mod tests {
         tokio::time::timeout(Duration::from_secs(5), events.published.notified())
             .await
             .unwrap();
-        assert_eq!(
-            store.snapshots(&[user]).await.unwrap()[0].status,
-            Status::Offline
-        );
+        assert_status(&store, user, Status::Offline).await;
         assert_eq!(events.sent.lock().unwrap().last().unwrap().2, P::Offline);
-        redis::cmd("DEL")
-            .arg(format!("presence:{user}"))
-            .arg(format!("presence-preference:{user}"))
-            .query_async::<()>(&mut redis)
-            .await
-            .unwrap();
+        forget(&mut redis, user).await;
     }
     #[tokio::test]
     #[ignore = "needs Redis"]
@@ -802,16 +799,8 @@ mod tests {
         events.fail.store(false, SeqCst);
         service.recover_pending().await.unwrap();
         assert!(preferences.pending().await.unwrap().is_empty());
-        assert_eq!(
-            store.snapshots(&[user]).await.unwrap()[0].status,
-            Status::Offline
-        );
+        assert_status(&store, user, Status::Offline).await;
         assert_eq!(events.sent.lock().unwrap().last().unwrap().2, P::Offline);
-        redis::cmd("DEL")
-            .arg(format!("presence:{user}"))
-            .arg(format!("presence-preference:{user}"))
-            .query_async::<()>(&mut redis)
-            .await
-            .unwrap();
+        forget(&mut redis, user).await;
     }
 }

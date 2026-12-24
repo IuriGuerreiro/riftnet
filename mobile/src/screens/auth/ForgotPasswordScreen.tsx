@@ -5,7 +5,7 @@ import { useForm } from "react-hook-form";
 
 import { useForgotPassword } from "../../api/auth";
 import { Button } from "../../components/Button";
-import { FormError, TextField } from "../../components/form";
+import { EmailField, FormError } from "../../components/form";
 import { AuthScreen } from "./AuthScreen";
 
 export function ForgotPasswordScreen() {
@@ -28,14 +28,9 @@ export function ForgotPasswordScreen() {
       subtitle="Enter your account email and we'll send you a code."
     >
       <FormError error={forgot.error} />
-      <TextField
+      <EmailField
         control={form.control}
         name="email"
-        label="Email"
-        placeholder="you@example.com"
-        keyboardType="email-address"
-        autoComplete="email"
-        normalize={(text) => text.trim()}
         returnKeyType="send"
         onSubmitEditing={() => void submit()}
       />

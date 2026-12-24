@@ -18,6 +18,7 @@ use protocol::v1::{ServerRemoved, ServerUpdated, envelope::Payload};
 const DEFAULT_CHANNEL_NAME: &str = "general";
 const MAX_CHANNELS: i64 = 100;
 
+#[derive(derive_more::Constructor)]
 pub struct ServerService {
     pub(super) repo: Arc<PgServerRepo>,
     pub(super) ids: Arc<Snowflake>,
@@ -25,10 +26,6 @@ pub struct ServerService {
 }
 
 impl ServerService {
-    pub fn new(repo: Arc<PgServerRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
-        Self { repo, ids, events }
-    }
-
     pub(super) async fn edit(
         &self,
         user_id: i64,
