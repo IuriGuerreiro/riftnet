@@ -24,7 +24,6 @@ export default tseslint.config(
       "site/.vitepress/cache",
       "site/.vitepress/.temp",
       "target",
-      "tools/loadtest",
       "mobile/android",
       "mobile/.expo",
     ],

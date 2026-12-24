@@ -94,7 +94,6 @@ flowchart LR
 | --- | --- | --- | --- |
 | Unit | `#[cfg(test)]` in `src/` | No | `cargo test -p api` |
 | Integration | `services/api/tests/integration/` | Yes | `cargo test -p api --test integration -- --ignored` |
-| Load (WS) | `tools/loadtest/` | Yes | `scripts/loadtest.sh` |
 
 Start local dependencies first:
 
@@ -110,23 +109,5 @@ docker compose -f infra/docker-compose.yml up -d postgres scylla nats redis mini
 - Rate limits stay enabled. Users are seeded directly into Postgres with a throwaway signing key to avoid registration rate limits.
 - Overrides: `IT_DATABASE_URL`, `SCYLLA_NODES`, `NATS_URL`, `REDIS_URL`, `S3_ENDPOINT`.
 - CI runs this suite in the `integration` job (`.github/workflows/ci.yml`).
-
-### Load tests
-
-- **Rust WebSocket load test:** `scripts/loadtest.sh` builds `api` and `loadtest` in release mode, resets a separate `loadtest` DB/keyspace, starts an isolated API on port `7171` (`RATE_LIMITS=off`), runs stepped socket counts (default `100,250,500,1000`), prints p50/p95/p99 latencies and failure rates, and reports the first step above 1% error or 1s p99 ack. Configurable via `LT_STEPS`, `LT_MESSAGES`, `LT_PORT`.
-- **k6 load tests (`tools/loadtest/`):** Exercises registration, HTTP reads, and WebSocket chat against an isolated Compose stack on port `7200`:
-
-```sh
-cp infra/loadtest/.env.example infra/loadtest/.env
-# Set MEDIA_IP to the test host's LAN IP in that file
-docker compose -p discord2-loadtest -f infra/prod/compose.yml -f infra/loadtest/compose.yml --env-file infra/loadtest/.env up -d --build
-pnpm --filter loadtest build
-pnpm --filter loadtest typecheck
-k6 run tools/loadtest/dist/seed.js
-k6 run tools/loadtest/dist/http.js
-k6 run tools/loadtest/dist/ws.js
-```
-
-Wait for `http://127.0.0.1:7200/health` before seeding. Adjust `cpuset` in the override if your host lacks cores 2 and 3. Stop the stack with `down` in place of `up -d --build`.
 
 For a local SFU loopback harness against a running `services/media`, run `cargo run -p media --example fake_call -- 2 10`.

@@ -32,13 +32,12 @@ client/
   denoise/        DeepFilterNet WebAssembly build for client-side noise suppression
 site/             Public marketing website (riftnet.app, Cloudflare Workers)
 tools/
-  mock/           Retained WebSocket mock and real API smoke tests
-  loadtest/       Rust and k6 load tests
+  mock/           Smoke tests against a real API
   lint/           Repository lint rules
   release/        Desktop packaging and update-feed scripts
 scripts/          Smoke checks and deployment helpers
 .agents/skills/   Verification instructions and isolated auth smoke helper
-infra/            Local Docker Compose, production, and load-test stacks
+infra/            Local Docker Compose and production stacks
 docs/             Feature guides, architecture docs, and product notes
 ```
 
@@ -69,8 +68,6 @@ pnpm desktop                # same UI inside Electron
 # Run end-to-end auth checks
 scripts/smoke-auth.sh
 ```
-
-`pnpm mock` starts a retained WebSocket fixture server on port 7101, but it does not implement the HTTP login endpoints required by the current client.
 
 ### Reusable development accounts
 
@@ -110,7 +107,6 @@ You can also set this in `.env` (see [.env.example](.env.example)), then open `h
 | Service | Port |
 | --- | --- |
 | api | 7100 |
-| WebSocket mock | 7101 |
 | Vite dev | 7104 |
 | MinIO | 7106 (S3 API), 7107 (console) |
 | Mailpit | 7108 (SMTP), 7109 (UI) |
