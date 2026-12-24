@@ -1,5 +1,10 @@
-export const UNPUBLISHED = ["brand/", "product/", "decisions.md", "architecture/deployment.md"];
+const PUBLISHED = ["README.md", "features/", "architecture/"];
+const HIDDEN = ["architecture/deployment.md"];
 
 export function isPublished(path: string) {
-  return path.endsWith(".md") && !UNPUBLISHED.some((hidden) => path.startsWith(hidden));
+  return (
+    path.endsWith(".md") &&
+    PUBLISHED.some((shown) => (shown.endsWith("/") ? path.startsWith(shown) : path === shown)) &&
+    !HIDDEN.includes(path)
+  );
 }

@@ -17,7 +17,7 @@ import { useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
 import { useFriends } from "../../stores/friends";
 import { usePresence } from "../../stores/presence";
-import { fromJson, fromProto, nameOf, useProfiles } from "../../stores/profiles";
+import { fromBot, fromJson, fromProto, nameOf, useProfiles } from "../../stores/profiles";
 import { useSafety } from "../../stores/safety";
 import { useTyping } from "../../stores/typing";
 
@@ -65,6 +65,12 @@ export function useKnownUsers() {
   const self = useAuth((s) => s.user);
   const conversations = useChat((s) => s.conversations);
   const friendList = useFriends((s) => s.list);
+  const callBots = useCalls((s) => (s.current ?? s.incoming)?.bots);
+
+  useEffect(() => {
+    if (!callBots?.length) return;
+    useProfiles.getState().seed(callBots.map((b) => fromBot(b.userId, b.name)));
+  }, [callBots]);
 
   useEffect(() => {
     useProfiles.getState().put([

@@ -38,6 +38,20 @@ export function fromProto(u: ProtoUser): Profile {
   };
 }
 
+export function fromBot(id: bigint, name: string): Profile {
+  return {
+    id: id.toString(),
+    username: null,
+    displayName: name,
+    bio: null,
+    customStatus: null,
+    avatarHash: null,
+    bannerHash: null,
+    accentColor: null,
+    pronouns: null,
+  };
+}
+
 export function nameOf(p: Pick<Profile, "displayName" | "username" | "id"> | undefined): string {
   if (!p) return "Someone";
   return p.displayName ?? (p.username ? `@${p.username}` : p.id);

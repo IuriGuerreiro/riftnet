@@ -295,7 +295,9 @@ export function CallStage({ onVoiceSettings }: { onVoiceSettings: () => void }) 
           {!info.group && <PeerButton ws={ws} nameFor={(id) => nameFor(id)} />}
           {joined && (
             <ConnectionButton
-              friend={!info.group && friend !== undefined ? nameFor(friend) : undefined}
+              friend={
+                !info.group && count === 2 && friend !== undefined ? nameFor(friend) : undefined
+              }
             />
           )}
           {sharing && <ClipControls conversationId={call.conversationId} />}
