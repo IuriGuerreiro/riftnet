@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Riftnet",
+    "slug": "riftnet",
+    "version": "0.0.0",
+    "scheme": "riftnet",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "backgroundColor": "#0f0a1f",
+    "platforms": ["android"],
+    "plugins": [
+      [
+        "expo-font",
+        {
+          "fonts": [
+            "./node_modules/@expo-google-fonts/figtree/400Regular/Figtree_400Regular.ttf",
+            "./node_modules/@expo-google-fonts/figtree/500Medium/Figtree_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/figtree/600SemiBold/Figtree_600SemiBold.ttf",
+            "./node_modules/@expo-google-fonts/rubik/500Medium/Rubik_500Medium.ttf",
+            "./node_modules/@expo-google-fonts/rubik/600SemiBold/Rubik_600SemiBold.ttf"
+          ]
+        }
+      ],
+      [
+        "expo-splash-screen",
+        {
+          "image": "./assets/mark.png",
+          "imageWidth": 120,
+          "backgroundColor": "#0f0a1f"
+        }
+      ],
+      "expo-secure-store"
+    ],
+    "android": {
+      "package": "app.riftnet.mobile",
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/icon-foreground.png",
+        "backgroundColor": "#0f0a1f"
+      }
+    }
+  }
+}
