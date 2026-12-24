@@ -63,6 +63,28 @@ pub fn status_of(conns: impl IntoIterator<Item = Conn>, now: i64) -> Status {
     if any { Status::Idle } else { Status::Offline }
 }
 
+#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+pub enum PresencePreference {
+    #[default]
+    Online,
+    Idle,
+    DoNotDisturb,
+    Invisible,
+}
+
+impl PresencePreference {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Online => "online",
+            Self::Idle => "idle",
+            Self::DoNotDisturb => "do_not_disturb",
+            Self::Invisible => "invisible",
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,27 +106,5 @@ mod tests {
             status_of([conn(20, true), conn(5, false)], 10),
             Status::Idle
         );
-    }
-}
-
-#[derive(Debug, Clone, Copy, Deserialize, Serialize, Default, sqlx::Type)]
-#[serde(rename_all = "snake_case")]
-#[sqlx(type_name = "text", rename_all = "snake_case")]
-pub enum PresencePreference {
-    #[default]
-    Online,
-    Idle,
-    DoNotDisturb,
-    Invisible,
-}
-
-impl PresencePreference {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::Online => "online",
-            Self::Idle => "idle",
-            Self::DoNotDisturb => "do_not_disturb",
-            Self::Invisible => "invisible",
-        }
     }
 }
