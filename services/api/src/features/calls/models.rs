@@ -141,6 +141,21 @@ pub enum P2pError {
     NotAllowed,
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Guest {
+    pub user_id: i64,
+    pub name: String,
+    pub added_by: i64,
+}
+
+pub const MAX_GUESTS: usize = 3;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GuestError {
+    NotJoined,
+    TooMany,
+}
+
 #[derive(Debug, Clone)]
 pub struct Call {
     pub revision: u64,
@@ -149,6 +164,7 @@ pub struct Call {
     pub caller_id: i64,
     pub state: CallState,
     pub member_ids: Vec<i64>,
+    pub guests: Vec<Guest>,
     pub participants: Vec<Participant>,
     pub control: Option<Control>,
     pub watch: Option<Watch>,
@@ -172,6 +188,49 @@ impl Call {
         self.user_ids(|_| true)
     }
 
+    pub fn is_guest(&self, user_id: i64) -> bool {
+        self.guests.iter().any(|g| g.user_id == user_id)
+    }
+
+    pub fn can_enter(&self, user_id: i64) -> bool {
+        self.member_ids.contains(&user_id) || self.is_guest(user_id)
+    }
+
+    pub fn audience(&self) -> Vec<i64> {
+        let guests = self.guests.iter().map(|g| g.user_id);
+        self.member_ids.iter().copied().chain(guests).collect()
+    }
+
+    pub fn people_in_call(&self) -> usize {
+        self.user_ids(|p| !self.is_guest(p.user_id)).len()
+    }
+
+    pub fn add_guest(&mut self, connection_id: u64, guest: Guest) -> Result<(), GuestError> {
+        self.joined(guest.added_by, connection_id)
+            .ok_or(GuestError::NotJoined)?;
+        if self.is_guest(guest.user_id) {
+            return Ok(());
+        }
+        if self.guests.len() >= MAX_GUESTS {
+            return Err(GuestError::TooMany);
+        }
+        self.guests.push(guest);
+        Ok(())
+    }
+
+    pub fn take_guests(&mut self, gone: impl Fn(&Guest) -> bool) -> (Vec<i64>, Vec<Participant>) {
+        let ids: Vec<i64> = self
+            .guests
+            .extract_if(.., |g| gone(g))
+            .map(|g| g.user_id)
+            .collect();
+        let peers = self
+            .participants
+            .extract_if(.., |p| ids.contains(&p.user_id))
+            .collect();
+        (ids, peers)
+    }
+
     pub fn sharing_user_ids(&self) -> Vec<i64> {
         self.user_ids(|p| p.sharing_screen)
     }
@@ -185,7 +244,8 @@ impl Call {
     }
 
     pub fn h264(&self) -> H264 {
-        let plays = self.participants.iter().map(|p| p.h264);
+        let people = |p: &&Participant| !self.is_guest(p.user_id);
+        let plays = self.participants.iter().filter(people).map(|p| p.h264);
         plays.min().unwrap_or_default()
     }
 
@@ -496,11 +556,26 @@ mod tests {
             caller_id: HOST,
             state: CallState::Active,
             member_ids: vec![HOST, VIEWER, OTHER],
+            guests: Vec::new(),
             participants: vec![participant(HOST, true), participant(VIEWER, false)],
             control: None,
             watch: None,
             p2p: None,
         }
+    }
+
+    #[test]
+    fn a_bot_does_not_lower_the_video_codec() {
+        let mut c = call();
+        c.guests.push(Guest {
+            user_id: 50,
+            name: "Botty".into(),
+            added_by: HOST,
+        });
+        let mut bot = participant(50, false);
+        bot.h264 = H264::None;
+        c.participants.push(bot);
+        assert_eq!(c.h264(), H264::High);
     }
 
     const VIDEO: &str = "dQw4w9WgXcQ";

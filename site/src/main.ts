@@ -16,7 +16,11 @@ function setMenu(open: boolean) {
   menuIcon.setAttribute("href", open ? "#close" : "#menu");
 }
 
-menu.addEventListener("click", () => setMenu(menu.getAttribute("aria-expanded") !== "true"));
+menu.addEventListener("click", () => {
+  const open = menu.getAttribute("aria-expanded") !== "true";
+  setMenu(open);
+  if (open) links.querySelector<HTMLElement>("a")?.focus();
+});
 document.addEventListener("click", (event) => {
   if (event.target instanceof Node && !menu.contains(event.target)) setMenu(false);
 });

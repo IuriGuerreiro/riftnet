@@ -326,7 +326,7 @@ html.dark .search-bar:focus-within {
         display: none;
       }
       td::before {
-        content: attr(data-label) / "";
+        content: attr(data-label);
         display: block;
         color: var(--vp-c-brand-1);
         font-weight: 650;

@@ -25,7 +25,8 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.17.0"
+    "@bufbuild/protobuf": "^2.17.0",
+    "werift": "^0.29.4"
   },
   "devDependencies": {
     "@bufbuild/buf": "^1.75.0",

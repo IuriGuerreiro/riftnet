@@ -6,7 +6,7 @@ import { defineConfig } from "vitepress";
 
 import { site } from "../src/config";
 import { markdown } from "./markdown";
-import { isPublished, UNPUBLISHED } from "./published";
+import { isPublished } from "./published";
 
 const DOCS = new URL("../../docs/", import.meta.url);
 const DOCS_PATH = fileURLToPath(DOCS).replaceAll("\\", "/");
@@ -56,7 +56,9 @@ export default defineConfig({
   outDir: "dist/docs",
   cleanUrls: true,
   appearance: "force-dark",
-  srcExclude: UNPUBLISHED.map((path) => (path.endsWith("/") ? `${path}**` : path)),
+  srcExclude: readdirSync(DOCS, { recursive: true, encoding: "utf8" })
+    .map((path) => path.replaceAll("\\", "/"))
+    .filter((path) => path.endsWith(".md") && !isPublished(path)),
   rewrites: { "README.md": "index.md", ":folder/README.md": ":folder/index.md" },
   head: [
     ["link", { rel: "icon", type: "image/svg+xml", href: "/favicon.svg" }],

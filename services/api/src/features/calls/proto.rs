@@ -48,6 +48,15 @@ impl From<&Call> for v1::Call {
                 accepted: p.accepted,
             }),
             h264: c.h264() as i32,
+            bots: c
+                .guests
+                .iter()
+                .map(|g| v1::CallBot {
+                    user_id: g.user_id as u64,
+                    name: g.name.clone(),
+                    added_by: g.added_by as u64,
+                })
+                .collect(),
         }
     }
 }
