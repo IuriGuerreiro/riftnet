@@ -19,7 +19,7 @@ Riftnet uses Rust for the backend and native desktop helpers so the servers stay
 
 ## Client (web and desktop)
 
-- **UI:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod (`client/src/`). There is no mobile app workspace in this repository.
+- **UI:** React 19, TypeScript, Vite, Tailwind CSS v4, TanStack Router, TanStack Query, Zustand, React Hook Form, Zod (`client/src/`). The Android app is a React Native (Expo) workspace in `mobile/`.
 - **Desktop shell:** Electron (`client/electron/`) with `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, a custom `app://riftnet` protocol, and an allow-listed preload bridge (`window.riftnet`).
 - **Native Rust addon:** `client/native` (N-API) wraps `libs/share-play` for Share Play keyboard/mouse injection and `global-hotkey` for system-wide push-to-talk. On Windows it also captures the screen on the graphics card.
 - **Audio denoising:** `client/denoise` compiles DeepFilterNet 3 to WebAssembly (`deepFilter.wasm.gz`), paired with `@sapphi-red/web-noise-suppressor` (RNNoise) as a fallback.

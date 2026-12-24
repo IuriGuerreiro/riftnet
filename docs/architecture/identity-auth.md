@@ -20,7 +20,7 @@ Code: `services/api/src/features/auth/`.
 | Access token | Ed25519-signed JWT (`EdDSA`), 15 min TTL, verified statelessly |
 | Refresh token | 32-byte opaque token, 30 day TTL, stored as SHA-256 hash, rotated on use |
 | Username | Unique (`3` to `32` chars, `a-z 0-9 _ .`), chosen after first sign-up |
-| Client token storage | Currently `localStorage` via Zustand (`client/src/stores/auth.ts`); OS keychain on desktop is planned |
+| Client token storage | Currently `localStorage` via Zustand (`client/src/stores/auth.ts`); OS keychain on desktop is planned. Android uses the Keystore (`mobile/src/api/session.ts`) |
 
 ### Auth flow
 
