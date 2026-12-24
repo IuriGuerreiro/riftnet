@@ -38,9 +38,11 @@ Roles have an order. These rules stop people from gaining power they were not gi
 - You can only grant or remove permissions you have yourself. Taking a role from someone or deleting it counts too.
 - Only the owner can change their own roles.
 
+Open **Server settings** from the server name menu to manage roles, members, bans and the server name. You only see the tabs you have permission to use.
+
 ## Channel access
 
-Each channel lists the roles that can see it and the roles that can post. A role that can post can also see. The owner and admins always have full access.
+Each channel lists the roles that can see it and the roles that can post. Set them when you create or edit a channel. Channels hidden from Everyone show a lock. A role that can post can also see. The owner and admins always have full access.
 
 - New channels are open to Everyone, and so are channels that existed before roles.
 - Hidden channels are left out of the channel list, history and live messages. Asking for one returns `channel_not_found`, the same as a channel that does not exist.

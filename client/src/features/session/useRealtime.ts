@@ -4,7 +4,13 @@ import { useEffect } from "react";
 import { seedOwnPresence } from "@/api/presence-settings";
 import { usePresenceSettings } from "@/api/presence-settings-query";
 
-import { forgetServer, onServerRemoved, refreshServerAccess } from "../../api/server-access";
+import {
+  forgetServer,
+  onServerRemoved,
+  onServerUpdated,
+  refreshServer,
+  refreshServerAccess,
+} from "../../api/server-access";
 import { useAuth } from "../../stores/auth";
 import { useCalls } from "../../stores/calls";
 import { useChat } from "../../stores/chat";
@@ -21,11 +27,16 @@ export function useRealtime() {
   const userId = useAuth((state) => state.user?.id);
   useEffect(() => {
     if (!ws) return;
-    const unsubscribe = onServerRemoved(ws, (serverId) =>
-      forgetServer(queryClient, userId, serverId),
+    const removed = onServerRemoved(ws, (serverId) => forgetServer(queryClient, userId, serverId));
+    const updated = onServerUpdated(
+      ws,
+      (serverId) => void refreshServer(queryClient, userId, serverId),
     );
     void refreshServerAccess(queryClient, userId).catch(() => {});
-    return unsubscribe;
+    return () => {
+      removed();
+      updated();
+    };
   }, [ws, queryClient, userId]);
 
   useEffect(() => {

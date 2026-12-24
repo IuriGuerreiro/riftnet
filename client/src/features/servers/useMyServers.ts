@@ -5,9 +5,6 @@ import { reconcileServerAccess } from "../../api/server-access";
 import { listServerChannels, listServers } from "../../api/servers";
 import { useAuth } from "../../stores/auth";
 
-export type ServerSummary = Awaited<ReturnType<typeof listServers>>[number];
-export type ServerChannel = Awaited<ReturnType<typeof listServerChannels>>[number];
-
 export function useMyServers() {
   const userId = useAuth((state) => state.user?.id);
   const queryClient = useQueryClient();

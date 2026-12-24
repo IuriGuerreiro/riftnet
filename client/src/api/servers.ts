@@ -5,12 +5,31 @@ import { useAuth } from "../stores/auth";
 import { http } from "./http";
 
 const namedResource = z.object({ id: z.string(), name: z.string() });
-const serverList = z.array(namedResource.extend({ is_owner: z.boolean() }));
-const createdServer = z.object({ server: namedResource, default_channel: namedResource });
+export const permissionList = z.array(
+  z.enum(["manage_server", "manage_roles", "manage_channels", "invite", "kick", "ban"]),
+);
+export type ServerPermission = z.infer<typeof permissionList>[number];
+
+const serverSummary = namedResource.extend({
+  is_owner: z.boolean(),
+  permissions: permissionList,
+  rank: z.number(),
+});
+export type ServerSummary = z.infer<typeof serverSummary>;
+
+const serverChannel = namedResource.extend({
+  can_post: z.boolean(),
+  view_role_ids: z.array(z.string()),
+  post_role_ids: z.array(z.string()),
+});
+export type ServerChannel = z.infer<typeof serverChannel>;
+export type ChannelAccess = Pick<ServerChannel, "view_role_ids" | "post_role_ids">;
+
+const createdServer = z.object({ server: namedResource, default_channel: serverChannel });
 const serverInvite = z.object({ token: z.string() });
 
 export async function listServers() {
-  return serverList.parse(await http<unknown>("/servers"));
+  return z.array(serverSummary).parse(await http<unknown>("/servers"));
 }
 
 export async function createServer(name: string) {
@@ -18,7 +37,7 @@ export async function createServer(name: string) {
 }
 
 export async function listServerChannels(serverId: string) {
-  return z.array(namedResource).parse(await http<unknown>(`/servers/${serverId}/channels`));
+  return z.array(serverChannel).parse(await http<unknown>(`/servers/${serverId}/channels`));
 }
 
 export async function createServerInvite(serverId: string) {
@@ -35,26 +54,47 @@ export async function joinServer(token: string) {
   );
 }
 
-export async function createChannel(serverId: string, name: string) {
-  return namedResource.parse(
+export async function createChannel(serverId: string, name: string, access: ChannelAccess) {
+  return serverChannel.parse(
     await http<unknown>(`/servers/${serverId}/channels`, {
       method: "POST",
-      body: { name },
+      body: { name, access },
     }),
   );
 }
 
-export async function renameChannel(serverId: string, channelId: string, name: string) {
-  return namedResource.parse(
+export async function updateChannel(
+  serverId: string,
+  channelId: string,
+  name: string,
+  access: ChannelAccess,
+) {
+  return serverChannel.parse(
     await http<unknown>(`/servers/${serverId}/channels/${channelId}`, {
       method: "PATCH",
-      body: { name },
+      body: { name, access },
     }),
   );
 }
 
+export function deleteChannel(serverId: string, channelId: string) {
+  return http<undefined>(`/servers/${serverId}/channels/${channelId}`, { method: "DELETE" });
+}
+
+export async function renameServer(serverId: string, name: string) {
+  return namedResource.parse(
+    await http<unknown>(`/servers/${serverId}`, { method: "PATCH", body: { name } }),
+  );
+}
+
+const serverMember = namedResource.extend({
+  is_owner: z.boolean(),
+  role_ids: z.array(z.string()),
+});
+export type ServerMember = z.infer<typeof serverMember>;
+
 const membersPage = z.object({
-  members: z.array(namedResource.extend({ is_owner: z.boolean() })),
+  members: z.array(serverMember),
   next_after_id: z.string().nullable(),
 });
 
@@ -77,6 +117,10 @@ export function useServerMembers(serverId: string, kind: "members" | "bans") {
 
 export function banServerMember(serverId: string, userId: string) {
   return http<undefined>(`/servers/${serverId}/bans/${userId}`, { method: "POST" });
+}
+
+export function kickServerMember(serverId: string, userId: string) {
+  return http<undefined>(`/servers/${serverId}/members/${userId}`, { method: "DELETE" });
 }
 
 export function leaveServer(serverId: string) {

@@ -11,6 +11,7 @@ export interface Person {
   id: string;
   name: string;
   owner?: boolean;
+  color?: string;
 }
 
 function Label({ children }: { children: ReactNode }) {
@@ -35,7 +36,9 @@ function Row({ p, online, extra }: { p: Person; online: boolean; extra?: ReactNo
         <AvatarWithStatus userId={p.id} ringClass="border-surface-1" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1">
-            <span className="truncate text-[13px] font-medium">{p.name}</span>
+            <span className="truncate text-[13px] font-medium" style={{ color: p.color }}>
+              {p.name}
+            </span>
             {p.owner && <Crown aria-label="Owner" className="size-3 shrink-0 text-warning/80" />}
           </span>
           <ActivityLine userId={p.id} />
