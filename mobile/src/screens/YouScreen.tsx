@@ -11,14 +11,16 @@ import {
   Smile,
   UserRoundX,
 } from "lucide-react-native";
+import { useState } from "react";
 import { Pressable, ScrollView, Switch, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
+import { useLogout, useMe } from "../api/auth";
 import { Avatar } from "../components/Avatar";
 import { Button } from "../components/Button";
+import { ConfirmDialog } from "../components/ConfirmDialog";
 import { Screen, ScreenHeader } from "../components/Screen";
 import { SectionLabel } from "../components/SectionLabel";
-import { me } from "../sample/data";
 import { soon } from "../sample/soon";
 import { useShell } from "../sample/store";
 import { colors } from "../theme";
@@ -28,18 +30,20 @@ function Option({
   label,
   value,
   danger = false,
+  onPress = () => soon(label),
 }: {
   icon: LucideIcon;
   label: string;
   value?: string;
   danger?: boolean;
+  onPress?: () => void;
 }) {
   return (
     <Pressable
       accessibilityRole="button"
       style={styles.option}
       android_ripple={{ color: colors.surface2 }}
-      onPress={() => soon(label)}
+      onPress={onPress}
     >
       <Icon size={21} color={danger ? colors.danger : colors.brandText} />
       <Text style={[styles.label, danger && styles.danger]}>{label}</Text>
@@ -89,11 +93,15 @@ function PreviewStates() {
 }
 
 export function YouScreen() {
+  const me = useMe();
+  const logout = useLogout();
+  const [confirming, setConfirming] = useState(false);
+
   return (
     <Screen header={<ScreenHeader title="You" />}>
       <ScrollView contentContainerStyle={styles.list}>
         <View style={styles.profile}>
-          <Avatar id={me.id} name={me.name} size={76} presence={me.presence} />
+          <Avatar id={me.id} name={me.name} size={76} presence="online" />
           <View style={styles.identity}>
             <Text style={styles.name} numberOfLines={1}>
               {me.name}
@@ -102,13 +110,14 @@ export function YouScreen() {
               @{me.username}
             </Text>
           </View>
-          <Button
-            label="Edit profile"
-            icon={Pencil}
-            variant="secondary"
-            onPress={() => soon("Edit profile")}
-          />
         </View>
+        <Button
+          label="Edit profile"
+          icon={Pencil}
+          variant="secondary"
+          style={styles.edit}
+          onPress={() => soon("Edit profile")}
+        />
         <Option icon={Smile} label="Status" value="Online" />
         <Option icon={KeyRound} label="Account" />
         <Option icon={UserRoundX} label="Blocked users" />
@@ -124,9 +133,18 @@ export function YouScreen() {
         </View>
         <PreviewStates />
         <View style={styles.section}>
-          <Option icon={LogOut} label="Log out" danger />
+          <Option icon={LogOut} label="Log out" danger onPress={() => setConfirming(true)} />
         </View>
       </ScrollView>
+      <ConfirmDialog
+        visible={confirming}
+        title="Log out?"
+        text="You'll need your password to log back in."
+        confirm="Log out"
+        pending={logout.isPending}
+        onConfirm={() => logout.mutate()}
+        onCancel={() => setConfirming(false)}
+      />
     </Screen>
   );
 }
@@ -140,6 +158,7 @@ const styles = StyleSheet.create((theme) => ({
     alignItems: "center",
     gap: 16,
   },
+  edit: { marginHorizontal: 20, marginBottom: 12 },
   identity: { flex: 1, gap: 2 },
   name: { color: theme.colors.text, fontFamily: theme.fonts.display, fontSize: 22 },
   section: {

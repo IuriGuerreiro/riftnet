@@ -2,7 +2,7 @@
 
 ## In plain terms
 
-Both the Riftnet web app and the Electron desktop app are built from one React + TypeScript codebase in `client/`. On the web, it uses standard browser APIs. On desktop, a small Electron bridge adds the custom screen picker, global push-to-talk, Share Play remote control, native notifications, and signed app updates. The Android app is a separate React Native workspace in [`mobile/`](../../mobile/README.md). It is only a shell with sample data so far.
+Both the Riftnet web app and the Electron desktop app are built from one React + TypeScript codebase in `client/`. On the web, it uses standard browser APIs. On desktop, a small Electron bridge adds the custom screen picker, global push-to-talk, Share Play remote control, native notifications, and signed app updates. The Android app is a separate React Native workspace in [`mobile/`](../../mobile/README.md). It has the app shell and email login so far; the rest shows sample data. Both apps share the session store, token refresh, API types and login rules in `libs/client-shared/`.
 
 ## Stack
 
@@ -77,4 +77,4 @@ The router redirects based on auth state: `/login`, `/username`, or `/`.
 
 - `src/api/http.ts` attaches the Bearer access token and refreshes automatically before expiry (and retries once on HTTP 401).
 - If refresh fails, the auth store clears and redirects to `/login`.
-- Access and refresh tokens are currently persisted in `localStorage` via Zustand (`src/stores/auth.ts`). Moving desktop tokens into the OS keychain is still open work.
+- Access and refresh tokens are currently persisted in `localStorage` via Zustand (`src/stores/auth.ts`). The Android app keeps them encrypted with the Android Keystore (`mobile/src/api/session.ts`). Moving desktop tokens into the OS keychain is still open work.

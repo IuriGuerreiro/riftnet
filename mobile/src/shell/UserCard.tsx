@@ -3,9 +3,9 @@ import { AudioLines, Bell, ChevronDown, Mic, MicOff, PhoneOff } from "lucide-rea
 import { Pressable, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
+import { useMe } from "../api/auth";
 import { Avatar } from "../components/Avatar";
 import { IconButton } from "../components/IconButton";
-import { me } from "../sample/data";
 import { soon } from "../sample/soon";
 import { useShell } from "../sample/store";
 import { colors } from "../theme";
@@ -51,6 +51,7 @@ export function CallRow() {
 export function UserCard({ bottom }: { bottom: number }) {
   const navigation = useNavigation();
   const inCall = useShell((s) => s.inCall);
+  const me = useMe();
   return (
     <View style={[styles.card, { bottom }]}>
       {inCall && <CallRow />}
@@ -62,13 +63,7 @@ export function UserCard({ bottom }: { bottom: number }) {
           style={styles.open}
           onPress={() => navigation.navigate("You")}
         >
-          <Avatar
-            id={me.id}
-            name={me.name}
-            size={42}
-            presence={me.presence}
-            edge={colors.surface3}
-          />
+          <Avatar id={me.id} name={me.name} size={42} presence="online" edge={colors.surface3} />
           <View style={styles.text}>
             <View style={styles.nameLine}>
               <Text style={styles.name} numberOfLines={1}>

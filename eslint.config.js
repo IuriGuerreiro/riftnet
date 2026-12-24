@@ -45,6 +45,7 @@ export default tseslint.config(
           "./client/tsconfig.node.json",
           "./tools/mock/tsconfig.json",
           "./libs/bot-sdk/tsconfig.json",
+          "./libs/client-shared/tsconfig.json",
           "./site/tsconfig.json",
           "./mobile/tsconfig.json",
         ],

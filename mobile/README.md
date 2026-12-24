@@ -2,7 +2,7 @@
 
 React Native app for Android, built with Expo development builds. Expo Go does not work because the app uses native modules.
 
-**Status:** app shell only. Every screen shows sample data from `src/sample/`. Nothing talks to the API yet.
+**Status:** the app shell and email login work. Messages, servers and calls still show sample data from `src/sample/`. Google login is not on the phone yet: the API only redirects to the web app or a desktop loopback address.
 
 ## Set up
 
@@ -20,15 +20,27 @@ pnpm android
 
 This builds the app, installs it and starts live reload. Build again only when native packages or `app.json` change. Otherwise `pnpm start` is enough.
 
+The app uses `https://api.riftnet.app` by default. To use a local API with a debug build:
+
+```sh
+adb reverse tcp:7100 tcp:7100
+EXPO_PUBLIC_API_HTTP=http://127.0.0.1:7100 pnpm start
+```
+
+Release builds only allow HTTPS.
+
 ## Layout
 
 | Folder | Contents |
 | --- | --- |
-| `src/navigation/` | Root stack: main view, chat, friends and settings |
+| `src/navigation/` | Root stack: login screens when logged out, the app when logged in |
+| `src/api/` | API calls. The session is kept in the Android Keystore through `expo-secure-store` |
 | `src/shell/` | The main view: server rail, messages, channels and user card |
 | `src/screens/` | One file per screen |
 | `src/components/` | Shared pieces such as avatars, buttons and banners |
 | `src/sample/` | Placeholder data. Delete each part as its real feature lands |
 | `src/theme.ts` | Colors and fonts, same values as the desktop client |
+
+The session store, token refresh, API types and login rules come from [`libs/client-shared`](../libs/client-shared), which the desktop client uses too.
 
 `android/` is generated from `app.json` and not committed.

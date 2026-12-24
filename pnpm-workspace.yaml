@@ -1,6 +1,7 @@
 packages:
   - client
   - mobile
+  - libs/client-shared
   - libs/bot-sdk
   - site
   - tools/mock

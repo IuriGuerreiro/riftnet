@@ -1,5 +1,5 @@
 import type { LucideIcon } from "lucide-react-native";
-import { Pressable, type StyleProp, Text, type ViewStyle } from "react-native";
+import { ActivityIndicator, Pressable, type StyleProp, Text, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
 import { colors } from "../theme";
@@ -9,23 +9,28 @@ export function Button({
   icon: Icon,
   onPress,
   variant = "primary",
+  pending = false,
   style,
 }: {
   label: string;
   icon?: LucideIcon;
   onPress: () => void;
-  variant?: "primary" | "secondary" | "text";
+  variant?: "primary" | "secondary" | "danger" | "text";
+  pending?: boolean;
   style?: StyleProp<ViewStyle>;
 }) {
-  const color = variant === "primary" ? colors.onBrand : colors.brandText;
+  const color = variant === "primary" || variant === "danger" ? colors.onBrand : colors.brandText;
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ busy: pending, disabled: pending }}
+      disabled={pending}
       onPress={onPress}
       android_ripple={{ color: colors.lineStrong }}
-      style={[styles.root, styles[variant], style]}
+      style={[styles.root, styles[variant], pending && styles.pending, style]}
     >
-      {Icon && <Icon size={19} color={color} />}
+      {pending && <ActivityIndicator size="small" color={color} />}
+      {Icon && !pending && <Icon size={19} color={color} />}
       <Text style={[styles.label, { color }]}>{label}</Text>
     </Pressable>
   );
@@ -44,6 +49,8 @@ const styles = StyleSheet.create((theme) => ({
   },
   primary: { backgroundColor: theme.colors.brand },
   secondary: { backgroundColor: theme.colors.surface4 },
+  danger: { backgroundColor: theme.colors.dangerFill },
   text: { backgroundColor: "transparent" },
+  pending: { opacity: 0.7 },
   label: { fontFamily: theme.fonts.semibold, fontSize: 15 },
 }));
