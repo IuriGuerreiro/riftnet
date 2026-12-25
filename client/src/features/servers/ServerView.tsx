@@ -16,6 +16,8 @@ import { cn } from "@/lib/utils";
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import { useServerRoles } from "../../api/server-roles";
 import {
+  channelCanPost,
+  channelIsPrivate,
   joinServer,
   type ServerMember,
   type ServerSummary,
@@ -131,10 +133,10 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
           <span className="grid size-7 shrink-0 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
-            {!selected || selected.view_role_ids.includes(serverId) ? (
-              <Hash className="size-4" />
-            ) : (
+            {channelIsPrivate(selected, serverId) ? (
               <Lock aria-label="Private channel" className="size-4" />
+            ) : (
+              <Hash className="size-4" />
             )}
           </span>
           <div className="min-w-0 flex-1">
@@ -163,7 +165,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             channelId={selected.id}
             serverId={serverId}
             name={selected.name}
-            canPost={selected.can_post}
+            canPost={channelCanPost(selected)}
             onUnavailable={loseAccess}
             onChannelUnavailable={refreshChannels}
           />

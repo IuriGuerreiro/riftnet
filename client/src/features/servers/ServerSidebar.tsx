@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useUi } from "@/stores/ui";
 
 import { forgetServer } from "../../api/server-access";
-import type { ServerChannel } from "../../api/servers";
+import { channelIsPrivate, type ServerChannel } from "../../api/servers";
 import { useAuth } from "../../stores/auth";
 import { ChannelDialog } from "./ChannelDialog";
 import { can } from "./permissions";
@@ -137,10 +137,10 @@ export function ServerSidebar({
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                   )}
                 >
-                  {channel.view_role_ids.includes(serverId) ? (
-                    <Hash className="size-4 shrink-0 opacity-60" />
-                  ) : (
+                  {channelIsPrivate(channel, serverId) ? (
                     <Lock aria-label="Private channel" className="size-4 shrink-0 opacity-60" />
+                  ) : (
+                    <Hash className="size-4 shrink-0 opacity-60" />
                   )}
                   <span className="min-w-0 flex-1 truncate">{channel.name}</span>
                 </button>

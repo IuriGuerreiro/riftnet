@@ -9,21 +9,47 @@ export const permissionList = z.array(
   z.enum(["manage_server", "manage_roles", "manage_channels", "invite", "kick", "ban"]),
 );
 export type ServerPermission = z.infer<typeof permissionList>[number];
+const ALL_PERMISSIONS: ServerPermission[] = [
+  "manage_server",
+  "manage_roles",
+  "manage_channels",
+  "invite",
+  "kick",
+  "ban",
+];
 
-const serverSummary = namedResource.extend({
-  is_owner: z.boolean(),
-  permissions: permissionList,
-  rank: z.number(),
-});
+const serverSummary = namedResource
+  .extend({
+    is_owner: z.boolean(),
+    permissions: permissionList.optional(),
+    rank: z.number().optional(),
+  })
+  .transform((server) => ({
+    ...server,
+    permissions: server.permissions ?? (server.is_owner ? [...ALL_PERMISSIONS] : []),
+    rank: server.rank ?? (server.is_owner ? Number.MAX_SAFE_INTEGER : 0),
+  }));
 export type ServerSummary = z.infer<typeof serverSummary>;
 
 const serverChannel = namedResource.extend({
-  can_post: z.boolean(),
-  view_role_ids: z.array(z.string()),
-  post_role_ids: z.array(z.string()),
+  can_post: z.boolean().optional(),
+  view_role_ids: z.array(z.string()).optional(),
+  post_role_ids: z.array(z.string()).optional(),
 });
 export type ServerChannel = z.infer<typeof serverChannel>;
-export type ChannelAccess = Pick<ServerChannel, "view_role_ids" | "post_role_ids">;
+export interface ChannelAccess {
+  view_role_ids: string[];
+  post_role_ids: string[];
+}
+
+export function channelCanPost(channel: ServerChannel | undefined) {
+  return channel?.can_post ?? true;
+}
+
+export function channelIsPrivate(channel: ServerChannel | undefined, serverId: string) {
+  if (!channel?.view_role_ids) return false;
+  return !channel.view_role_ids.includes(serverId);
+}
 
 const createdServer = z.object({ server: namedResource, default_channel: serverChannel });
 const serverInvite = z.object({ token: z.string() });
@@ -89,7 +115,7 @@ export async function renameServer(serverId: string, name: string) {
 
 const serverMember = namedResource.extend({
   is_owner: z.boolean(),
-  role_ids: z.array(z.string()),
+  role_ids: z.array(z.string()).default([]),
 });
 export type ServerMember = z.infer<typeof serverMember>;
 
