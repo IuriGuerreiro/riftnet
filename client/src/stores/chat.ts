@@ -31,6 +31,7 @@ interface ChatState {
   conversations: Conversation[];
   messages: Record<Key, ChatMessage[]>;
   lastSeq: Record<Key, bigint>;
+  startReached: Record<Key, boolean>;
   selected: bigint | null;
   replyingTo: bigint | null;
   deleted: Record<Key, bigint[]>;
@@ -91,6 +92,7 @@ const initialChat: ChatState = {
   conversations: [],
   messages: {},
   lastSeq: {},
+  startReached: {},
   selected: null,
   replyingTo: null,
   deleted: {},
@@ -101,6 +103,7 @@ const chat = combine(initialChat, (set, get) => {
   const run = withRequestError(set);
   let myId = 0n;
   let sendCounter = 0;
+  const loadingOlder = new Set<Key>();
 
   function addMessages(conversationId: bigint, incoming: ChatMessage[], update?: SyncResult) {
     const k = key(conversationId);
@@ -187,6 +190,7 @@ const chat = combine(initialChat, (set, get) => {
     const reply = await ws.request("sync", { conversationId, afterSeq: after });
     if (reply.case !== "syncResult") return;
     const r = reply.value;
+    if (!r.complete) setStartReached(conversationId, false);
     addMessages(
       conversationId,
       [...r.messages, ...r.edited].map((m) => toChat(m, true)),
@@ -195,19 +199,27 @@ const chat = combine(initialChat, (set, get) => {
     removeMessages(conversationId, r.deletedIds);
   }
 
+  function setStartReached(conversationId: bigint, reached: boolean) {
+    set((s) => ({ startReached: { ...s.startReached, [key(conversationId)]: reached } }));
+  }
+
   async function loadHistory(ws: WsClient, conversationId: bigint, beforeId?: bigint) {
-    const reply = await ws.request("getHistory", {
-      conversationId,
-      beforeId,
-      limit: beforeId === undefined ? 50 : 100,
-    });
-    const page = reply.case === "history" ? reply.value.messages : [];
-    if (!page.length && beforeId !== undefined) return false;
-    addMessages(
-      conversationId,
-      page.map((m) => toChat(m, true)),
-    );
+    const limit = beforeId === undefined ? 50 : 100;
+    const reply = await ws.request("getHistory", { conversationId, beforeId, limit });
+    if (reply.case !== "history") return false;
+    const page = reply.value.messages;
+    if (page.length || beforeId === undefined)
+      addMessages(
+        conversationId,
+        page.map((m) => toChat(m, true)),
+      );
+    setStartReached(conversationId, page.length < limit);
     return page.length > 0;
+  }
+
+  function oldestLoaded(conversationId: bigint) {
+    const loaded = (get().messages[key(conversationId)] ?? []).filter((m) => m.id !== 0n);
+    return loaded.reduce((min, m) => (m.id < min ? m.id : min), loaded[0]?.id ?? 0n);
   }
 
   async function loadConversations(ws: WsClient) {
@@ -324,7 +336,8 @@ const chat = combine(initialChat, (set, get) => {
   async function select(ws: WsClient, conversationId: bigint) {
     if (!get().conversations.some((c) => c.id === conversationId)) await loadConversations(ws);
     set({ selected: conversationId, replyingTo: null });
-    if (get().lastSeq[key(conversationId)] === undefined) await loadHistory(ws, conversationId);
+    if (get().startReached[key(conversationId)] === undefined)
+      await loadHistory(ws, conversationId);
     else await sync(ws, conversationId);
     await readUpToLatest(ws, conversationId);
   }
@@ -342,12 +355,20 @@ const chat = combine(initialChat, (set, get) => {
     retry,
     setReplyingTo: (messageId: bigint | null) => set({ replyingTo: messageId }),
 
+    loadOlder: async (ws: WsClient, conversationId: bigint) => {
+      const k = key(conversationId);
+      const oldest = oldestLoaded(conversationId);
+      if (loadingOlder.has(k) || get().startReached[k] !== false) return;
+      loadingOlder.add(k);
+      await run(() => loadHistory(ws, conversationId, oldest || undefined));
+      loadingOlder.delete(k);
+    },
+
     loadUntil: async (ws: WsClient, conversationId: bigint, messageId: bigint) => {
       const k = key(conversationId);
       const has = () => get().messages[k]?.some((m) => m.id === messageId) ?? false;
       for (let page = 0; page < MAX_JUMP_PAGES && !has(); page++) {
-        const loaded = (get().messages[k] ?? []).filter((m) => m.id !== 0n);
-        const oldest = loaded.reduce((min, m) => (m.id < min ? m.id : min), loaded[0]?.id ?? 0n);
+        const oldest = oldestLoaded(conversationId);
         if (oldest !== 0n && oldest < messageId) break;
         if (!(await loadHistory(ws, conversationId, oldest))) break;
       }

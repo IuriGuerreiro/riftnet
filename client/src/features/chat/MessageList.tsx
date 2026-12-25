@@ -1,5 +1,7 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 
+import { Button } from "@/components/ui/button";
+
 import { formatDay } from "../../lib/time";
 import { type ChatMessage, useChat } from "../../stores/chat";
 import { useConnection } from "../../stores/connection";
@@ -10,6 +12,9 @@ import { messageDomId } from "./jumpTo";
 import { DayDivider } from "./MessageFrame";
 import { MessageRow } from "./MessageRow";
 import { isNearBottom } from "./nearBottom";
+
+const LOAD_OLDER_PX = 300;
+const rowKey = (m?: ChatMessage) => m && (m.nonce ?? m.id.toString());
 
 export function MessageList({
   conversationId,
@@ -24,11 +29,18 @@ export function MessageList({
   const rows = useMemo(() => groupMessages(messages ?? []), [messages]);
   const scroller = useRef<HTMLDivElement>(null);
   const pinned = useRef(true);
+  const fromBottom = useRef(0);
+  const shown = useRef<{ first?: string; last?: string }>({});
+  const startReached = useChat((s) => s.startReached[conversationId.toString()]);
+  const loadOlder = useChat((s) => s.loadOlder);
   const ws = useConnection((s) => s.ws);
   const remove = useChat((s) => s.remove);
   const [deleting, setDeleting] = useState<ChatMessage | null>(null);
   const [lastRow] = [...rows].reverse();
   const last = lastRow?.message;
+  const firstKey = rowKey(rows[0]?.message);
+  const lastKey = rowKey(last);
+  const lastIsMine = last?.authorId === myId;
 
   useLayoutEffect(() => {
     const el = scroller.current;
@@ -47,21 +59,38 @@ export function MessageList({
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (pinned.current || last?.authorId === myId) el.scrollTop = el.scrollHeight;
-  }, [rows.length, last, myId]);
+    const { first, last: previousLast } = shown.current;
+    shown.current = { first: firstKey, last: lastKey };
+    if (pinned.current || (lastIsMine && lastKey !== previousLast)) el.scrollTop = el.scrollHeight;
+    else if (firstKey !== first) el.scrollTop = el.scrollHeight - fromBottom.current;
+  }, [rows, firstKey, lastKey, lastIsMine]);
 
   return (
     <div
       ref={scroller}
       onScroll={(e) => {
-        pinned.current = isNearBottom(e.currentTarget);
+        const el = e.currentTarget;
+        pinned.current = isNearBottom(el);
+        fromBottom.current = el.scrollHeight - el.scrollTop;
+        if (ws && el.scrollTop < LOAD_OLDER_PX) void loadOlder(ws, conversationId);
       }}
       className="flex-1 overflow-y-auto pb-4"
     >
       <div className="flex min-h-full flex-col justify-end">
-        <div className="px-4 pt-8 pb-2">{intro}</div>
+        {startReached && <div className="px-4 pt-8 pb-2">{intro}</div>}
+        {startReached === false && (
+          <div className="px-4 pt-4">
+            <Button
+              variant="ghost"
+              disabled={!ws}
+              onClick={() => ws && void loadOlder(ws, conversationId)}
+            >
+              Load older messages
+            </Button>
+          </div>
+        )}
         {rows.map(({ message: m, time, header, dayDivider }) => (
-          <div key={m.nonce ?? m.id.toString()}>
+          <div key={rowKey(m)}>
             {dayDivider && <DayDivider>{formatDay(time)}</DayDivider>}
             <BlockedMessage
               authorId={m.authorId}
