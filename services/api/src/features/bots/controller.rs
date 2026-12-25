@@ -21,9 +21,6 @@ impl FromRequestParts<AppState> for BotOwner {
 
     async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
         let auth = AuthUser::from_request_parts(parts, state).await?;
-        if state.auth.is_device_revoked(auth.device_id).await? {
-            return Err(ApiError::Unauthorized("session_revoked"));
-        }
         Ok(Self(auth.user_id))
     }
 }

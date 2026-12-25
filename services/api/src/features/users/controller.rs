@@ -11,6 +11,7 @@ use super::service::ProfileChanges;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
+use crate::common::upload::read_body;
 
 pub async fn get_me(auth: AuthUser, State(state): State<AppState>) -> Result<Json<User>, ApiError> {
     Ok(Json(state.users.get(auth.user_id).await?))
@@ -75,21 +76,16 @@ pub async fn put_image(
         IMAGE_LIMIT_PER_USER,
         IMAGE_WINDOW,
     )?;
-    let slot = state.users.image_slot()?;
-    let data = axum::body::to_bytes(body, MAX_IMAGE_BYTES)
-        .await
-        .map_err(|_| {
+    let _slot = state.users.image_slot(auth.user_id).await?;
+    let data = read_body(body, MAX_IMAGE_BYTES).await.map_err(|e| {
+        e.into_api(|| {
             ApiError::bad_request(
                 "file_too_large",
                 format!("{} must be 8 MB or less", kind.name()),
             )
-        })?;
-    Ok(Json(
-        state
-            .users
-            .set_image(auth.user_id, kind, data, slot)
-            .await?,
-    ))
+        })
+    })?;
+    Ok(Json(state.users.set_image(auth.user_id, kind, data).await?))
 }
 
 pub async fn delete_image(

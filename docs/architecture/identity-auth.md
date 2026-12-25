@@ -17,7 +17,7 @@ Code: `services/api/src/features/auth/`.
 | Identity store | `services/api` + Postgres (`users`, `devices`, `refresh_tokens`, `email_codes`, `oauth_identities`) |
 | Password hash | Argon2id (`argon2` crate default: 19 MiB, 2 passes, 1 lane); legacy bcrypt hashes upgrade on login |
 | Login methods | Email + password, Google (2FA and passkeys are planned, not shipped) |
-| Access token | Ed25519-signed JWT (`EdDSA`), 15 min TTL, verified statelessly |
+| Access token | Ed25519-signed JWT (`EdDSA`), 15 min TTL. Each HTTP request also checks that the device was not signed out |
 | Refresh token | 32-byte opaque token, 30 day TTL, stored as SHA-256 hash, rotated on use |
 | Username | Unique (`3` to `32` chars, `a-z 0-9 _ .`), chosen after first sign-up |
 | Client token storage | Currently `localStorage` via Zustand (`client/src/stores/auth.ts`); OS keychain on desktop is planned. Android uses the Keystore (`mobile/src/api/session.ts`) |
@@ -36,7 +36,7 @@ flowchart LR
 - **Login (`POST /auth/login`):** Rate-limited per IP and per email. Verifies against a dummy hash when the email does not exist so unknown emails and wrong passwords return `401 invalid_credentials` in the same amount of time.
 - **Password-check concurrency:** Argon2id hashing runs on Tokio blocking threads behind a semaphore (`AUTH_CONCURRENCY`, default `2`, range `1` to `1024`). Requests waiting more than 250 ms return HTTP `429` even when `RATE_LIMITS=off`. Metrics: `auth_request_duration_seconds`, `auth_identity_queue_seconds`, `auth_identity_overload_total`.
 - **Refresh rotation (`POST /auth/refresh`):** Marks the old token used and issues a fresh pair. Reuse within 30 seconds (such as two tabs refreshing at once) returns `409 refresh_superseded`; later reuse is treated as token theft and revokes the entire device.
-- **Logout and revocation (`POST /auth/logout`, `DELETE /auth/sessions/{id}`):** Sets `devices.revoked_at` and publishes to NATS `device.<device_id>.revoked`, closing all open WebSockets for that device immediately with code `4003`.
+- **Logout and revocation (`POST /auth/logout`, `DELETE /auth/sessions/{id}`):** Sets `devices.revoked_at` and publishes to NATS `device.<device_id>.revoked`, closing all open WebSockets for that device immediately with code `4003`. HTTP requests with that device's access token get `401 session_revoked` from then on.
 
 ### HTTP endpoints
 
@@ -95,6 +95,7 @@ payload: { sub: user_id, did: device_id, iat, exp (+15 min), iss: "api" }
 - Never log passwords or tokens (verified by tests and `skip_all` on tracing spans).
 - Wrong current password on `POST /auth/password` returns `400 wrong_password` (never `401`) so the client does not treat it as an expired session; 10 wrong attempts in 15 min return `429`.
 - Login rate limits: 10/min per IP, 5/min per IP + email, and 20 failed attempts per 15 min per email. Register: 5/min per IP.
+- "Per IP" means the visitor's address. Behind a proxy, `CLIENT_IP_HEADER` names the header that carries it; the production image uses Cloudflare's `cf-connecting-ip`. Set it only when the proxy always overwrites that header. An IPv6 `/64` network counts as one address.
 - Signing key is auto-generated at `infra/.secrets/api_signing_key` outside production only.
 
 ### Historical Zitadel migration

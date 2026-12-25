@@ -13,5 +13,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app /usr/local/bin/app
 # Runs as root for now: the secrets volume is root-owned.
-ENV APP_ENV=production LOG_FORMAT=json
+# Cloudflare sets this header on every request, and the tunnel is the only way in.
+ENV APP_ENV=production LOG_FORMAT=json CLIENT_IP_HEADER=cf-connecting-ip
 ENTRYPOINT ["/usr/local/bin/app"]
