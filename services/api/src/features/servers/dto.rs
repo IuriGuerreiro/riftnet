@@ -1,6 +1,4 @@
 use super::models::{ChannelAccess, ServerMember};
-use super::permissions::Permissions;
-use super::role_service::{NewRole, RoleChanges};
 use crate::common::error::ApiError;
 use serde::{Deserialize, Serialize};
 
@@ -30,42 +28,6 @@ impl ChannelInput {
             view_role_ids: role_ids(&access.view_role_ids)?,
             post_role_ids: role_ids(&access.post_role_ids)?,
         }))
-    }
-}
-
-#[derive(Deserialize)]
-pub struct NewRoleInput {
-    name: String,
-    #[serde(default)]
-    color: i32,
-    #[serde(default)]
-    permissions: Permissions,
-}
-
-impl From<NewRoleInput> for NewRole {
-    fn from(input: NewRoleInput) -> Self {
-        Self {
-            name: input.name,
-            color: input.color,
-            permissions: input.permissions,
-        }
-    }
-}
-
-#[derive(Deserialize)]
-pub struct RoleChangesInput {
-    name: Option<String>,
-    color: Option<i32>,
-    permissions: Option<Permissions>,
-}
-
-impl From<RoleChangesInput> for RoleChanges {
-    fn from(input: RoleChangesInput) -> Self {
-        Self {
-            name: input.name,
-            color: input.color,
-            permissions: input.permissions,
-        }
     }
 }
 
@@ -124,6 +86,7 @@ impl From<Vec<ServerMember>> for MembersPage {
 #[cfg(test)]
 mod tests {
     use super::super::models::{Server, ServerMembership};
+    use super::super::permissions::Permissions;
     use super::*;
     use serde_json::{json, to_value};
 

@@ -2,7 +2,7 @@ import { type RefObject, useEffect } from "react";
 
 import type { Call } from "../gen/v1/calls_pb";
 import { sendInput } from "../stores/calls";
-import { type InputEvent, normalizePointer, PING_MS, sendable, wheelLines } from "./sharePlayWire";
+import { type InputEvent, PING_MS, pointerOn, sendable, wheelLines } from "./sharePlayWire";
 
 export function controlView(call: Call | null, me: bigint | undefined) {
   const c = call?.control;
@@ -30,14 +30,7 @@ export function useControlInput(video: RefObject<HTMLVideoElement | null>, activ
       keys.clear();
       buttons.clear();
     };
-    const at = (e: MouseEvent) =>
-      normalizePointer(
-        e.clientX,
-        e.clientY,
-        el.getBoundingClientRect(),
-        el.videoWidth,
-        el.videoHeight,
-      );
+    const at = (e: MouseEvent) => pointerOn(el, e);
     const move = (e: PointerEvent) => {
       const p = at(e);
       if (!p) return;
@@ -86,26 +79,21 @@ export function useControlInput(video: RefObject<HTMLVideoElement | null>, activ
     const keyUp = key(false);
 
     el.focus();
-    el.addEventListener("pointermove", move);
-    el.addEventListener("pointerdown", down);
-    window.addEventListener("pointerup", up);
-    el.addEventListener("keydown", keyDown);
-    el.addEventListener("keyup", keyUp);
-    el.addEventListener("wheel", wheel, { passive: false });
-    el.addEventListener("contextmenu", noMenu);
-    el.addEventListener("blur", releaseAll);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    el.addEventListener("pointermove", move, { signal });
+    el.addEventListener("pointerdown", down, { signal });
+    window.addEventListener("pointerup", up, { signal });
+    el.addEventListener("keydown", keyDown, { signal });
+    el.addEventListener("keyup", keyUp, { signal });
+    el.addEventListener("wheel", wheel, { passive: false, signal });
+    el.addEventListener("contextmenu", noMenu, { signal });
+    el.addEventListener("blur", releaseAll, { signal });
     return () => {
       cancelAnimationFrame(frame);
       clearInterval(ping);
       releaseAll();
-      el.removeEventListener("pointermove", move);
-      el.removeEventListener("pointerdown", down);
-      window.removeEventListener("pointerup", up);
-      el.removeEventListener("keydown", keyDown);
-      el.removeEventListener("keyup", keyUp);
-      el.removeEventListener("wheel", wheel);
-      el.removeEventListener("contextmenu", noMenu);
-      el.removeEventListener("blur", releaseAll);
+      listeners.abort();
     };
   }, [video, active]);
 }

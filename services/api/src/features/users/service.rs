@@ -353,7 +353,16 @@ fn clean_text<'a>(
     Ok(Some((!text.is_empty()).then_some(text)))
 }
 
-pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
+pub async fn find_user(users: &dyn UserRepo, username: &str) -> Result<User, ApiError> {
+    let not_found = || ApiError::bad_request("user_not_found", "no user with that username");
+    let username = normalize_username(username).map_err(|_| not_found())?;
+    users
+        .find_by_username(&username)
+        .await?
+        .ok_or_else(not_found)
+}
+
+fn normalize_username(raw: &str) -> Result<String, ApiError> {
     let username = raw.trim().to_lowercase();
     if !valid_username(&username, 3) {
         return Err(ApiError::bad_request(

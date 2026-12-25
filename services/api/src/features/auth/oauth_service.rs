@@ -401,14 +401,12 @@ mod tests {
     mod postgres {
         use axum::routing::{get, post};
         use axum::{Json, Router};
-        use bytes::Bytes;
         use ed25519_dalek::SigningKey;
-        use futures::stream::BoxStream;
         use serde_json::json;
         use sqlx::PgPool;
 
         use super::*;
-        use crate::common::events::EventBus;
+        use crate::common::events::tests::FakeEvents;
         use crate::common::mailer::LogMailer;
         use crate::config::OAuthClient;
         use crate::features::auth::oauth::Endpoints;
@@ -417,17 +415,6 @@ mod tests {
         use crate::features::auth::repository::PgAuthRepo;
         use crate::features::auth::tokens::TokenService;
         use crate::features::users::repository::PgUserRepo;
-
-        struct NoEvents;
-        #[async_trait]
-        impl EventBus for NoEvents {
-            async fn publish_to_users(&self, _: &[i64], _: Bytes) -> anyhow::Result<()> {
-                Ok(())
-            }
-            async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-                unimplemented!()
-            }
-        }
 
         async fn fake_google() -> String {
             let app = Router::new()
@@ -455,29 +442,10 @@ mod tests {
         #[tokio::test]
         #[ignore = "requires local Postgres"]
         async fn full_flow_against_postgres() {
-            let admin_url = std::env::var("IT_DATABASE_URL")
-                .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
-            let admin = PgPool::connect(&admin_url).await.unwrap();
-            let database = format!("oauth_flow_{}", rand::random::<u32>());
-            sqlx::query(&format!("CREATE DATABASE {database}"))
-                .execute(&admin)
-                .await
-                .unwrap();
-            let base = admin_url.rsplit_once('/').unwrap().0;
-            let pool = PgPool::connect(&format!("{base}/{database}"))
-                .await
-                .unwrap();
-            let result = verify_flow(pool.clone()).await;
-            pool.close().await;
-            sqlx::query(&format!("DROP DATABASE {database}"))
-                .execute(&admin)
-                .await
-                .unwrap();
-            result.unwrap();
+            crate::common::db::tests::with_database(verify_flow).await;
         }
 
-        async fn verify_flow(pool: PgPool) -> anyhow::Result<()> {
-            sqlx::migrate!("./migrations").run(&pool).await?;
+        async fn verify_flow(pool: PgPool, _: &str) -> anyhow::Result<()> {
             let ids = Arc::new(Snowflake::new(1));
             let auth = Arc::new(AuthService::new(
                 Arc::new(Passwords::new(1)),
@@ -485,7 +453,7 @@ mod tests {
                 Arc::new(PgAuthRepo::new(pool.clone())),
                 Arc::new(TokenService::new(SigningKey::from_bytes(&[7u8; 32]))),
                 ids.clone(),
-                Arc::new(NoEvents),
+                Arc::new(FakeEvents::new(Some)),
                 Arc::new(LogMailer { show_body: false }),
             ));
             let google = fake_google().await;

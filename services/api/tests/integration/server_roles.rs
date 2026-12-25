@@ -1,22 +1,14 @@
-use protocol::v1::{self, envelope::Payload};
+use protocol::v1::envelope::Payload;
 use reqwest::{RequestBuilder, StatusCode};
 use serde_json::{Value, json};
 
 use crate::harness::*;
 
-async fn ok(request: RequestBuilder) -> Value {
-    let response = request.send().await.unwrap();
-    let status = response.status();
-    let text = response.text().await.unwrap();
-    assert!(status.is_success(), "{status}: {text}");
-    serde_json::from_str(&text).unwrap_or(Value::Null)
-}
-
-async fn denied(request: RequestBuilder, status: StatusCode, code: &str) {
-    let response = request.send().await.unwrap();
-    let actual = response.status();
-    let body: Value = response.json().await.unwrap();
-    assert_eq!((actual, body["code"].as_str().unwrap()), (status, code));
+fn no_server_errors<const N: usize>(responses: [reqwest::Result<reqwest::Response>; N]) {
+    for response in responses {
+        let status = response.unwrap().status();
+        assert!(!status.is_server_error(), "unexpected 5xx: {status}");
+    }
 }
 
 fn id(value: &Value) -> String {
@@ -106,32 +98,6 @@ impl Community {
     }
 }
 
-async fn post(client: &mut Client, channel_id: u64, text: &str) -> Payload {
-    client
-        .request(Payload::SendChannelMessage(v1::SendChannelMessage {
-            channel_id,
-            text: text.into(),
-            nonce: text.into(),
-        }))
-        .await
-}
-
-async fn read(client: &mut Client, channel_id: u64) -> Payload {
-    client
-        .request(Payload::GetChannelHistory(v1::GetChannelHistory {
-            channel_id,
-            before_id: 0,
-        }))
-        .await
-}
-
-fn text_in(channel_id: u64) -> impl Fn(&Payload) -> Option<String> {
-    move |payload| match payload {
-        Payload::ChannelMessage(m) if m.channel_id == channel_id => Some(m.text.clone()),
-        _ => None,
-    }
-}
-
 fn updated(server_id: u64) -> impl Fn(&Payload) -> Option<()> {
     move |payload| match payload {
         Payload::ServerUpdated(event) if event.server_id == server_id => Some(()),
@@ -163,9 +129,9 @@ async fn channel_access_follows_roles() {
     let mut member_ws = Client::connect(&member).await;
     let mut admin_ws = Client::connect(&admin).await;
 
-    post(&mut owner_ws, raids, "secret").await;
-    post(&mut owner_ws, staff, "staff only").await;
-    post(&mut owner_ws, news, "hello").await;
+    post_channel(&mut owner_ws, raids, "secret").await;
+    post_channel(&mut owner_ws, staff, "staff only").await;
+    post_channel(&mut owner_ws, news, "hello").await;
     assert_eq!(admin_ws.push(text_in(raids)).await, "secret");
     assert_eq!(admin_ws.push(text_in(staff)).await, "staff only");
     assert_eq!(member_ws.push(text_in(news)).await, "hello");
@@ -173,20 +139,20 @@ async fn channel_access_follows_roles() {
     member_ws.no_push(text_in(staff)).await;
     for hidden in [raids, staff, 1] {
         assert_eq!(
-            error_code(&read(&mut member_ws, hidden).await),
+            error_code(&read_channel(&mut member_ws, hidden).await),
             "channel_not_found"
         );
         assert_eq!(
-            error_code(&post(&mut member_ws, hidden, "no").await),
+            error_code(&post_channel(&mut member_ws, hidden, "no").await),
             "channel_not_found"
         );
     }
-    let Payload::ChannelHistory(history) = read(&mut member_ws, news).await else {
+    let Payload::ChannelHistory(history) = read_channel(&mut member_ws, news).await else {
         panic!("members can read #news");
     };
     assert_eq!(history.messages[0].text, "hello");
     assert_eq!(
-        error_code(&post(&mut member_ws, news, "no").await),
+        error_code(&post_channel(&mut member_ws, news, "no").await),
         "channel_read_only"
     );
 
@@ -196,16 +162,16 @@ async fn channel_access_follows_roles() {
         server.channel_names(&member).await,
         ["general", "raids", "news"]
     );
-    post(&mut owner_ws, raids, "welcome").await;
+    post_channel(&mut owner_ws, raids, "welcome").await;
     assert_eq!(member_ws.push(text_in(raids)).await, "welcome");
     assert!(matches!(
-        post(&mut member_ws, news, "now I can").await,
+        post_channel(&mut member_ws, news, "now I can").await,
         Payload::ChannelMessage(_)
     ));
 
     ok(http.delete(owner, &server.path(&format!("/roles/{raider}")))).await;
     assert_eq!(server.channel_names(&member).await, ["general", "news"]);
-    post(&mut owner_ws, raids, "gone").await;
+    post_channel(&mut owner_ws, raids, "gone").await;
     member_ws.no_push(text_in(raids)).await;
 
     let path = server.path(&format!("/channels/{raids}"));
@@ -224,7 +190,7 @@ async fn channel_access_follows_roles() {
     );
     ok(http.delete(owner, &path)).await;
     assert_eq!(
-        error_code(&read(&mut owner_ws, raids).await),
+        error_code(&read_channel(&mut owner_ws, raids).await),
         "channel_not_found"
     );
 
@@ -759,27 +725,13 @@ async fn concurrent_membership_and_role_mutations_stay_consistent() {
             .json(&server.invite)
             .send(),
     );
-    for resp in [kick_res, rename_res, revoke_res, join_res] {
-        let resp = resp.unwrap();
-        assert!(
-            !resp.status().is_server_error(),
-            "unexpected 5xx: {}",
-            resp.status()
-        );
-    }
+    no_server_errors([kick_res, rename_res, revoke_res, join_res]);
 
     let (leave_res, assign_res) = tokio::join!(
         http.post(&leaver, &server.path("/leave")).send(),
         server.assign(owner, &leaver, &r1).send(),
     );
-    for resp in [leave_res, assign_res] {
-        let resp = resp.unwrap();
-        assert!(
-            !resp.status().is_server_error(),
-            "unexpected 5xx: {}",
-            resp.status()
-        );
-    }
+    no_server_errors([leave_res, assign_res]);
     let fresh_invite = ok(http.post(owner, &server.path("/invite"))).await;
     ok(http.post(&leaver, "/servers/join").json(&fresh_invite)).await;
     let members = ok(http.get(owner, &server.path("/members"))).await;
@@ -801,14 +753,7 @@ async fn concurrent_membership_and_role_mutations_stay_consistent() {
             .json(&json!({"name": "R4", "color": 1, "permissions": []}))
             .send(),
     );
-    for resp in [del_res, ord_res, new_res] {
-        let resp = resp.unwrap();
-        assert!(
-            !resp.status().is_server_error(),
-            "unexpected 5xx: {}",
-            resp.status()
-        );
-    }
+    no_server_errors([del_res, ord_res, new_res]);
     let roles = ok(http.get(owner, &server.path("/roles"))).await;
     let positions: Vec<i64> = roles
         .as_array()

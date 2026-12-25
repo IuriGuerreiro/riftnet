@@ -56,4 +56,3 @@ export function captureStart(
 export function captureRelease(slot: number): void;
 export function captureStop(): void;
 export function graphicsCards(): string[];
-export function corePing(): Buffer;

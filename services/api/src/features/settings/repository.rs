@@ -4,14 +4,9 @@ use super::{NotificationPreferences, UpdateNotificationPreferences};
 use crate::common::error::RepoError;
 use crate::sql;
 
+#[derive(derive_more::Constructor)]
 pub(super) struct PgSettingsRepository {
     pool: PgPool,
-}
-
-impl PgSettingsRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 impl PgSettingsRepository {

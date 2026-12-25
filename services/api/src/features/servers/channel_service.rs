@@ -14,6 +14,7 @@ use crate::features::messages::models::{MAX_CONTENT_BYTES, MAX_NONCE_LEN, Messag
 
 const PAGE_SIZE: usize = 50;
 
+#[derive(derive_more::Constructor)]
 pub struct ChannelMessageService {
     servers: Arc<PgServerRepo>,
     repo: Arc<dyn ChannelMessageRepo>,
@@ -22,20 +23,6 @@ pub struct ChannelMessageService {
 }
 
 impl ChannelMessageService {
-    pub fn new(
-        servers: Arc<PgServerRepo>,
-        repo: Arc<dyn ChannelMessageRepo>,
-        events: Arc<dyn EventBus>,
-        ids: Arc<Snowflake>,
-    ) -> Self {
-        Self {
-            servers,
-            repo,
-            events,
-            ids,
-        }
-    }
-
     pub async fn history(
         &self,
         user_id: i64,

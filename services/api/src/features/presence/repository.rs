@@ -24,14 +24,9 @@ pub trait PreferenceRepository: Send + Sync {
     ) -> Result<SavedPreference, RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgPreferenceRepository {
     pool: PgPool,
-}
-
-impl PgPreferenceRepository {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]

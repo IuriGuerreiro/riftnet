@@ -1,5 +1,6 @@
-use super::dto::{NewRoleInput, RoleChangesInput, RoleOrderInput};
+use super::dto::RoleOrderInput;
 use super::models::Role;
+use super::role_service::{NewRole, RoleChanges};
 use crate::{
     app::AppState,
     common::{error::ApiError, middleware::auth::AuthUser},
@@ -32,12 +33,12 @@ pub async fn create(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(server_id): Path<i64>,
-    Json(body): Json<NewRoleInput>,
+    Json(body): Json<NewRole>,
 ) -> Result<(StatusCode, Json<Role>), ApiError> {
     limit(&state, &auth)?;
     let role = state
         .servers
-        .create_role(auth.user_id, server_id, body.into())
+        .create_role(auth.user_id, server_id, body)
         .await?;
     Ok((StatusCode::CREATED, Json(role)))
 }
@@ -46,12 +47,12 @@ pub async fn update(
     auth: AuthUser,
     State(state): State<AppState>,
     Path((server_id, role_id)): Path<(i64, i64)>,
-    Json(body): Json<RoleChangesInput>,
+    Json(body): Json<RoleChanges>,
 ) -> Result<Json<Role>, ApiError> {
     limit(&state, &auth)?;
     let role = state
         .servers
-        .update_role(auth.user_id, server_id, role_id, body.into())
+        .update_role(auth.user_id, server_id, role_id, body)
         .await?;
     Ok(Json(role))
 }

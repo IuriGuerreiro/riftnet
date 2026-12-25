@@ -1,9 +1,14 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
-import { Check, Copy } from "lucide-react";
-import { useState } from "react";
 
-import { Button, ConfirmDialog, ErrorText, Input, Modal, PromptDialog } from "@/components/form";
+import {
+  Button,
+  ConfirmDialog,
+  CopyField,
+  ErrorText,
+  Modal,
+  PromptDialog,
+} from "@/components/form";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
 import { useServerMutation } from "../../api/server-roles";
@@ -62,7 +67,6 @@ export function InviteDialog({ server, onClose }: { server: ServerSummary; onClo
     mutationFn: () => revokeServerInvite(serverId),
     onSuccess: () => invite.reset(),
   });
-  const [copy, setCopy] = useState<"idle" | "copied" | "failed">("idle");
   const token = invite.data?.token;
   const url = token ? new URL("/", platform.webUrl) : undefined;
   if (token && url) url.searchParams.set("invite", token);
@@ -71,43 +75,13 @@ export function InviteDialog({ server, onClose }: { server: ServerSummary; onClo
     <Modal open title="Invite people" onClose={onClose}>
       {url ? (
         <>
-          <div className="flex gap-2">
-            <Input
-              aria-label="Invite link"
-              value={url.href}
-              readOnly
-              onFocus={(event) => event.currentTarget.select()}
-            />
-            <Button
-              onClick={() => {
-                if (!globalThis.isSecureContext) {
-                  setCopy("failed");
-                  return;
-                }
-                void navigator.clipboard.writeText(url.href).then(
-                  () => setCopy("copied"),
-                  () => setCopy("failed"),
-                );
-              }}
-            >
-              {copy === "copied" ? <Check size={16} /> : <Copy size={16} />}
-              {copy === "copied" ? "Copied" : "Copy"}
-            </Button>
-          </div>
-          {copy === "failed" && (
-            <p role="status" className="text-xs text-fg-subtle">
-              Couldn't copy. Select the link and copy it yourself.
-            </p>
-          )}
+          <CopyField label="Invite link" value={url.href} noun="link" />
           {can(server, "manage_server") && (
             <button
               type="button"
               className="text-xs text-danger hover:underline"
               disabled={revoke.isPending}
-              onClick={() => {
-                setCopy("idle");
-                revoke.mutate();
-              }}
+              onClick={() => revoke.mutate()}
             >
               Revoke this link
             </button>

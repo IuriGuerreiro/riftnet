@@ -43,15 +43,7 @@ pub(super) type Row = (
 
 impl ScyllaMessageRepo {
     pub async fn new(session: Arc<Session>) -> anyhow::Result<Self> {
-        let prepare = |cql: &'static str| {
-            let session = session.clone();
-            async move {
-                session
-                    .prepare(cql)
-                    .await
-                    .with_context(|| format!("prepare: {cql}"))
-            }
-        };
+        let prepare = |cql| db::prepare(&session, cql);
         Ok(Self {
             claim_nonce: prepare(q::CLAIM_NONCE).await?,
             get_nonce: prepare(q::GET_NONCE).await?,

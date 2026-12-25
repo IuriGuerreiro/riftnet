@@ -16,13 +16,14 @@ use crate::features::calls::service::CallService;
 use crate::features::safety::guard;
 use crate::features::safety::models::blocked_dm;
 use crate::features::safety::repository::BlockRepo;
-use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
-use crate::features::users::service::normalize_username;
+use crate::features::users::service::find_user;
 use crate::notify;
 
 const MAX_NONCE_LEN: usize = 64;
 
+#[allow(clippy::too_many_arguments)]
+#[derive(derive_more::Constructor)]
 pub struct ConversationService {
     repo: Arc<dyn ConversationRepo>,
     reads: Arc<dyn ReadStateRepo>,
@@ -35,32 +36,9 @@ pub struct ConversationService {
 }
 
 impl ConversationService {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        repo: Arc<dyn ConversationRepo>,
-        reads: Arc<dyn ReadStateRepo>,
-        unread: Arc<dyn UnreadCounter>,
-        users: Arc<dyn UserRepo>,
-        blocks: Arc<dyn BlockRepo>,
-        events: Arc<dyn EventBus>,
-        ids: Arc<Snowflake>,
-        calls: Arc<CallService>,
-    ) -> Self {
-        Self {
-            repo,
-            reads,
-            unread,
-            users,
-            blocks,
-            events,
-            ids,
-            calls,
-        }
-    }
-
     #[tracing::instrument(name = "conversations.open_dm", skip_all, fields(user.id = me))]
     pub async fn open_dm(&self, me: i64, username: &str) -> Result<Conversation, ApiError> {
-        let other = self.find_user(username).await?;
+        let other = find_user(&*self.users, username).await?;
 
         if other.id == me {
             return Err(ApiError::bad_request(
@@ -166,7 +144,7 @@ impl ConversationService {
 
         let mut member_ids = vec![me];
         for username in usernames {
-            let user = self.find_user(username).await?;
+            let user = find_user(&*self.users, username).await?;
             if !member_ids.contains(&user.id) {
                 member_ids.push(user.id);
             }
@@ -214,7 +192,7 @@ impl ConversationService {
         username: &str,
     ) -> Result<Conversation, ApiError> {
         self.member_group(me, conversation_id).await?;
-        let new_user = self.find_user(username).await?;
+        let new_user = find_user(&*self.users, username).await?;
         self.check_can_add(me, new_user.id).await?;
 
         loop {
@@ -321,15 +299,6 @@ impl ConversationService {
         .await
     }
 
-    async fn find_user(&self, username: &str) -> Result<User, ApiError> {
-        let not_found = || ApiError::bad_request("user_not_found", "no user with that username");
-        let username = normalize_username(username).map_err(|_| not_found())?;
-        self.users
-            .find_by_username(&username)
-            .await?
-            .ok_or_else(not_found)
-    }
-
     async fn announce(
         &self,
         group: &ConversationRecord,
@@ -408,16 +377,13 @@ fn clean_group_name(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
-    use protocol::Message as _;
-    use protocol::v1::Envelope;
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use bytes::Bytes;
-    use futures::stream::BoxStream;
 
     use super::*;
     use crate::common::error::RepoError;
+    use crate::common::events::tests::FakeEvents;
     use crate::features::conversations::tests::FakeConversations;
     use crate::features::users::repository::tests::FakeUsers;
 
@@ -477,33 +443,16 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeEvents(Mutex<Vec<(i64, Envelope)>>);
-
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let envelope = Envelope::decode(payload)?;
-            for id in ids {
-                self.0.lock().unwrap().push((*id, envelope.clone()));
-            }
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
-    }
-
     struct Setup {
         service: ConversationService,
         repo: Arc<FakeConversations>,
-        events: Arc<FakeEvents>,
+        events: Arc<FakeEvents<Payload>>,
         blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
         let repo = Arc::new(FakeConversations::default());
-        let events = Arc::new(FakeEvents::default());
+        let events = Arc::new(FakeEvents::new(Some));
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let service = ConversationService::new(
             repo.clone(),
@@ -607,7 +556,7 @@ mod tests {
         put(&t.repo, 10, 4, 1);
         t.service.mark_read(ANA, 10, 4).await.unwrap();
 
-        let pushes = t.events.0.lock().unwrap();
+        let pushes = t.events.sent.lock().unwrap();
         assert!(!pushes.is_empty());
         assert!(pushes.iter().all(|(to, _)| *to == ANA));
     }
@@ -627,7 +576,7 @@ mod tests {
             .create_group(ANA, "g", &names(), "n1")
             .await
             .unwrap();
-        let pushes_after_first = t.events.0.lock().unwrap().len();
+        let pushes_after_first = t.events.sent.lock().unwrap().len();
 
         let again = t
             .service
@@ -636,7 +585,7 @@ mod tests {
             .unwrap();
         assert_eq!(again.id, first.id);
         assert_eq!(t.repo.rows.lock().unwrap().len(), 1);
-        assert_eq!(t.events.0.lock().unwrap().len(), pushes_after_first);
+        assert_eq!(t.events.sent.lock().unwrap().len(), pushes_after_first);
 
         let other = t
             .service
@@ -688,8 +637,8 @@ mod tests {
             .create_group(ANA, "g", &names(), "")
             .await
             .unwrap();
-        for (_, env) in t.events.0.lock().unwrap().iter() {
-            if let Some(Payload::ConversationUpdated(u)) = &env.payload {
+        for (_, payload) in t.events.sent.lock().unwrap().iter() {
+            if let Payload::ConversationUpdated(u) = payload {
                 let c = u.conversation.as_ref().unwrap();
                 assert_eq!((c.unread_count, c.last_read_seq), (0, 0));
             }

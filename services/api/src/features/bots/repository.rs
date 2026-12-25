@@ -4,15 +4,12 @@ use super::models::{AddToServer, Bot, BotSession, InsertKey, KeyMetadata};
 use crate::common::error::RepoError;
 use crate::{pg, sql};
 
+#[derive(derive_more::Constructor)]
 pub struct PgBotRepo {
     pool: PgPool,
 }
 
 impl PgBotRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-
     #[tracing::instrument(name = "db INSERT bots", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "bots"))]
     pub async fn create(
         &self,

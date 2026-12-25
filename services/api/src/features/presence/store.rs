@@ -364,12 +364,30 @@ pub(super) mod memory {
 mod redis_tests {
     use super::*;
 
+    async fn connect() -> redis::aio::ConnectionManager {
+        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
+        crate::common::redis::connect(&url).await.unwrap()
+    }
+
+    async fn assert_change(
+        store: &RedisPresenceStore,
+        user: i64,
+        connection: u64,
+        op: Op,
+        expected: (Status, Status),
+    ) {
+        let change = store.apply(user, connection, op).await.unwrap();
+        assert_eq!(
+            (change.before, change.after),
+            expected,
+            "{connection} {op:?}"
+        );
+    }
+
     #[tokio::test]
     #[ignore]
     async fn redis_activity_expires_and_tracks_each_connection() {
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
-        let store = RedisPresenceStore::new(redis, Duration::from_millis(500));
+        let store = RedisPresenceStore::new(connect().await, Duration::from_millis(500));
         let user = -(rand::random::<u32>() as i64) - 1;
         store.apply(user, 1, Op::Touch).await.unwrap();
         store.apply(user, 2, Op::Touch).await.unwrap();
@@ -400,9 +418,7 @@ mod redis_tests {
     #[tokio::test]
     #[ignore]
     async fn redis_store_matches_the_rules() {
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
-        let store = RedisPresenceStore::new(redis, Duration::from_millis(500));
+        let store = RedisPresenceStore::new(connect().await, Duration::from_millis(500));
         let user: i64 = -(rand::random::<u32>() as i64) - 1;
         store
             .set_preference(&SavedPreference {
@@ -412,104 +428,40 @@ mod redis_tests {
             })
             .await
             .unwrap();
-        let change = |before, after| (before, after);
         use Status::*;
 
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Offline, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Idle).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Idle).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Idle)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Idle)
-        );
-        assert_eq!(
-            store
-                .snapshots(&[user, user - 1])
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|s| s.status)
-                .collect::<Vec<_>>(),
-            vec![Idle, Offline]
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Active).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Drop).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Idle)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Drop).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Offline)
-        );
+        for (connection, op, before, after) in [
+            (1, Op::Touch, Offline, Online),
+            (2, Op::Touch, Online, Online),
+            (1, Op::Idle, Online, Online),
+            (2, Op::Idle, Online, Idle),
+            (2, Op::Touch, Idle, Idle),
+        ] {
+            assert_change(&store, user, connection, op, (before, after)).await;
+        }
+        let seen = store.snapshots(&[user, user - 1]).await.unwrap();
+        assert_eq!((seen[0].status, seen[1].status), (Idle, Offline));
+        for (connection, op, before, after) in [
+            (1, Op::Active, Idle, Online),
+            (1, Op::Drop, Online, Idle),
+            (2, Op::Drop, Idle, Offline),
+        ] {
+            assert_change(&store, user, connection, op, (before, after)).await;
+        }
 
         store.apply(user, 3, Op::Touch).await.unwrap();
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!(
-            store
-                .snapshots(&[user])
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|s| s.status)
-                .collect::<Vec<_>>(),
-            vec![Offline]
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 4, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Offline, Online)
-        );
+        assert_eq!(store.snapshots(&[user]).await.unwrap()[0].status, Offline);
+        assert_change(&store, user, 4, Op::Touch, (Offline, Online)).await;
         store.apply(user, 4, Op::Drop).await.unwrap();
     }
+
     #[tokio::test]
     #[ignore = "needs Redis"]
     async fn preferences_and_connections_are_atomic_and_old_hydration_cannot_reveal_invisible_users()
      {
         use super::super::models::PresencePreference as P;
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
+        let redis = connect().await;
         let store = RedisPresenceStore::new(redis.clone(), Duration::from_secs(90));
         let user = -(rand::random::<u32>() as i64) - 1;
         let saved = |preference, version| SavedPreference {

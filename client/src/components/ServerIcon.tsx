@@ -1,4 +1,5 @@
-import { toneFor } from "@/lib/tone";
+import { toneFor } from "@riftnet/client-shared/tone";
+
 import { cn } from "@/lib/utils";
 
 const initials = (name: string) =>

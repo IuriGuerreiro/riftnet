@@ -348,10 +348,17 @@ mod tests {
     }
 
     #[derive(Clone, Default)]
-    struct Rec(Rc<RefCell<Vec<String>>>);
+    struct Rec {
+        log: Rc<RefCell<Vec<String>>>,
+        refusals: u32,
+    }
     impl Backend for Rec {
         fn key(&mut self, k: keymap::Key, down: bool) -> bool {
-            self.0.borrow_mut().push(format!("key {k:?} {down}"));
+            if !down && self.refusals > 0 {
+                self.refusals -= 1;
+                return false;
+            }
+            self.log.borrow_mut().push(format!("key {k:?} {down}"));
             true
         }
         fn button(&mut self, _: u8, _: bool) -> bool {
@@ -423,7 +430,7 @@ mod tests {
             Err(input::Rejected::NotGranted)
         );
         assert_eq!(
-            rec.0.borrow().as_slice(),
+            rec.log.borrow().as_slice(),
             ["key Char('w') true", "key Char('w') false"]
         );
     }
@@ -462,41 +469,15 @@ mod tests {
         assert_eq!(w.ctl.armed().map(|g| g.grant_id), Some(2));
     }
 
-    struct Flaky {
-        refusals: u32,
-        released: Rc<RefCell<bool>>,
-    }
-    impl Backend for Flaky {
-        fn key(&mut self, _: keymap::Key, down: bool) -> bool {
-            if down {
-                return true;
-            }
-            if self.refusals > 0 {
-                self.refusals -= 1;
-                return false;
-            }
-            *self.released.borrow_mut() = true;
-            true
-        }
-        fn button(&mut self, _: u8, _: bool) -> bool {
-            true
-        }
-        fn move_to(&mut self, _: i32, _: i32) {}
-        fn scroll(&mut self, _: i32, _: i32) {}
-        fn location(&self) -> Option<(i32, i32)> {
-            None
-        }
-    }
-
     #[test]
     fn stopping_retries_a_refused_release_before_exit() {
-        let released = Rc::new(RefCell::new(false));
+        let rec = Rec {
+            refusals: 3,
+            ..Rec::default()
+        };
         let mut w = Worker {
             ctl: Controller::default(),
-            os: Flaky {
-                refusals: 3,
-                released: released.clone(),
-            },
+            os: rec.clone(),
             revoking: Arc::new(AtomicBool::new(false)),
             on_revoked: |_| {},
         };
@@ -512,7 +493,7 @@ mod tests {
         let (input, input_rx) = mpsc::sync_channel(1);
         drop((ctrl, input));
         w.run(ctrl_rx, input_rx);
-        assert!(*released.borrow());
+        assert!(rec.log.borrow().last().unwrap().ends_with("false"));
     }
 
     #[test]

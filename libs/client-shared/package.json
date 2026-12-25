@@ -8,7 +8,8 @@
     "./api-types": "./src/api-types.ts",
     "./auth-store": "./src/auth-store.ts",
     "./http": "./src/http.ts",
-    "./schemas/auth": "./src/schemas/auth.ts"
+    "./schemas/auth": "./src/schemas/auth.ts",
+    "./tone": "./src/tone.ts"
   },
   "scripts": {
     "test": "vitest run",

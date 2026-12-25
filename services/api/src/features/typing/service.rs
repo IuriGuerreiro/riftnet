@@ -97,13 +97,8 @@ impl TypingService {
 
 #[cfg(test)]
 mod tests {
-    use async_trait::async_trait;
-    use bytes::Bytes;
-    use futures::stream::BoxStream;
-    use protocol::Message as _;
-    use protocol::v1::Envelope;
-
     use super::*;
+    use crate::common::events::tests::FakeEvents;
     use crate::features::conversations::models::Kind;
     use crate::features::conversations::tests::FakeConversations;
     use crate::features::safety::repository::MemoryBlockRepo;
@@ -115,26 +110,16 @@ mod tests {
     const DM: i64 = 100;
     const GROUP: i64 = 200;
 
-    #[derive(Default)]
-    struct FakeEvents {
-        sent: Mutex<Vec<(i64, u64, u64)>>,
-    }
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let Some(Payload::TypingStarted(t)) = Envelope::decode(payload)?.payload else {
-                panic!("expected typing_started");
-            };
-            let mut sent = self.sent.lock().unwrap();
-            sent.extend(user_ids.iter().map(|u| (*u, t.conversation_id, t.user_id)));
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
+    type Events = FakeEvents<(u64, u64)>;
+
+    fn fake_events() -> Arc<Events> {
+        Arc::new(FakeEvents::new(|payload| match payload {
+            Payload::TypingStarted(t) => Some((t.conversation_id, t.user_id)),
+            _ => panic!("expected typing_started"),
+        }))
     }
 
-    fn setup() -> (TypingService, Arc<FakeEvents>) {
+    fn setup() -> (TypingService, Arc<Events>) {
         let (svc, events, _) = setup_with_repo();
         (svc, events)
     }
@@ -147,8 +132,8 @@ mod tests {
         )
     }
 
-    fn setup_with_repo() -> (TypingService, Arc<FakeEvents>, Arc<FakeConversations>) {
-        let events = Arc::new(FakeEvents::default());
+    fn setup_with_repo() -> (TypingService, Arc<Events>, Arc<FakeConversations>) {
+        let events = fake_events();
         let repo = Arc::new(conversations());
         (
             TypingService::new(
@@ -161,8 +146,8 @@ mod tests {
         )
     }
 
-    fn setup_with_blocks() -> (TypingService, Arc<FakeEvents>, Arc<MemoryBlockRepo>) {
-        let events = Arc::new(FakeEvents::default());
+    fn setup_with_blocks() -> (TypingService, Arc<Events>, Arc<MemoryBlockRepo>) {
+        let events = fake_events();
         let blocks = Arc::new(MemoryBlockRepo::default());
         let svc = TypingService::new(Arc::new(conversations()), blocks.clone(), events.clone());
         (svc, events, blocks)
@@ -172,8 +157,9 @@ mod tests {
         repo.gets.load(std::sync::atomic::Ordering::SeqCst)
     }
 
-    fn sent(events: &FakeEvents) -> Vec<(i64, u64, u64)> {
-        events.sent.lock().unwrap().clone()
+    fn sent(events: &Events) -> Vec<(i64, u64, u64)> {
+        let sent = events.sent.lock().unwrap();
+        sent.iter().map(|(to, (c, u))| (*to, *c, *u)).collect()
     }
 
     #[tokio::test]

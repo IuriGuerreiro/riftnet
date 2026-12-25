@@ -59,8 +59,6 @@ client/
 └── denoise/           Rust -> WASM build for DeepFilterNet 3
 ```
 
-`libs/client-core/` is reserved for future SDK work (currently just a minimal ping encoder) and is not used by the React client.
-
 ## Auth states in the UI
 
 ```mermaid

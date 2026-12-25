@@ -6,7 +6,13 @@ import { useForm, useWatch } from "react-hook-form";
 
 import { useCredentials } from "../../api/auth";
 import { Button } from "../../components/Button";
-import { FormError, type InputRef, PasswordRules, TextField } from "../../components/form";
+import {
+  EmailField,
+  FormError,
+  type InputRef,
+  PasswordRules,
+  TextField,
+} from "../../components/form";
 import { AuthScreen } from "./AuthScreen";
 
 export function LoginScreen() {
@@ -41,14 +47,9 @@ function CredentialsScreen({ mode }: { mode: "login" | "register" }) {
       }
     >
       <FormError error={action.error} />
-      <TextField
+      <EmailField
         control={form.control}
         name="email"
-        label="Email"
-        placeholder="you@example.com"
-        keyboardType="email-address"
-        autoComplete="email"
-        normalize={(text) => text.trim()}
         returnKeyType="next"
         submitBehavior="submit"
         onSubmitEditing={() => passwordRef.current?.focus()}

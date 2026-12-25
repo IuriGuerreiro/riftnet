@@ -18,6 +18,7 @@ use protocol::v1::{ServerRemoved, ServerUpdated, envelope::Payload};
 const DEFAULT_CHANNEL_NAME: &str = "general";
 const MAX_CHANNELS: i64 = 100;
 
+#[derive(derive_more::Constructor)]
 pub struct ServerService {
     pub(super) repo: Arc<PgServerRepo>,
     pub(super) ids: Arc<Snowflake>,
@@ -25,10 +26,6 @@ pub struct ServerService {
 }
 
 impl ServerService {
-    pub fn new(repo: Arc<PgServerRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
-        Self { repo, ids, events }
-    }
-
     pub(super) async fn edit(
         &self,
         user_id: i64,
@@ -185,14 +182,13 @@ impl ServerService {
         server_id: i64,
         after_id: i64,
     ) -> Result<Vec<ServerMember>, ApiError> {
-        if after_id < 0 {
-            return Err(ApiError::bad_request("bad_cursor", "Invalid member cursor"));
-        }
+        require_cursor(after_id)?;
         self.repo
             .list_members(user_id, server_id, after_id)
             .await?
             .ok_or(ApiError::NotFound)
     }
+
     pub async fn kick_member(
         &self,
         actor_id: i64,
@@ -202,11 +198,7 @@ impl ServerService {
         let (mut edit, standing) = self.edit(actor_id, server_id, Permission::Kick).await?;
         let target = edit.standing(user_id).await?.ok_or_else(member_not_found)?;
         require_above(&standing, &target)?;
-        edit.remove_member(user_id).await?;
-        edit.commit().await?;
-        self.notify_removed(user_id, server_id).await;
-        self.notify_updated(server_id).await;
-        Ok(())
+        self.finish_removal(edit, user_id, server_id).await
     }
 
     pub async fn ban_member(
@@ -226,6 +218,15 @@ impl ServerService {
             require_above(&standing, &target)?;
         }
         edit.ban(user_id).await?;
+        self.finish_removal(edit, user_id, server_id).await
+    }
+
+    async fn finish_removal(
+        &self,
+        mut edit: ServerEdit,
+        user_id: i64,
+        server_id: i64,
+    ) -> Result<(), ApiError> {
         edit.remove_member(user_id).await?;
         edit.commit().await?;
         self.notify_removed(user_id, server_id).await;
@@ -250,9 +251,7 @@ impl ServerService {
         server_id: i64,
         after_id: i64,
     ) -> Result<Vec<ServerMember>, ApiError> {
-        if after_id < 0 {
-            return Err(ApiError::bad_request("bad_cursor", "Invalid member cursor"));
-        }
+        require_cursor(after_id)?;
         require(&self.standing(user_id, server_id).await?, Permission::Ban)?;
         Ok(self.repo.list_bans(server_id, after_id).await?)
     }
@@ -403,6 +402,13 @@ async fn set_access(
         "invalid_role",
         "Pick roles from this server. Admins always have access",
     ))
+}
+
+fn require_cursor(after_id: i64) -> Result<(), ApiError> {
+    if after_id < 0 {
+        return Err(ApiError::bad_request("bad_cursor", "Invalid member cursor"));
+    }
+    Ok(())
 }
 
 fn server_name(name: &str) -> Result<&str, ApiError> {

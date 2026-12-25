@@ -15,14 +15,9 @@ pub trait FriendRepo: Send + Sync {
     async fn delete(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgFriendRepo {
     pool: PgPool,
-}
-
-impl PgFriendRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]

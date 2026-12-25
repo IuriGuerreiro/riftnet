@@ -4,6 +4,7 @@ import { FlatList, Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
 import { Avatar, GroupAvatar } from "../components/Avatar";
+import { Badge } from "../components/Badge";
 import { Chip } from "../components/Chip";
 import { type Conversation, conversations, friends, personById, received } from "../sample/data";
 import { soon } from "../sample/soon";
@@ -106,11 +107,7 @@ function Row({ item }: { item: Conversation }) {
           <Text style={[styles.preview, unread && styles.previewUnread]} numberOfLines={1}>
             {item.preview}
           </Text>
-          {unread && (
-            <View style={styles.badge}>
-              <Text style={styles.count}>{item.unread}</Text>
-            </View>
-          )}
+          {unread && <Badge count={item.unread} />}
         </View>
       </View>
     </Pressable>
@@ -203,19 +200,4 @@ const styles = StyleSheet.create((theme) => ({
     lineHeight: 18,
   },
   previewUnread: { color: theme.colors.text },
-  badge: {
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 5,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.dangerFill,
-  },
-  count: {
-    color: theme.colors.onBrand,
-    fontFamily: theme.fonts.semibold,
-    fontSize: 12,
-    lineHeight: 16,
-  },
 }));

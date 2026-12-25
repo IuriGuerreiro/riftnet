@@ -1,3 +1,4 @@
+import { toneFor } from "@riftnet/client-shared/tone";
 import { MessageSquarePlus, Plus, Users } from "lucide-react";
 
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
@@ -13,7 +14,6 @@ import { useNameFor } from "@/features/session/useRealtime";
 import { otherMember } from "@/features/sidebar/conversation";
 import type { NewConversation } from "@/features/sidebar/NewConversationDialogs";
 import type { Conversation } from "@/gen/v1/conversations_pb";
-import { toneFor } from "@/lib/tone";
 import { cn } from "@/lib/utils";
 import { isGroup, useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";

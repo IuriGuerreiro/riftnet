@@ -35,15 +35,12 @@ pub(super) async fn visible_channels(
     sql!(db, all, sql, server_id, user_id, channel_id)
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgServerRepo {
     pool: PgPool,
 }
 
 impl PgServerRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
-
     pub async fn edit(
         &self,
         server_id: i64,
@@ -255,55 +252,15 @@ impl PgServerRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::common::db::tests::with_database;
     use crate::features::servers::service::ServerService;
     use common::snowflake::Snowflake;
     use std::sync::Arc;
-
-    struct NoEvents;
-    #[async_trait::async_trait]
-    impl crate::common::events::EventBus for NoEvents {
-        async fn publish_to_users(&self, _: &[i64], _: bytes::Bytes) -> anyhow::Result<()> {
-            Ok(())
-        }
-        async fn subscribe_user(
-            &self,
-            _: i64,
-        ) -> anyhow::Result<futures::stream::BoxStream<'static, bytes::Bytes>> {
-            Ok(Box::pin(futures::stream::empty()))
-        }
-    }
 
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn channel_management_and_member_visibility() {
         with_database(verify_channel_management).await;
-    }
-
-    async fn with_database(check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>) {
-        let admin_url = std::env::var("IT_DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
-        let admin = PgPool::connect(&admin_url).await.unwrap();
-        let database = format!("server_management_{}", rand::random::<u32>());
-        sqlx::query(&format!("CREATE DATABASE {database}"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        let base = admin_url.rsplit_once('/').unwrap().0;
-        let pool = PgPool::connect(&format!("{base}/{database}"))
-            .await
-            .unwrap();
-        let result: anyhow::Result<()> = async {
-            sqlx::migrate!("./migrations").run(&pool).await?;
-            check(pool.clone(), &database).await
-        }
-        .await;
-        pool.close().await;
-        sqlx::query(&format!("DROP DATABASE {database} WITH (FORCE)"))
-            .execute(&admin)
-            .await
-            .unwrap();
-        admin.close().await;
-        result.unwrap();
     }
 
     async fn verify_channel_management(pool: PgPool, _: &str) -> anyhow::Result<()> {
@@ -318,7 +275,9 @@ mod tests {
         let service = ServerService::new(
             repo.clone(),
             Arc::new(Snowflake::new(999)),
-            Arc::new(NoEvents),
+            Arc::new(crate::common::events::tests::FakeEvents::<()>::new(|_| {
+                None
+            })),
         );
         let channel = service.create_channel(1, 10, "  planning  ", None).await?;
         assert_eq!(channel.name, "planning");
@@ -509,7 +468,9 @@ mod tests {
         let service = Arc::new(ServerService::new(
             repo.clone(),
             Arc::new(Snowflake::new(999)),
-            Arc::new(NoEvents),
+            Arc::new(crate::common::events::tests::FakeEvents::<()>::new(|_| {
+                None
+            })),
         ));
         let invite = service.invite(1, 10).await?;
         assert!(matches!(

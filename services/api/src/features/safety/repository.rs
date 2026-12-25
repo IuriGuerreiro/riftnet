@@ -16,14 +16,9 @@ pub trait BlockRepo: Send + Sync {
     async fn related(&self, user: i64) -> Result<HashSet<i64>, RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgBlockRepo {
     pool: PgPool,
-}
-
-impl PgBlockRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]
@@ -77,14 +72,9 @@ impl BlockRepo for PgBlockRepo {
     }
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgReportRepo {
     pool: PgPool,
-}
-
-impl PgReportRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 impl PgReportRepo {

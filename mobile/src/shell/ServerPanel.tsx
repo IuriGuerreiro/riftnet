@@ -13,6 +13,7 @@ import { Pressable, ScrollView, Text, View } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
 import { Avatar } from "../components/Avatar";
+import { Badge } from "../components/Badge";
 import { Chip } from "../components/Chip";
 import { type Channel, me, personById, type Server } from "../sample/data";
 import { soon } from "../sample/soon";
@@ -55,11 +56,7 @@ function ChannelRow({ channel }: { channel: Channel }) {
         <Text style={[styles.channelName, bright && styles.bright]} numberOfLines={1}>
           {channel.name}
         </Text>
-        {typeof channel.unread === "number" && (
-          <View style={styles.badge}>
-            <Text style={styles.count}>{channel.unread}</Text>
-          </View>
-        )}
+        {typeof channel.unread === "number" && <Badge count={channel.unread} />}
       </Pressable>
       {members.map((id) => {
         const person = personById(id);
@@ -196,21 +193,6 @@ const styles = StyleSheet.create((theme) => ({
     height: 8,
     borderRadius: 4,
     backgroundColor: theme.colors.text,
-  },
-  badge: {
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 5,
-    borderRadius: 9,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: theme.colors.dangerFill,
-  },
-  count: {
-    color: theme.colors.onBrand,
-    fontFamily: theme.fonts.semibold,
-    fontSize: 12,
-    lineHeight: 16,
   },
   member: {
     height: 34,

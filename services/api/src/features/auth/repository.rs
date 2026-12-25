@@ -73,14 +73,9 @@ pub trait AuthRepo: Send + Sync {
     async fn is_device_revoked(&self, device_id: i64) -> Result<bool, RepoError>;
 }
 
+#[derive(derive_more::Constructor)]
 pub struct PgAuthRepo {
     pool: PgPool,
-}
-
-impl PgAuthRepo {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
-    }
 }
 
 #[async_trait]

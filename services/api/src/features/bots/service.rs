@@ -16,6 +16,7 @@ const MAX_KEY_NAME_CHARS: usize = 100;
 const MAX_BOTS_PER_OWNER: i64 = 25;
 const MAX_ACTIVE_KEYS_PER_BOT: i64 = 10;
 
+#[derive(derive_more::Constructor)]
 pub struct BotService {
     repo: Arc<PgBotRepo>,
     ids: Arc<Snowflake>,
@@ -29,10 +30,6 @@ pub struct IssuedKey {
 }
 
 impl BotService {
-    pub fn new(repo: Arc<PgBotRepo>, ids: Arc<Snowflake>, events: Arc<dyn EventBus>) -> Self {
-        Self { repo, ids, events }
-    }
-
     pub async fn create(&self, owner: i64, name: &str) -> Result<Bot, ApiError> {
         let name = validate_name(name, MAX_DISPLAY_NAME_CHARS)?;
         let id = self.ids.next_id() as i64;
