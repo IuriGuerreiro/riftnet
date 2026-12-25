@@ -18,7 +18,7 @@ async fn main() -> anyhow::Result<()> {
     let config = config::Config::from_env()?;
     if !config.rate_limits {
         tracing::warn!(
-            "!!! RATE_LIMITS=off: ALL rate limits and the per-user socket cap are DISABLED. Load tests only, never production. !!!"
+            "!!! RATE_LIMITS=off: ALL rate limits and the per-user socket cap are DISABLED. Local tests only, never production. !!!"
         );
     }
 

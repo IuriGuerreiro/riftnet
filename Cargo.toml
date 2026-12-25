@@ -7,7 +7,6 @@ members = [
     "libs/protocol",
     "libs/share-play",
     "client/native",
-    "tools/loadtest",
 ]
 
 [workspace.package]
