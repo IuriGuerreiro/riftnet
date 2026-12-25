@@ -48,7 +48,7 @@ jobs:
           pnpm --filter client build
           node client/native/build.mjs --release
           node client/electron/build.mjs
-      - name: Package unsigned Mac artifacts
+      - name: Package ad-hoc signed Mac artifacts
         shell: bash
         env:
           GITHUB_REPOSITORY: ${{ github.repository }}
@@ -56,6 +56,14 @@ jobs:
           # Preview builds are not published. A throwaway key only satisfies the packer.
           export RIFTNET_UPDATE_SIGNING_KEY="$(node -e 'const {generateKeyPairSync}=require("crypto"); process.stdout.write(generateKeyPairSync("ed25519").privateKey.export({type:"pkcs8", format:"pem"}))')"
           node tools/release/electron.mjs pack --channel stable --platform mac --out mac-preview
+      - name: Check the Mac signature and microphone entitlement
+        shell: bash
+        run: |
+          rm -rf /tmp/riftnet-mac-preview
+          mkdir -p /tmp/riftnet-mac-preview
+          ditto -x -k mac-preview/riftnet-mac-arm64.zip /tmp/riftnet-mac-preview
+          codesign --verify --deep --strict /tmp/riftnet-mac-preview/riftnet.app
+          codesign -d --entitlements :- /tmp/riftnet-mac-preview/riftnet.app | grep -q 'com.apple.security.device.audio-input'
       - uses: actions/upload-artifact@v4
         with:
           name: riftnet-mac-preview

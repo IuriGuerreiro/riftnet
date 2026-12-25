@@ -27,6 +27,11 @@ mac:
   category: public.app-category.social-networking
   icon: build/icons/icon.png
   identity: "-"
+  hardenedRuntime: true
+  entitlements: build/entitlements.mac.plist
+  entitlementsInherit: build/entitlements.mac.plist
+  extendInfo:
+    NSMicrophoneUsageDescription: Riftnet needs the microphone for voice calls.
 win:
   target: nsis
   icon: build/icons/icon.ico

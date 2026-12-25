@@ -6,7 +6,22 @@ import path from "node:path";
 export function adHocSignMacApp(appPath) {
   if (process.platform !== "darwin") return;
   if (!existsSync(appPath)) throw new Error(`macOS app bundle not found: ${appPath}`);
-  execFileSync("codesign", ["--force", "--deep", "--sign", "-", appPath], { stdio: "inherit" });
+  const entitlements = path.join(import.meta.dirname, "..", "build", "entitlements.mac.plist");
+  execFileSync(
+    "codesign",
+    [
+      "--force",
+      "--deep",
+      "--options",
+      "runtime",
+      "--entitlements",
+      entitlements,
+      "--sign",
+      "-",
+      appPath,
+    ],
+    { stdio: "inherit" },
+  );
 }
 
 export function electronAppBundle(electronBinary) {

@@ -109,6 +109,7 @@ function pack() {
   const cli = createRequire(path.join(client, "package.json")).resolve("electron-builder/cli.js");
   const builderArgs = [cli, t.flag, t.target];
   if (t.extraTarget) builderArgs.push(t.extraTarget);
+  if (platform === "mac") builderArgs.push("--arm64");
   execFileSync(process.execPath, [...builderArgs, "--publish", "never", ...overrides], {
     cwd: client,
     stdio: "inherit",
@@ -135,17 +136,17 @@ function pack() {
     throw new Error(`${feed} is not for version ${version}.`);
   const tag = channel === "nightly" ? need("--tag", arg("tag")) : `v${version}`;
   absolutize(path.join(out, feed), `${releases}/download/${tag}`);
-  if (platform === "mac") preferMacZip(path.join(out, feed), assets[0]);
+  if (platform === "mac") requireMacZipFirst(path.join(out, feed), assets[0]);
   console.log(`${channel} ${platform} ${version} -> ${out}`);
 }
 
-function preferMacZip(feedFile, zipName) {
+function requireMacZipFirst(feedFile, zipName) {
   const text = readFileSync(feedFile, "utf8");
-  const blocks = text.split(/\n(?= {2}- url: )/);
-  if (blocks.length < 3) return;
-  const [head, ...files] = blocks;
-  files.sort((a, b) => Number(b.includes(zipName)) - Number(a.includes(zipName)));
-  writeFileSync(feedFile, [head, ...files].join("\n"));
+  const first = text
+    .split("\n")
+    .find((line) => line.startsWith("  - url: "))
+    ?.slice("  - url: ".length);
+  if (first !== zipName) throw new Error(`${feedFile} must list ${zipName} first.`);
 }
 
 const command = process.argv[2];
