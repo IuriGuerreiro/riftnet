@@ -60,6 +60,7 @@ beforeEach(() => {
   vi.stubGlobal("MediaStreamTrackGenerator", FakeGenerator);
 });
 afterEach(() => {
+  setCaptureWatched(true);
   stopNativeCapture();
   vi.unstubAllGlobals();
 });
@@ -109,4 +110,24 @@ it("captures slower while nobody watches", async () => {
   setCaptureWatched(true);
   const rates = app.invoke.mock.calls.filter(([cmd]) => cmd === "display_media_capture_rate");
   expect(rates.map(([, args]) => args)).toEqual([{ fps: 30 }, { fps: 120 }]);
+});
+
+it("applies unwatched rate once capture finishes starting", async () => {
+  let resolveCapture: (v: unknown) => void = () => {};
+  app.invoke.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveCapture = resolve;
+      }),
+  );
+  const starting = startNativeCapture("1080p120", () => {});
+  await vi.waitFor(() => expect(app.invoke).toHaveBeenCalledWith("display_media_capture", expect.anything()));
+  setCaptureWatched(false);
+  expect(app.invoke).not.toHaveBeenCalledWith("display_media_capture_rate", expect.anything());
+  resolveCapture({ width: 3840, height: 2160 });
+  await vi.waitFor(() =>
+    expect(app.invoke).toHaveBeenCalledWith("display_media_capture_rate", { fps: 30 }),
+  );
+  show(1, 120);
+  await starting;
 });

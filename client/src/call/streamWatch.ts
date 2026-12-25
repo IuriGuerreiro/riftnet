@@ -3,12 +3,17 @@ const HIDDEN_MS = 3_000;
 
 let channel: RTCDataChannel | null = null;
 let videos = 0;
+const elements = new Set<Element>();
 let said = "";
 let hiding = 0;
 let listeners: AbortController | null = null;
 
-const watching = () =>
-  videos > 0 && (document.visibilityState === "visible" || document.pictureInPictureElement);
+const inPip = () => {
+  const pip = document.pictureInPictureElement;
+  return pip !== null && (elements.size === 0 || elements.has(pip));
+};
+
+const watching = () => videos > 0 && (document.visibilityState === "visible" || inPip());
 
 function say(message: "0" | "1") {
   if (channel?.readyState !== "open" || said === message) return;
@@ -22,11 +27,13 @@ function sync() {
   else hiding = window.setTimeout(() => say("0"), HIDDEN_MS);
 }
 
-export function showStream() {
+export function showStream(element?: Element | null) {
   videos++;
+  if (element) elements.add(element);
   sync();
   return () => {
     videos--;
+    if (element) elements.delete(element);
     sync();
   };
 }

@@ -25,6 +25,11 @@ mod tests {
         assert_eq!(fit((3440, 1440), hd), (2224, 930));
         assert_eq!(fit((1280, 720), hd), (1280, 720));
         assert_eq!(fit((3840, 2160), 0), (3840, 2160));
+        assert_eq!(fit((2160, 3840), hd), (1080, 1920));
+        assert_eq!(fit((5120, 1440), hd), (2714, 762));
+        assert_eq!(fit((100, 100), hd), (100, 100));
+        assert_eq!(fit((3841, 2161), hd), (1918, 1080));
         assert_eq!(even(1921, 1081), (1920, 1080));
+        assert_eq!(even(1, 0), (2, 2));
     }
 }

@@ -50,16 +50,22 @@ it("asks for video only while a stream is on screen", () => {
   expect(said()).toEqual(["0", "1", "0", "1", "0"]);
 });
 
-it("keeps the video through a short switch and in picture-in-picture", () => {
+it("keeps the video through a short switch and only in the stream's own picture-in-picture", () => {
   const { said } = connect();
-  const hide = showStream();
+  const streamVideo = {} as Element;
+  const chatVideo = {} as Element;
+  const hide = showStream(streamVideo);
   show("hidden");
   vi.advanceTimersByTime(2_000);
   show("visible");
-  page.pictureInPictureElement = {};
+  page.pictureInPictureElement = streamVideo;
   show("hidden");
   vi.advanceTimersByTime(10_000);
   expect(said()).toEqual(["1"]);
+  page.pictureInPictureElement = chatVideo;
+  page.dispatchEvent(new Event("enterpictureinpicture"));
+  vi.advanceTimersByTime(3_000);
+  expect(said()).toEqual(["1", "0"]);
   hide();
 });
 

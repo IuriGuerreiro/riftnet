@@ -18,6 +18,7 @@ const KEEP_BOTH = "maintain-framerate-and-resolution" as RTCDegradationPreferenc
 export class StreamTuner {
   private sender: RTCRtpSender | null = null;
   private track: MediaStreamTrack | null = null;
+  private lastTrack: MediaStreamTrack | null = null;
   private timer = 0;
   private picker = new SizePicker();
   private format = "";
@@ -47,7 +48,8 @@ export class StreamTuner {
   begin(sender: RTCRtpSender, track: MediaStreamTrack, hardware?: HardwareShare) {
     if (this.sender === sender && this.track === track) return this.applying;
     const previousSize = this.track === track ? this.picker.size : 0;
-    if (this.track !== track) this.cardFailed = false;
+    if (this.lastTrack !== track) this.cardFailed = false;
+    this.lastTrack = track;
     this.overloaded = false;
     this.stop();
     this.sender = sender;

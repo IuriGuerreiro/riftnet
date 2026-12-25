@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -41,6 +41,7 @@ const LASER_BYTES: usize = 13;
 const LASER_RATE_PER_S: f64 = 90.0;
 const LASER_BURST: f64 = 120.0;
 const WATCH: &str = "watch";
+const WATCH_COOLDOWN: Duration = Duration::from_millis(250);
 const KEYFRAME_RETRY: Duration = Duration::from_millis(500);
 const MAX_AUDIO_SDP: usize = 64 * 1024;
 
@@ -323,6 +324,8 @@ enum Cmd {
 struct WatchState {
     channel: Option<ChannelId>,
     watching: bool,
+    pending: Option<bool>,
+    changed_at: Option<Instant>,
     needs_keyframe: bool,
     asked_at: Option<Instant>,
     told: Option<bool>,
@@ -333,6 +336,8 @@ impl Default for WatchState {
         Self {
             channel: None,
             watching: true,
+            pending: None,
+            changed_at: None,
             needs_keyframe: false,
             asked_at: None,
             told: None,
@@ -341,17 +346,54 @@ impl Default for WatchState {
 }
 
 impl WatchState {
-    fn set(&mut self, watching: bool) {
-        self.needs_keyframe |= watching && !self.watching;
-        self.watching = watching;
-    }
-
-    fn passes(&mut self, keyframe: bool) -> bool {
-        if !self.watching {
+    fn apply(&mut self, watching: bool, now: Instant) -> bool {
+        if self.watching == watching {
             return false;
         }
+        self.needs_keyframe |= watching;
+        self.watching = watching;
+        self.changed_at = Some(now);
+        true
+    }
+
+    fn request(&mut self, watching: bool, now: Instant) -> bool {
+        if self.pending.is_none() && self.watching == watching {
+            return false;
+        }
+        if self
+            .changed_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= WATCH_COOLDOWN)
+        {
+            self.pending = None;
+            return self.apply(watching, now);
+        }
+        self.pending = Some(watching);
+        false
+    }
+
+    fn flush(&mut self, now: Instant) -> (bool, Option<Instant>) {
+        let Some(watching) = self.pending else {
+            return (false, None);
+        };
+        let ready = self.changed_at.map_or(now, |at| at + WATCH_COOLDOWN);
+        if now < ready {
+            return (false, Some(ready));
+        }
+        self.pending = None;
+        (self.apply(watching, now), None)
+    }
+
+    fn set_immediate(&mut self, watching: bool, now: Instant) -> bool {
+        self.pending = None;
+        self.apply(watching, now)
+    }
+
+    fn drop_reason(&mut self, keyframe: bool) -> Option<&'static str> {
+        if !self.watching {
+            return Some("not_watching");
+        }
         self.needs_keyframe &= !keyframe;
-        !self.needs_keyframe
+        self.needs_keyframe.then_some("awaiting_keyframe")
     }
 
     fn should_ask(&mut self, now: Instant) -> bool {
@@ -378,14 +420,18 @@ fn is_keyframe(extra: &CodecExtra) -> bool {
     }
 }
 
-fn tell_audience(peers: &mut [Peer]) -> (bool, bool) {
+fn tell_audience(peers: &mut [Peer], rooms: &HashSet<u64>) -> (bool, HashSet<u64>) {
     let viewers: Vec<(u64, u64)> = peers
         .iter()
-        .filter(|p| p.watch.watching && p.video.is_some() && p.rtc.is_alive())
+        .filter(|p| rooms.contains(&p.room) && p.watch.watching && p.video.is_some() && p.rtc.is_alive())
         .map(|p| (p.id, p.room))
         .collect();
-    let (mut wrote, mut failed) = (false, false);
-    for p in peers.iter_mut().filter(|p| p.rtc.is_alive()) {
+    let mut wrote = false;
+    let mut retry = HashSet::new();
+    for p in peers
+        .iter_mut()
+        .filter(|p| rooms.contains(&p.room) && p.rtc.is_alive())
+    {
         let watched = viewers
             .iter()
             .any(|(id, room)| *id != p.id && *room == p.room);
@@ -400,10 +446,10 @@ fn tell_audience(peers: &mut [Peer]) -> (bool, bool) {
             p.watch.told = Some(watched);
             wrote = true;
         } else {
-            failed = true;
+            retry.insert(p.room);
         }
     }
-    (wrote, failed)
+    (wrote, retry)
 }
 
 struct Peer {
@@ -572,7 +618,7 @@ fn run(
     let mut waited = Duration::ZERO;
     let mut window_start = Instant::now();
     let mut window_busy = Duration::ZERO;
-    let mut audience_changed = false;
+    let mut dirty_rooms: HashSet<u64> = HashSet::new();
 
     loop {
         let now = Instant::now();
@@ -623,6 +669,7 @@ fn run(
                         tx_totals: HashMap::new(),
                     });
                     joined = true;
+                    dirty_rooms.insert(room);
                 }
                 Cmd::Remove { peer_id } => {
                     if let Some(p) = peers.iter_mut().find(|p| p.id == peer_id) {
@@ -637,7 +684,6 @@ fn run(
             }
         }
         if joined {
-            audience_changed = true;
             record_membership(&peers, &rooms);
         }
 
@@ -648,6 +694,16 @@ fn run(
         let mut beams: Vec<(u64, u64, Vec<u8>)> = Vec::new();
         let mut next_timeout = Instant::now() + Duration::from_millis(100);
         for p in &mut peers {
+            let (flushed, ready) = p.watch.flush(now);
+            if flushed {
+                dirty_rooms.insert(p.room);
+                if p.watch.should_ask(now) {
+                    keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                }
+            }
+            if let Some(at) = ready {
+                next_timeout = next_timeout.min(at);
+            }
             while p.rtc.is_alive() {
                 match p.rtc.poll_output() {
                     Ok(Output::Transmit(t)) => {
@@ -671,7 +727,7 @@ fn run(
                             }
                             MediaKind::Video => {
                                 p.video = Some(m.mid);
-                                audience_changed = true;
+                                dirty_rooms.insert(p.room);
                             }
                         },
                         Event::MediaData(d) => {
@@ -737,10 +793,11 @@ fn run(
                                 continue;
                             }
                             if label == WATCH {
-                                if p.watch.channel.replace(id).is_some() {
+                                let valid = ordered_reliable(&mut p.rtc, id) == Some(true);
+                                if !valid || p.watch.channel.replace(id).is_some() {
                                     p.end("invalid_watch_channel");
                                 }
-                                audience_changed = true;
+                                dirty_rooms.insert(p.room);
                                 continue;
                             }
                             if !is_relayed(&label) {
@@ -772,8 +829,9 @@ fn run(
                             }
                             if p.watch.channel == Some(id) {
                                 p.watch.channel = None;
-                                p.watch.set(true);
-                                audience_changed = true;
+                                p.watch.told = None;
+                                p.watch.set_immediate(true, Instant::now());
+                                dirty_rooms.insert(p.room);
                             }
                         }
                         Event::ChannelData(d) => {
@@ -787,14 +845,19 @@ fn run(
                                 continue;
                             }
                             if p.watch.channel == Some(d.id) {
-                                match d.data.as_slice() {
-                                    b"1" => p.watch.set(true),
-                                    b"0" => p.watch.set(false),
+                                let watching = match d.data.as_slice() {
+                                    b"1" => true,
+                                    b"0" => false,
                                     _ => continue,
-                                }
-                                audience_changed = true;
-                                if p.watch.should_ask(Instant::now()) {
-                                    keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                                };
+                                let now = Instant::now();
+                                if p.watch.request(watching, now) {
+                                    dirty_rooms.insert(p.room);
+                                    if p.watch.should_ask(now) {
+                                        keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                                    }
+                                } else if let Some(at) = p.watch.changed_at {
+                                    next_timeout = next_timeout.min(at + WATCH_COOLDOWN);
                                 }
                                 continue;
                             }
@@ -883,9 +946,10 @@ fn run(
                     metrics::counter!(m::FORWARD_DROPPED, "kind" => label, "reason" => reason)
                         .increment(1);
                 };
-                if matches!(kind, Source::Video) && !p.watch.passes(is_keyframe(&data.codec_extra))
+                if matches!(kind, Source::Video)
+                    && let Some(reason) = p.watch.drop_reason(is_keyframe(&data.codec_extra))
                 {
-                    dropped("not_watching");
+                    dropped(reason);
                     if p.watch.should_ask(Instant::now()) {
                         keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
                     }
@@ -988,7 +1052,7 @@ fn run(
                 if reason != "left" {
                     let _ = notices.send(Notice::PeerGone { peer_id: p.id });
                 }
-                audience_changed = true;
+                dirty_rooms.insert(p.room);
                 metrics::counter!(m::PEER_SESSIONS_ENDED, "reason" => reason).increment(1);
                 if !peers.iter().any(|o| o.room == p.room) {
                     routes.remove(&p.room);
@@ -1001,8 +1065,8 @@ fn run(
             record_membership(&peers, &rooms);
         }
         let mut told = false;
-        if audience_changed {
-            (told, audience_changed) = tell_audience(&mut peers);
+        if !dirty_rooms.is_empty() {
+            (told, dirty_rooms) = tell_audience(&mut peers, &dirty_rooms);
         }
         if told
             || !forward.is_empty()
@@ -1238,18 +1302,33 @@ mod tests {
     fn asks_again_until_a_keyframe_comes() {
         let t = Instant::now();
         let mut w = WatchState::default();
-        assert!(w.passes(false), "older apps always watch");
-        w.set(false);
-        assert!(!w.passes(true));
+        assert_eq!(w.drop_reason(false), None, "older apps always watch");
+        assert!(w.request(false, t));
+        assert_eq!(w.drop_reason(true), Some("not_watching"));
         assert!(!w.should_ask(t));
-        w.set(true);
-        assert!(!w.passes(false));
-        assert!(w.should_ask(t));
-        assert!(!w.should_ask(t + KEYFRAME_RETRY / 2));
-        assert!(w.should_ask(t + KEYFRAME_RETRY));
-        assert!(w.passes(true));
-        assert!(w.passes(false));
-        assert!(!w.should_ask(t + KEYFRAME_RETRY * 9));
+        let t2 = t + WATCH_COOLDOWN;
+        assert!(w.request(true, t2));
+        assert_eq!(w.drop_reason(false), Some("awaiting_keyframe"));
+        assert!(w.should_ask(t2));
+        assert!(!w.should_ask(t2 + KEYFRAME_RETRY / 2));
+        assert!(w.should_ask(t2 + KEYFRAME_RETRY));
+        assert_eq!(w.drop_reason(true), None);
+        assert_eq!(w.drop_reason(false), None);
+        assert!(!w.should_ask(t2 + KEYFRAME_RETRY * 9));
+    }
+
+    #[test]
+    fn watch_cooldown_coalesces_rapid_flips_and_applies_latest_state() {
+        let t = Instant::now();
+        let mut w = WatchState::default();
+        assert!(!w.request(true, t), "no-op ignored");
+        assert!(w.request(false, t), "first flip applies immediately");
+        assert!(!w.request(true, t + Duration::from_millis(10)));
+        assert!(!w.request(false, t + Duration::from_millis(20)));
+        assert!(!w.request(true, t + Duration::from_millis(30)));
+        assert!(!w.flush(t + Duration::from_millis(100)).0);
+        assert_eq!(w.flush(t + WATCH_COOLDOWN), (true, None));
+        assert_eq!(w.drop_reason(false), Some("awaiting_keyframe"));
     }
 
     #[test]

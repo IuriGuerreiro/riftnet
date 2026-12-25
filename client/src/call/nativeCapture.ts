@@ -27,6 +27,8 @@ let currentTrack: MediaStreamTrack | null = null;
 let copies: SlowCopy[] = [];
 let fullRate = 0;
 let rate = 0;
+let captureActive = false;
+let desiredWatched = true;
 
 export function stopNativeCapture() {
   stopCurrent?.();
@@ -56,8 +58,9 @@ function feedCopies(frame: VideoFrame) {
 }
 
 export function setCaptureWatched(watched: boolean) {
+  desiredWatched = watched;
   const fps = watched ? fullRate : Math.min(fullRate, UNWATCHED_FPS);
-  if (!stopCurrent || fps === rate) return;
+  if (!captureActive || fps === rate) return;
   rate = fps;
   void invoke("display_media_capture_rate", { fps }).catch(() => {});
 }
@@ -83,6 +86,7 @@ export async function startNativeCapture(
     done = true;
     if (stopCurrent === stop) {
       stopCurrent = currentTrack = null;
+      captureActive = false;
       for (const copy of copies) void copy.writer.close().catch(() => {});
       copies = [];
     }
@@ -130,6 +134,8 @@ export async function startNativeCapture(
       stop();
       return null;
     }
+    captureActive = true;
+    setCaptureWatched(desiredWatched);
     timer = window.setTimeout(() => first(false), FIRST_FRAME_MS);
     if (!(await started) || stopped()) {
       stop();

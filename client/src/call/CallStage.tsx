@@ -79,7 +79,7 @@ function RemoteVideo({
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
   useEffect(() => {
-    if (stream) return showStream();
+    if (stream) return showStream(ref.current);
   }, [stream]);
   const view = controlView(current, myId());
   const controlling = view.role === "viewer" && view.granted && stream !== null;
