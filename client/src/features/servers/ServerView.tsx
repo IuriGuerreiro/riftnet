@@ -131,7 +131,9 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
           <span className="grid size-7 shrink-0 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
-            {!selected || selected.view_role_ids.includes(serverId) ? (
+            {!selected ||
+            selected.view_role_ids.length === 0 ||
+            selected.view_role_ids.includes(serverId) ? (
               <Hash className="size-4" />
             ) : (
               <Lock aria-label="Private channel" className="size-4" />

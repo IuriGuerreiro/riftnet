@@ -137,7 +137,7 @@ export function ServerSidebar({
                       : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
                   )}
                 >
-                  {channel.view_role_ids.includes(serverId) ? (
+                  {channel.view_role_ids.length === 0 || channel.view_role_ids.includes(serverId) ? (
                     <Hash className="size-4 shrink-0 opacity-60" />
                   ) : (
                     <Lock aria-label="Private channel" className="size-4 shrink-0 opacity-60" />

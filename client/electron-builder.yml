@@ -20,6 +20,10 @@ linux:
   category: Network
   icon: build/icons/icon.png
   synopsis: Voice, video, and communities on Riftnet.
+mac:
+  target: dir
+  category: public.app-category.social-networking
+  icon: build/icons/icon.png
 win:
   target: nsis
   icon: build/icons/icon.ico

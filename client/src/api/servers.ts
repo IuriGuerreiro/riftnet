@@ -18,9 +18,9 @@ const serverSummary = namedResource.extend({
 export type ServerSummary = z.infer<typeof serverSummary>;
 
 const serverChannel = namedResource.extend({
-  can_post: z.boolean(),
-  view_role_ids: z.array(z.string()),
-  post_role_ids: z.array(z.string()),
+  can_post: z.boolean().default(true),
+  view_role_ids: z.array(z.string()).default([]),
+  post_role_ids: z.array(z.string()).default([]),
 });
 export type ServerChannel = z.infer<typeof serverChannel>;
 export type ChannelAccess = Pick<ServerChannel, "view_role_ids" | "post_role_ids">;

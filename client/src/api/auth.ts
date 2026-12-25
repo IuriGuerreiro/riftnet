@@ -47,7 +47,7 @@ export interface Account {
   email: string | null;
   email_verified: boolean;
   has_password: boolean;
-  providers: string[];
+  providers?: string[];
 }
 
 export function useAccount() {

@@ -16,7 +16,7 @@
     "typecheck": "tsc -b",
     "proto:lint": "buf lint ../proto && buf format ../proto --diff --exit-code",
     "desktop:dev": "buf generate && node native/build.mjs && node electron/dev.mjs",
-    "desktop:build": "pnpm build && node native/build.mjs --release && node electron/build.mjs && electron-builder --dir",
+    "desktop:build": "pnpm build && node native/build.mjs --release && node electron/build.mjs && electron-builder --dir && node electron/sign-mac-release.mjs",
     "native:build": "node native/build.mjs"
   },
   "dependencies": {
