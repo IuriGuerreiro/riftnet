@@ -4,7 +4,10 @@ import path from "node:path";
 import electron from "electron";
 import { createServer } from "vite";
 
+import { adHocSignMacApp, electronAppBundle } from "./sign-mac.mjs";
+
 const root = path.join(import.meta.dirname, "..");
+if (process.platform === "darwin") adHocSignMacApp(electronAppBundle(String(electron)));
 const server = await createServer({ root });
 await server.listen();
 const url = server.resolvedUrls?.local[0] ?? "http://127.0.0.1:7104/";

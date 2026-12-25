@@ -54,6 +54,9 @@ export function notificationCommands(emit) {
           focusWindow();
           emit(CLICK_EVENT, key);
         });
+        n.on("failed", (_event, error) => {
+          console.error(`notification failed: ${error}`);
+        });
         shown.set(key, n);
         n.show();
         return true;
