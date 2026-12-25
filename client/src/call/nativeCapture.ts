@@ -1,6 +1,8 @@
 import { invoke, listen, onTexture, type SharedTexture } from "../platform/desktop";
+import { qualities, type Quality } from "./streamQuality";
 
 const FIRST_FRAME_MS = 2_000;
+const UNWATCHED_FPS = 30;
 
 interface Generator extends MediaStreamTrack {
   writable: WritableStream<VideoFrame>;
@@ -10,19 +12,59 @@ declare const MediaStreamTrackGenerator: (new (init: { kind: "video" }) => Gener
 
 export interface NativeCapture {
   track: MediaStreamTrack;
-  width: number;
-  height: number;
+  screen: { width: number; height: number };
+}
+
+interface SlowCopy {
+  track: Generator;
+  writer: WritableStreamDefaultWriter<VideoFrame>;
+  gap: number;
+  next: number;
 }
 
 let stopCurrent: (() => void) | null = null;
+let currentTrack: MediaStreamTrack | null = null;
+let copies: SlowCopy[] = [];
+let fullRate = 0;
+let rate = 0;
 
 export function stopNativeCapture() {
   stopCurrent?.();
 }
 
+// INVARIANT: applyConstraints always fails on a generated track, so the Windows app has to skip frames itself.
+export function slowCopy(source: MediaStreamTrack, fps: number): MediaStreamTrack {
+  if (source !== currentTrack || typeof MediaStreamTrackGenerator !== "function") {
+    const track = source.clone();
+    void track.applyConstraints({ frameRate: { max: fps } }).catch(() => {});
+    return track;
+  }
+  const track = new MediaStreamTrackGenerator({ kind: "video" });
+  copies.push({ track, writer: track.writable.getWriter(), gap: 1e6 / fps, next: 0 });
+  return track;
+}
+
+function feedCopies(frame: VideoFrame) {
+  copies = copies.filter(({ track }) => track.readyState === "live");
+  for (const copy of copies) {
+    if (frame.timestamp < copy.next - copy.gap / 8 || (copy.writer.desiredSize ?? 1) <= 0) continue;
+    const late = frame.timestamp - copy.next > copy.gap;
+    copy.next = (late ? frame.timestamp : copy.next) + copy.gap;
+    const own = frame.clone();
+    copy.writer.write(own).catch(() => own.close());
+  }
+}
+
+export function setCaptureWatched(watched: boolean) {
+  const fps = watched ? fullRate : Math.min(fullRate, UNWATCHED_FPS);
+  if (!stopCurrent || fps === rate) return;
+  rate = fps;
+  void invoke("display_media_capture_rate", { fps }).catch(() => {});
+}
+
 // WARN: Chromium's own capture caps the frame rate; a null result keeps that capture as the fallback.
 export async function startNativeCapture(
-  fps: number,
+  quality: Quality,
   onEnded: () => void,
 ): Promise<NativeCapture | null> {
   stopNativeCapture();
@@ -30,8 +72,8 @@ export async function startNativeCapture(
   const track = new MediaStreamTrackGenerator({ kind: "video" });
   const writer = track.writable.getWriter();
   let unlisten: (() => void) | undefined;
-  let first: (size: { width: number; height: number } | null) => void = () => {};
-  const started = new Promise<{ width: number; height: number } | null>((resolve) => {
+  let first: (arrived: boolean) => void = () => {};
+  const started = new Promise<boolean>((resolve) => {
     first = resolve;
   });
   let done = false;
@@ -39,24 +81,32 @@ export async function startNativeCapture(
   const stop = () => {
     if (done) return;
     done = true;
-    if (stopCurrent === stop) stopCurrent = null;
-    first(null);
+    if (stopCurrent === stop) {
+      stopCurrent = currentTrack = null;
+      for (const copy of copies) void copy.writer.close().catch(() => {});
+      copies = [];
+    }
+    first(false);
     unlisten?.();
     track.stop();
     void writer.close().catch(() => {});
     void invoke("display_media_capture_stop").catch(() => {});
   };
   stopCurrent = stop;
+  currentTrack = track;
+  const { framerate: fps, width, height } = qualities[quality];
+  fullRate = rate = fps;
   onTexture((texture: SharedTexture) => {
     if (done) return;
     if (track.readyState === "ended") {
       stop();
       return;
     }
-    // INVARIANT: drop frames while the encoder is behind instead of queueing GPU textures.
-    if ((writer.desiredSize ?? 1) <= 0) return;
+    const encoderBehind = (writer.desiredSize ?? 1) <= 0;
+    if (encoderBehind) return;
     const frame = texture.getVideoFrame();
-    first({ width: frame.displayWidth, height: frame.displayHeight });
+    feedCopies(frame);
+    first(true);
     writer.write(frame).catch(() => {
       frame.close();
       if (done) return;
@@ -71,17 +121,21 @@ export async function startNativeCapture(
       stop();
       onEnded();
     });
-    if (stopped() || (await invoke("display_media_capture", { fps })) !== true) {
+    if (stopped()) return null;
+    const screen = (await invoke("display_media_capture", {
+      fps,
+      maxPixels: width * height,
+    })) as NativeCapture["screen"] | null;
+    if (!screen) {
       stop();
       return null;
     }
-    timer = window.setTimeout(() => first(null), FIRST_FRAME_MS);
-    const size = await started;
-    if (!size || stopped()) {
+    timer = window.setTimeout(() => first(false), FIRST_FRAME_MS);
+    if (!(await started) || stopped()) {
       stop();
       return null;
     }
-    return { track, ...size };
+    return { track, screen };
   } catch (e) {
     console.warn("native screen capture", e);
     stop();

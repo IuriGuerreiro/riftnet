@@ -30,7 +30,7 @@ export function ZoomControls({
       aria-label="Stream zoom"
       title={zoomed ? panHint : undefined}
       className={cn(
-        "flex items-center gap-0.5 rounded-lg bg-black/60 p-0.5 backdrop-blur transition-opacity",
+        "flex items-center gap-0.5 rounded-lg bg-black/70 p-0.5 transition-opacity",
         zoomed
           ? "opacity-100"
           : "opacity-0 group-hover/screen:opacity-100 focus-within:opacity-100",

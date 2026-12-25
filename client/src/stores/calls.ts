@@ -14,7 +14,7 @@ import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
-import { startNativeCapture, stopNativeCapture } from "../call/nativeCapture";
+import { setCaptureWatched, startNativeCapture, stopNativeCapture } from "../call/nativeCapture";
 import type { NetworkTestState } from "../call/networkTest";
 import {
   decodeTagged,
@@ -27,8 +27,9 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
-import { captureConstraints, captureSize, qualities } from "../call/streamQuality";
+import { captureConstraints, captureSize } from "../call/streamQuality";
 import { type HardwareShare, StreamTuner } from "../call/streamTuner";
+import { attachWatch, detachWatch, WATCH } from "../call/streamWatch";
 import { suppressionNotice } from "../call/suppression";
 import { cardProfiles, configureDecoder, type Profile, watchDecoder } from "../call/videoCodec";
 import { useVoiceEq, voiceEqFor } from "../call/voiceEq";
@@ -100,6 +101,7 @@ let picking = false;
 let joiningFriend = false;
 let screenIn: MediaStream | null = null;
 let onAir: MediaStream | null = null;
+let watched = true;
 let hardwareShare: HardwareShare | undefined;
 let routeGeneration = 0;
 const streamTuner = new StreamTuner();
@@ -163,12 +165,8 @@ export function activeAudioDevices() {
   };
 }
 
-export function localScreen() {
-  return screen;
-}
-
 export function localScreenTrack(): MediaStreamTrack | null {
-  return localScreen()?.getVideoTracks()[0] ?? null;
+  return screen?.getVideoTracks()[0] ?? null;
 }
 
 export function myId() {
@@ -285,6 +283,8 @@ function hangUp(error?: string) {
   disarm();
   inputCh = moveCh = null;
   detachLaser();
+  detachWatch();
+  watched = true;
   mediaGeneration++;
   stopVoiceActivation?.();
   stopVoiceActivation = undefined;
@@ -347,6 +347,11 @@ export const useCalls = create<CallsState>((set, get) => {
       call: pc === connection ? get().current : null,
       me,
     }));
+    attachWatch(connection.createDataChannel(WATCH), (now) => {
+      if (pc !== connection || watched === now) return;
+      watched = now;
+      routeMedia().catch((e: unknown) => console.warn("stream watch", e));
+    });
     const audioChannel = connection.createDataChannel(audioSignal);
     audioChannel.onmessage = (event: MessageEvent<unknown>) => {
       if (typeof event.data !== "string" || pc !== connection) return;
@@ -690,14 +695,14 @@ export const useCalls = create<CallsState>((set, get) => {
       const { displaySurface } = track.getSettings();
       let nativeSize: { width: number; height: number } | undefined;
       if (windowsDesktop) {
-        const native = await startNativeCapture(qualities[quality].framerate, ended);
+        const native = await startNativeCapture(quality, ended);
         if (screen !== picked || videoSender !== sender) return;
         if (native) {
           picked.removeTrack(track);
           track.onended = null;
           track.stop();
           track = native.track;
-          nativeSize = native;
+          nativeSize = native.screen;
           picked.addTrack(track);
         }
       }
@@ -890,11 +895,12 @@ function closeDirect() {
 // INVARIANT: only one link carries our media, and each call sets every sender, so the last call wins.
 async function routeMedia() {
   const generation = ++routeGeneration;
+  setCaptureWatched(watched);
   const server = { voice: micSender, video: videoSender, stream: screenAudioSender };
   const [active, idle] = direct?.live ? [direct.senders, server] : [server, direct?.senders];
   const tracks: Record<Slot, MediaStreamTrack | null | undefined> = {
     voice: mic?.track,
-    video: onAir?.getVideoTracks()[0],
+    video: watched ? onAir?.getVideoTracks()[0] : null,
     stream: onAir?.getAudioTracks()[0],
   };
   if (active.video && tracks.video) {

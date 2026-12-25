@@ -18,7 +18,7 @@ import { Button } from "@/components/ui/button";
 import { useNameFor } from "@/features/session/useRealtime";
 import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
-import { localScreen, myId, useCalls } from "@/stores/calls";
+import { localScreenTrack, myId, useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
 import { useUi } from "@/stores/ui";
 
@@ -27,9 +27,11 @@ import { ClipControls, ClipStatus } from "./ClipControls";
 import { ConnectionButton } from "./ConnectionPanel";
 import { FloatingPreview } from "./FloatingPreview";
 import { LaserDots } from "./LaserLayer";
+import { slowCopy } from "./nativeCapture";
 import { ParticipantTile } from "./ParticipantTile";
 import { PeerButton } from "./PeerToPeer";
 import { ControlButton as ShareControl } from "./SharePlay";
+import { showStream } from "./streamWatch";
 import { useCallInfo } from "./useCallInfo";
 import { isWeak, latency, useCallStats } from "./useCallStats";
 import { controlView, useControlInput } from "./useControlInput";
@@ -37,6 +39,8 @@ import { useLaserPointer } from "./useLaserPointer";
 import { useStreamZoom } from "./useStreamZoom";
 import { WatchSlot } from "./WatchTogether";
 import { ZoomControls } from "./ZoomControls";
+
+const PREVIEW_FPS = 15;
 
 function useHostId() {
   const current = useCalls((s) => s.current);
@@ -74,6 +78,9 @@ function RemoteVideo({
   useEffect(() => {
     if (ref.current) ref.current.srcObject = stream;
   }, [stream]);
+  useEffect(() => {
+    if (stream) return showStream();
+  }, [stream]);
   const view = controlView(current, myId());
   const controlling = view.role === "viewer" && view.granted && stream !== null;
   useControlInput(ref, controlling);
@@ -98,7 +105,7 @@ function RemoteVideo({
       />
       <LaserDots video={ref} hostId={hostId} nameFor={nameFor} me={myId()} />
       {hostId !== undefined && (
-        <div className="absolute bottom-2 right-2 rounded-lg bg-black/60 p-1 backdrop-blur">
+        <div className="absolute bottom-2 right-2 rounded-lg bg-black/70 p-1">
           <ShareControl ws={ws} hostId={hostId} nameFor={nameFor} />
         </div>
       )}
@@ -137,7 +144,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
             <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
               <Radio className="size-3" /> LIVE
             </span>
-            <span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-lg bg-black/60 px-2 py-1 text-xs font-medium text-white backdrop-blur">
+            <span className="pointer-events-none absolute bottom-2 left-2 flex items-center gap-1.5 rounded-lg bg-black/70 px-2 py-1 text-xs font-medium text-white">
               <MonitorUp className="size-3.5" />
               {hostId === undefined ? "Shared screen" : `${nameFor(hostId)}'s screen`}
             </span>
@@ -158,7 +165,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
                 if (document.fullscreenElement) void document.exitFullscreen();
                 else void box.current?.requestFullscreen();
               }}
-              className="absolute top-2 right-2 grid size-8 place-items-center rounded-lg bg-black/60 text-white opacity-0 backdrop-blur transition-opacity group-hover/screen:opacity-100 hover:bg-black/80 focus-visible:opacity-100"
+              className="absolute top-2 right-2 grid size-8 place-items-center rounded-lg bg-black/70 text-white opacity-0 transition-opacity group-hover/screen:opacity-100 hover:bg-black/80 focus-visible:opacity-100"
             >
               <Maximize2 className="size-4" />
             </button>
@@ -178,7 +185,15 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
   const me = myId();
   const laser = me !== undefined && (current?.laserUserIds.includes(me) ?? false);
   useEffect(() => {
-    if (ref.current) ref.current.srcObject = sharing ? localScreen() : null;
+    const video = ref.current;
+    const screen = sharing ? localScreenTrack() : null;
+    if (!video || !screen) return;
+    const track = slowCopy(screen, PREVIEW_FPS);
+    video.srcObject = new MediaStream([track]);
+    return () => {
+      video.srcObject = null;
+      track.stop();
+    };
   }, [sharing]);
   useLaserPointer(ref, me, sharing && laser);
   return (
@@ -195,7 +210,7 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
       <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
         <Radio className="size-3" /> LIVE
       </span>
-      <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-black/60 p-1.5 text-white backdrop-blur">
+      <div className="absolute bottom-2 left-1/2 flex -translate-x-1/2 items-center gap-2 rounded-xl bg-black/70 p-1.5 text-white">
         <span className="hidden items-center gap-1.5 px-1.5 text-xs font-medium whitespace-nowrap [@container(width>610px)]:flex">
           <MonitorUp className="size-3.5 text-brand-text" /> You're sharing your screen
         </span>
@@ -409,7 +424,7 @@ export function StreamPip() {
             type="button"
             aria-label="Open call"
             onClick={() => current && go.call(current.conversationId)}
-            className="grid size-7 place-items-center rounded-md bg-black/60 text-white backdrop-blur hover:bg-black/80"
+            className="grid size-7 place-items-center rounded-md bg-black/70 text-white hover:bg-black/80"
           >
             <Maximize2 className="size-3.5" />
           </button>
@@ -417,7 +432,7 @@ export function StreamPip() {
             type="button"
             aria-label="Hide preview"
             onClick={() => setHiddenFor(stream)}
-            className="grid size-7 place-items-center rounded-md bg-black/60 text-white backdrop-blur hover:bg-black/80"
+            className="grid size-7 place-items-center rounded-md bg-black/70 text-white hover:bg-black/80"
           >
             <X className="size-3.5" />
           </button>
