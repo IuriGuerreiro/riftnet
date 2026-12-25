@@ -128,6 +128,63 @@ describe("chat store replies", () => {
   });
 });
 
+describe("older messages", () => {
+  const page = (from: bigint, count: number) =>
+    Array.from({ length: count }, (_, i) =>
+      create(MessageSchema, { id: from - BigInt(i), seq: from - BigInt(i), conversationId: 7n }),
+    );
+  const paged = () =>
+    fakeWs((p) => {
+      const before = p.case === "getHistory" ? p.value.beforeId : 0n;
+      const messages = before ? page(before - 1n, Number(before) - 1) : page(75n, 50);
+      return { case: "history", value: create(HistorySchema, { messages }) };
+    });
+  const empty = {
+    conversations: [create(ConversationSchema, { id: 7n })],
+    messages: {},
+    lastSeq: {},
+    startReached: {},
+    deleted: {},
+  };
+
+  it("loads the rest of a long chat, then knows it is at the start", async () => {
+    const { ws, sent } = paged();
+    useChat.setState(empty);
+
+    await useChat.getState().select(ws, 7n);
+    expect(useChat.getState().startReached["7"]).toBe(false);
+
+    await Promise.all([useChat.getState().loadOlder(ws, 7n), useChat.getState().loadOlder(ws, 7n)]);
+    const loaded = useChat.getState().messages["7"]?.map((m) => m.id);
+    expect(loaded).toEqual(Array.from({ length: 75 }, (_, i) => BigInt(i + 1)));
+    expect(useChat.getState().startReached["7"]).toBe(true);
+
+    await useChat.getState().loadOlder(ws, 7n);
+    expect(sent.filter((p) => p.case === "getHistory")).toHaveLength(2);
+  });
+
+  it("loads history when a message arrived before the chat was opened", async () => {
+    const { ws } = paged();
+    useChat.setState({ ...empty, messages: { "7": [msg(76n)] }, lastSeq: { "7": 76n } });
+
+    await useChat.getState().select(ws, 7n);
+
+    expect(useChat.getState().messages["7"]).toHaveLength(51);
+  });
+
+  it("can page again after a sync skipped messages", async () => {
+    const { ws } = fakeWs(() => ({
+      case: "syncResult",
+      value: create(SyncResultSchema, { complete: false, messages: page(900n, 5) }),
+    }));
+    useChat.setState({ ...empty, lastSeq: { "7": 1n }, startReached: { "7": true } });
+
+    await useChat.getState().select(ws, 7n);
+
+    expect(useChat.getState().startReached["7"]).toBe(false);
+  });
+});
+
 describe("failed sends keep their place in time", () => {
   const ack = (id: bigint, seq: bigint, content?: Uint8Array): Payload => ({
     case: "messageAck",
@@ -264,6 +321,7 @@ describe("conversation history", () => {
       conversations: [create(ConversationSchema, { id: 7n })],
       messages: {},
       lastSeq: {},
+      startReached: {},
     });
 
     for (let i = 0; i < 3; i++) await useChat.getState().select(ws, 7n);
