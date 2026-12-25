@@ -75,7 +75,7 @@ function EmailStatus() {
               Not verified
             </span>
           )}
-          {a.providers.map((p) => (
+          {(a.providers ?? []).map((p) => (
             <span
               key={p}
               className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground"
