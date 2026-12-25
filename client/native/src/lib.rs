@@ -1,5 +1,7 @@
 #[cfg(windows)]
 pub mod capture;
+#[cfg(any(windows, test))]
+mod size;
 pub mod timers;
 pub mod voice;
 

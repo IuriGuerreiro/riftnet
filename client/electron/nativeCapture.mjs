@@ -47,20 +47,30 @@ function send(native, frame, texture) {
     .finally(() => imported.release());
 }
 
-export async function startCapture(source, fps, frame) {
-  if (process.platform !== "win32" || !sharedTexture || !source || !frame) return false;
+export function setCaptureRate(fps) {
+  if (process.platform === "win32") loadNative()?.captureRate(Number(fps) || 60);
+}
+
+export async function startCapture(source, { fps, maxPixels }, frame) {
+  if (process.platform !== "win32" || !sharedTexture || !source || !frame) return null;
   const native = loadNative();
   const where = native && target(source);
-  if (!where) return false;
+  if (!where) return null;
   stopCapture();
   const current = session;
   // WARN: "basic" never marks a card as active, and a texture from the wrong card freezes the share.
   const { gpuDevice } = await app.getGPUInfo("complete");
   const gpu = gpuDevice.find((d) => d.active) ?? gpuDevice[0];
-  if (current !== session || !gpu) return false;
+  if (current !== session || !gpu) return null;
   try {
-    native.captureStart(
-      { ...where, vendorId: gpu.vendorId, deviceId: gpu.deviceId, fps: Number(fps) || 60 },
+    return native.captureStart(
+      {
+        ...where,
+        vendorId: gpu.vendorId,
+        deviceId: gpu.deviceId,
+        fps: Number(fps) || 60,
+        maxPixels: Number(maxPixels) || 0,
+      },
       (err, texture) => {
         if (err || current !== session) return;
         if (frame.isDestroyed()) stopCapture();
@@ -70,7 +80,6 @@ export async function startCapture(source, fps, frame) {
     );
   } catch (e) {
     console.warn("native screen capture unavailable", e);
-    return false;
+    return null;
   }
-  return true;
 }

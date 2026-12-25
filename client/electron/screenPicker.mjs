@@ -1,7 +1,7 @@
 import { app, desktopCapturer } from "electron";
 
 import { loadNative } from "./native.mjs";
-import { startCapture, stopCapture } from "./nativeCapture.mjs";
+import { setCaptureRate, startCapture, stopCapture } from "./nativeCapture.mjs";
 
 export const PICK_EVENT = "display-media://pick";
 export const THUMBS_EVENT = "display-media://thumbnails";
@@ -176,7 +176,11 @@ export function screenPicker() {
         }
         return true;
       },
-      display_media_capture: ({ fps }, frame) => startCapture(chosen, fps, frame),
+      display_media_capture: (wanted, frame) => startCapture(chosen, wanted, frame),
+      display_media_capture_rate: ({ fps }) => {
+        setCaptureRate(fps);
+        return null;
+      },
       display_media_capture_stop: () => {
         stopCapture();
         return null;
