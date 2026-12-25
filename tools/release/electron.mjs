@@ -141,12 +141,23 @@ function pack() {
 }
 
 function requireMacZipFirst(feedFile, zipName) {
-  const text = readFileSync(feedFile, "utf8");
-  const first = text
-    .split("\n")
-    .find((line) => line.startsWith("  - url: "))
-    ?.slice("  - url: ".length);
-  if (first !== zipName) throw new Error(`${feedFile} must list ${zipName} first.`);
+  const lines = readFileSync(feedFile, "utf8").split("\n");
+  const filesAt = lines.findIndex((line) => line === "files:");
+  if (filesAt < 0) throw new Error(`${feedFile} has no files list.`);
+  let end = filesAt + 1;
+  while (end < lines.length && lines[end].startsWith("  ")) end += 1;
+  const entries = [];
+  for (const line of lines.slice(filesAt + 1, end)) {
+    if (line.startsWith("  - url: ")) entries.push([line]);
+    else if (entries.length) entries.at(-1).push(line);
+  }
+  entries.sort(
+    (left, right) => Number(right[0].includes(zipName)) - Number(left[0].includes(zipName)),
+  );
+  if (!entries[0]?.[0].endsWith(zipName))
+    throw new Error(`${feedFile} must list ${zipName} first.`);
+  const next = [...lines.slice(0, filesAt + 1), ...entries.flat(), ...lines.slice(end)];
+  writeFileSync(feedFile, next.join("\n"));
 }
 
 const command = process.argv[2];
