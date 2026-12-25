@@ -141,7 +141,7 @@ function pack() {
 
 function preferMacZip(feedFile, zipName) {
   const text = readFileSync(feedFile, "utf8");
-  const blocks = text.split(/\n(?=  - url: )/);
+  const blocks = text.split(/\n(?= {2}- url: )/);
   if (blocks.length < 3) return;
   const [head, ...files] = blocks;
   files.sort((a, b) => Number(b.includes(zipName)) - Number(a.includes(zipName)));
