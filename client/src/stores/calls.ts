@@ -86,6 +86,7 @@ let mic: Microphone | null = null;
 let micSender: RTCRtpSender | null = null;
 let micChanges = Promise.resolve();
 let mediaGeneration = 0;
+let starting = false;
 let stopVoiceActivation: (() => void) | undefined;
 let shortcutUpdates = Promise.resolve();
 let shortcutKey: string | null = null;
@@ -310,18 +311,17 @@ function hangUp(error?: string) {
   useCalls.setState({ ...idleMedia, ...(error === undefined ? { muted: false } : { error }) });
 }
 
+type Target = { kind: "call"; call: Call } | { kind: "friend"; id: bigint };
+
+interface OpenMic {
+  captured: Awaited<ReturnType<typeof captureMicrophone>>;
+  prefs: ReturnType<typeof useAudioSettings.getState>;
+}
+
+const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
 export const useCalls = create<CallsState>((set, get) => {
-  async function join(
-    ws: WsClient,
-    target: { kind: "call"; call: Call } | { kind: "friend"; id: bigint },
-  ) {
-    const generation = mediaGeneration;
-    const prefs = useAudioSettings.getState();
-    const captured = await captureMicrophone(prefs, true);
-    if (generation !== mediaGeneration) {
-      captured.close();
-      return;
-    }
+  async function join(ws: WsClient, target: Target, { captured, prefs }: OpenMic) {
     mic = captured;
     const connection = new RTCPeerConnection();
     pc = connection;
@@ -422,8 +422,59 @@ export const useCalls = create<CallsState>((set, get) => {
       set({ error: null });
       await fn();
     } catch (e) {
-      hangUp(e instanceof Error ? e.message : String(e));
+      hangUp(errorText(e));
     }
+  }
+
+  async function leaveCall(ws: WsClient, call: Call) {
+    await ws.request("callLeave", { callId: call.id }).catch(() => null);
+  }
+
+  async function enter(
+    ws: WsClient,
+    stillWanted: () => boolean,
+    connect: (stillHere: () => boolean) => Promise<Target | null>,
+  ) {
+    const prefs = useAudioSettings.getState();
+    let captured: OpenMic["captured"];
+    set({ error: null });
+    try {
+      captured = await captureMicrophone(prefs, true);
+    } catch (e) {
+      set({ error: errorText(e) });
+      return;
+    }
+    if (!stillWanted()) {
+      captured.close();
+      return;
+    }
+    const { current: previous, muted } = get();
+    hangUp();
+    set({ muted });
+    const generation = mediaGeneration;
+    const stillHere = () => generation === mediaGeneration;
+    if (previous) void leaveCall(ws, previous);
+    try {
+      const target = await connect(stillHere);
+      if (!target || !stillHere()) {
+        captured.close();
+        return;
+      }
+      await join(ws, target, { captured, prefs });
+    } catch (e) {
+      captured.close();
+      if (!stillHere()) return;
+      const failed = get().current;
+      hangUp(errorText(e));
+      if (failed) await leaveCall(ws, failed);
+    }
+  }
+
+  async function start(ws: WsClient, conversationId: bigint) {
+    const reply = await ws.request("callStart", { conversationId });
+    const call = reply.case === "callResult" ? reply.value.call : undefined;
+    if (!call) throw new Error("Could not start the call");
+    return call;
   }
 
   function onPush(p: Envelope["payload"], myId: bigint | undefined) {
@@ -529,37 +580,59 @@ export const useCalls = create<CallsState>((set, get) => {
       if (get().current) hangUp("Disconnected from the call");
     },
 
-    call: (ws, conversationId) =>
-      run(async () => {
-        const reply = await ws.request("callStart", { conversationId });
-        if (reply.case !== "callResult" || !reply.value.call)
-          throw new Error("Could not start the call");
-        set(({ incoming }) => ({
-          current: reply.value.call,
-          incoming: incoming?.id === reply.value.call?.id ? null : incoming,
-        }));
-        await join(ws, { kind: "call", call: reply.value.call });
-      }),
+    call: async (ws, conversationId) => {
+      if (starting) return;
+      starting = true;
+      try {
+        await enter(
+          ws,
+          () => get().current?.conversationId !== conversationId,
+          async (stillHere) => {
+            const call = await start(ws, conversationId);
+            if (!stillHere()) {
+              if (get().current?.id !== call.id) await leaveCall(ws, call);
+              return null;
+            }
+            set(({ incoming }) => ({
+              current: call,
+              incoming: incoming?.id === call.id ? null : incoming,
+            }));
+            return { kind: "call", call };
+          },
+        );
+      } finally {
+        starting = false;
+      }
+    },
 
     joinFriend: async (ws, friendId) => {
       if (joiningFriend || get().current || pc || mic) return;
       joiningFriend = true;
       try {
-        await run(() => join(ws, { kind: "friend", id: friendId }));
+        await enter(
+          ws,
+          () => !get().current,
+          () => Promise.resolve({ kind: "friend", id: friendId }),
+        );
         if (get().current?.id === get().incoming?.id) set({ incoming: null });
       } finally {
         joiningFriend = false;
       }
     },
 
-    accept: (ws) =>
-      run(async () => {
-        const call = get().incoming;
-        if (!call) return;
-        set({ incoming: null, current: call });
-        await ws.request("callAccept", { callId: call.id });
-        await join(ws, { kind: "call", call });
-      }),
+    accept: async (ws) => {
+      const call = get().incoming;
+      if (!call) return;
+      await enter(
+        ws,
+        () => get().incoming?.id === call.id,
+        async () => {
+          set({ incoming: null, current: call });
+          await ws.request("callAccept", { callId: call.id });
+          return { kind: "call", call };
+        },
+      );
+    },
 
     decline: (ws) =>
       run(async () => {
@@ -573,7 +646,7 @@ export const useCalls = create<CallsState>((set, get) => {
       run(async () => {
         const call = get().current;
         hangUp();
-        if (call) await ws.request("callLeave", { callId: call.id });
+        if (call) await leaveCall(ws, call);
       }),
 
     toggleMute: () => {

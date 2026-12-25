@@ -3,6 +3,7 @@ use std::time::Duration;
 use super::h264::H264;
 
 pub const RING_TIMEOUT: Duration = Duration::from_secs(30);
+pub const JOIN_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CallState {

@@ -6,8 +6,8 @@ use protocol::v1::{self, envelope::Payload};
 use super::h264::H264;
 use super::media::{MediaClient, MediaNotice};
 use super::models::{
-    Call, CallState, ControlAction, ControlError, EndReason, Guest, GuestError, MAX_GUESTS,
-    P2pAction, P2pError, Participant, RING_TIMEOUT, WatchAction, WatchError,
+    Call, CallState, ControlAction, ControlError, EndReason, Guest, GuestError, JOIN_TIMEOUT,
+    MAX_GUESTS, P2pAction, P2pError, Participant, RING_TIMEOUT, WatchAction, WatchError,
 };
 use super::proto::now_ms;
 use super::store::{AddError, CallStore};
@@ -119,7 +119,7 @@ impl CallService {
     }
 
     #[tracing::instrument(name = "calls.accept", skip_all, fields(user.id = me, call.id = call_id))]
-    pub async fn accept(&self, me: i64, call_id: i64) -> Result<Call, ApiError> {
+    pub async fn accept(self: &Arc<Self>, me: i64, call_id: i64) -> Result<Call, ApiError> {
         self.member_call(me, call_id, true).await?;
         let (call, ()) = self
             .store
@@ -131,6 +131,13 @@ impl CallService {
             .filter(|(c, _)| c.member_ids.contains(&me))
             .ok_or_else(not_found)?;
         self.push_updated(&call).await;
+
+        let this = Arc::clone(self);
+        tokio::spawn(async move {
+            tokio::time::sleep(JOIN_TIMEOUT).await;
+            this.end_if(call_id, EndReason::Hangup, |c| c.people_in_call() < 2)
+                .await;
+        });
         Ok(call)
     }
 
@@ -699,6 +706,7 @@ fn not_found() -> ApiError {
 mod tests {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicU64, Ordering};
+    use std::time::Duration;
 
     use async_trait::async_trait;
 
@@ -870,6 +878,35 @@ mod tests {
 
         assert!(svc.accept(BOB, call.id).await.is_err());
         assert!(pushes(&events, ALICE).is_empty());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answered_call_ends_when_nobody_connects() {
+        let (svc, events, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.accept(BOB, call.id).await.unwrap();
+
+        tokio::time::sleep(JOIN_TIMEOUT + Duration::from_secs(1)).await;
+
+        assert!(svc.store.get(call.id).is_none());
+        assert_eq!(pushes(&events, ALICE).last(), Some(&"ended"));
+        assert_ne!(svc.start(ALICE, DM).await.unwrap().id, call.id);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn answered_call_stays_up_once_both_connect() {
+        let (svc, _, _) = setup();
+        let call = svc.start(ALICE, DM).await.unwrap();
+        svc.accept(BOB, call.id).await.unwrap();
+        for user in [ALICE, BOB] {
+            svc.join(user, user, user as u64, call.id, "offer".into())
+                .await
+                .unwrap();
+        }
+
+        tokio::time::sleep(JOIN_TIMEOUT + Duration::from_secs(1)).await;
+
+        assert!(svc.store.get(call.id).is_some());
     }
 
     #[tokio::test]
