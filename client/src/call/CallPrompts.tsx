@@ -1,4 +1,5 @@
 import { Phone, PhoneOff } from "lucide-react";
+import { useState } from "react";
 
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
@@ -13,10 +14,12 @@ export function IncomingCall({
   ws: WsClient | null;
   callerName: (id: bigint) => string;
 }) {
-  const { incoming, accept, decline } = useCalls();
+  const { incoming, error, accept, decline } = useCalls();
   const go = useOpenPlace();
+  const [answering, setAnswering] = useState<bigint | null>(null);
   if (!incoming || !ws) return null;
   const name = callerName(incoming.callerId);
+  const connecting = answering === incoming.id;
 
   return (
     <div
@@ -33,6 +36,11 @@ export function IncomingCall({
           <p className="text-xs text-muted-foreground">Incoming voice call…</p>
         </div>
       </div>
+      {error && (
+        <p role="alert" className="mt-3 text-xs text-destructive">
+          Couldn't answer: {error}
+        </p>
+      )}
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button variant="destructive" onClick={() => void decline(ws)}>
           <PhoneOff /> Decline
@@ -40,12 +48,14 @@ export function IncomingCall({
         <Button
           variant="default"
           className="bg-success text-ink hover:bg-success/85"
+          disabled={connecting}
           onClick={() => {
-            void accept(ws);
+            setAnswering(incoming.id);
+            void accept(ws).finally(() => setAnswering(null));
             go.call(incoming.conversationId);
           }}
         >
-          <Phone /> Answer
+          <Phone /> {connecting ? "Connecting…" : "Answer"}
         </Button>
       </div>
     </div>

@@ -71,7 +71,7 @@ Speed stops counting at 50 Mbps. On links that lose packets, the real speed can 
 
 ## Starting a call
 
-Open a DM or group DM and choose **Start voice call**. The other person can **Answer** or **Decline**. Unanswered calls time out after 30 seconds.
+Open a DM or group DM and choose **Start voice call**. The other person can **Answer** or **Decline**. Unanswered calls time out after 30 seconds. Answering or starting another call leaves the one you are in. If your microphone can't open, nothing rings and your current call keeps going. An answered call ends after 30 seconds if fewer than two people connect.
 
 ## Chatting during a call
 

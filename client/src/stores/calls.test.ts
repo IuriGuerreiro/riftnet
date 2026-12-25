@@ -1,5 +1,5 @@
 import { create } from "@bufbuild/protobuf";
-import { beforeEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const desktop = vi.hoisted(() => ({ revoked: () => {} }));
 
@@ -21,6 +21,7 @@ vi.mock("../platform/desktop", () => ({
 }));
 
 import type { WsClient } from "../api/ws";
+import { captureMicrophone, type Microphone } from "../call/callAudio";
 import { CallControlAction, CallSchema, CallUpdatedSchema } from "../gen/v1/calls_pb";
 import { useCalls } from "./calls";
 
@@ -90,4 +91,66 @@ it("resets mute on leave but preserves it when a reconnect interrupts the call",
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+describe("switching calls", () => {
+  const first = create(CallSchema, { id: 20n, conversationId: 7n });
+  const second = create(CallSchema, { id: 21n, conversationId: 8n });
+  const capture = vi.mocked(captureMicrophone);
+
+  function recordingWs() {
+    const sent: { kind: string; callId?: bigint }[] = [];
+    const request = (kind: string, value: { callId?: bigint }) => {
+      sent.push({ kind, callId: value.callId });
+      if (kind === "callAccept") return Promise.reject(new Error("call not found"));
+      return Promise.resolve({ case: "callResult", value: { call: second } });
+    };
+    return { ws: { request } as unknown as WsClient, sent };
+  }
+
+  beforeEach(() => {
+    vi.stubGlobal("window", globalThis);
+    useCalls.setState({ current: first, incoming: second, muted: true, error: null });
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("keeps the current call and the ringing one when the microphone fails", async () => {
+    capture.mockRejectedValueOnce(new Error("No microphone found"));
+    const { ws, sent } = recordingWs();
+
+    await useCalls.getState().accept(ws);
+
+    expect(sent).toEqual([]);
+    expect(useCalls.getState()).toMatchObject({
+      current: first,
+      incoming: second,
+      error: "No microphone found",
+    });
+  });
+
+  it("rings nobody when the caller's microphone fails", async () => {
+    capture.mockRejectedValueOnce(new Error("No microphone found"));
+    useCalls.setState({ current: null });
+    const { ws, sent } = recordingWs();
+
+    await useCalls.getState().call(ws, 8n);
+
+    expect(sent).toEqual([]);
+  });
+
+  it("leaves the first call before answering, and leaves the second if that fails", async () => {
+    const close = vi.fn();
+    capture.mockResolvedValueOnce({ close } as unknown as Microphone);
+    const { ws, sent } = recordingWs();
+
+    await useCalls.getState().accept(ws);
+
+    expect(sent).toEqual([
+      { kind: "callLeave", callId: 20n },
+      { kind: "callAccept", callId: 21n },
+      { kind: "callLeave", callId: 21n },
+    ]);
+    expect(close).toHaveBeenCalled();
+    expect(useCalls.getState()).toMatchObject({ current: null, error: "call not found" });
+  });
 });
