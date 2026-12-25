@@ -121,7 +121,9 @@ it("applies unwatched rate once capture finishes starting", async () => {
       }),
   );
   const starting = startNativeCapture("1080p120", () => {});
-  await vi.waitFor(() => expect(app.invoke).toHaveBeenCalledWith("display_media_capture", expect.anything()));
+  await vi.waitFor(() =>
+    expect(app.invoke).toHaveBeenCalledWith("display_media_capture", expect.anything()),
+  );
   setCaptureWatched(false);
   expect(app.invoke).not.toHaveBeenCalledWith("display_media_capture_rate", expect.anything());
   resolveCapture({ width: 3840, height: 2160 });

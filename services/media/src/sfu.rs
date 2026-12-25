@@ -423,7 +423,9 @@ fn is_keyframe(extra: &CodecExtra) -> bool {
 fn tell_audience(peers: &mut [Peer], rooms: &HashSet<u64>) -> (bool, HashSet<u64>) {
     let viewers: Vec<(u64, u64)> = peers
         .iter()
-        .filter(|p| rooms.contains(&p.room) && p.watch.watching && p.video.is_some() && p.rtc.is_alive())
+        .filter(|p| {
+            rooms.contains(&p.room) && p.watch.watching && p.video.is_some() && p.rtc.is_alive()
+        })
         .map(|p| (p.id, p.room))
         .collect();
     let mut wrote = false;
