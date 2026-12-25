@@ -29,6 +29,9 @@ impl FromRequestParts<AppState> for AuthUser {
             .tokens
             .verify_access(token)
             .map_err(|_| ApiError::Unauthorized("invalid_token"))?;
+        if state.auth.is_device_revoked(claims.device_id).await? {
+            return Err(ApiError::Unauthorized("session_revoked"));
+        }
 
         let span = tracing::Span::current();
         span.record("user.id", claims.user_id);

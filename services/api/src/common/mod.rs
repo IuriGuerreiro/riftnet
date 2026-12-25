@@ -8,6 +8,7 @@ pub mod scylla;
 pub mod secrets;
 pub mod shutdown;
 pub mod storage;
+pub mod upload;
 pub mod user_limits;
 pub mod window;
 

@@ -5,7 +5,6 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use common::snowflake::Snowflake;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::models::{
     Attachment, CHUNK_SIZE, MAX_CONTENT_TYPE_LEN, MAX_FILENAME_CHARS, Status, chunk_count,
@@ -13,6 +12,7 @@ use super::models::{
 use super::repository::AttachmentRepo;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
+use crate::common::upload::{UploadSlot, UploadSlots};
 use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::messages::models::{MAX_ATTACHMENTS, MessageAttachment, is_media_type};
@@ -38,6 +38,7 @@ const PREVIEW_URL_TTL: Duration = Duration::from_secs(60 * 60);
 const STALE_UPLOAD: Duration = Duration::from_secs(24 * 60 * 60);
 const CLEANUP_BATCH: i64 = 100;
 const CHUNKS_IN_FLIGHT: usize = 32;
+const CHUNKS_PER_USER: usize = 4;
 
 pub struct Limits {
     pub max_bytes: i64,
@@ -59,7 +60,7 @@ pub struct AttachmentService {
     store: Arc<dyn FileStore>,
     ids: Arc<Snowflake>,
     limits: Limits,
-    chunk_slots: Arc<Semaphore>,
+    chunk_slots: UploadSlots,
 }
 
 impl AttachmentService {
@@ -78,7 +79,7 @@ impl AttachmentService {
             store,
             ids,
             limits,
-            chunk_slots: Arc::new(Semaphore::new(CHUNKS_IN_FLIGHT)),
+            chunk_slots: UploadSlots::new(CHUNKS_IN_FLIGHT, CHUNKS_PER_USER),
         }
     }
 
@@ -139,12 +140,8 @@ impl AttachmentService {
         Ok(a.chunk_len(idx) as usize)
     }
 
-    pub async fn chunk_slot(&self) -> OwnedSemaphorePermit {
-        self.chunk_slots
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("chunk semaphore is never closed")
+    pub async fn chunk_slot(&self, me: i64) -> Result<UploadSlot, ApiError> {
+        self.chunk_slots.acquire(me).await
     }
 
     #[tracing::instrument(name = "attachments.put_chunk", skip_all, fields(user.id = me, attachment.id = id, chunk.idx = idx))]

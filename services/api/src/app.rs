@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware;
 use common::snowflake::Snowflake;
 use metrics_exporter_prometheus::PrometheusHandle;
@@ -75,6 +75,7 @@ pub struct AppState {
     pub typing: Arc<TypingService>,
     pub tokens: Arc<TokenService>,
     pub limiter: Arc<RateLimiter>,
+    pub client_ip_header: Option<HeaderName>,
     pub user_limits: UserLimiter,
     pub socket_slots: SocketSlots,
     pub shutdown: Arc<Shutdown>,
@@ -210,6 +211,7 @@ pub async fn build(
         mailer,
     ));
     let state = AppState {
+        client_ip_header: config.client_ip_header.clone(),
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
             pool.clone(),

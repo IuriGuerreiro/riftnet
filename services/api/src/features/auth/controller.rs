@@ -1,8 +1,7 @@
-use std::net::SocketAddr;
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{ConnectInfo, Path, Query, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
@@ -16,6 +15,7 @@ use super::service::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
+use crate::common::middleware::client_ip::ClientIp;
 
 const MINUTE: Duration = Duration::from_secs(60);
 const FIFTEEN_MINUTES: Duration = Duration::from_secs(15 * 60);
@@ -27,12 +27,10 @@ fn rate_key_email(email: &str) -> String {
 
 pub async fn register(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<CredentialsRequest>,
 ) -> Result<Json<Session>, ApiError> {
-    state
-        .limiter
-        .check_for("register:ip", addr.ip(), 5, MINUTE)?;
+    state.limiter.check_for("register:ip", ip, 5, MINUTE)?;
     let session = state
         .auth
         .register(&req.email, &req.password, req.device)
@@ -42,10 +40,9 @@ pub async fn register(
 
 pub async fn login(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<CredentialsRequest>,
 ) -> Result<Json<Session>, ApiError> {
-    let ip = addr.ip();
     let email = rate_key_email(&req.email);
 
     state.limiter.check_for("login:ip", ip, 10, MINUTE)?;
@@ -75,12 +72,10 @@ pub async fn login(
 
 pub async fn refresh(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<RefreshRequest>,
 ) -> Result<Json<Session>, ApiError> {
-    state
-        .limiter
-        .check_for("refresh:ip", addr.ip(), 30, MINUTE)?;
+    state.limiter.check_for("refresh:ip", ip, 30, MINUTE)?;
     Ok(Json(state.auth.refresh(&req.refresh_token).await?))
 }
 
@@ -156,11 +151,11 @@ pub async fn verify_email(
 
 pub async fn forgot_password(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<ForgotPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
-    state.limiter.check_for("forgot:ip", addr.ip(), 5, MINUTE)?;
+    state.limiter.check_for("forgot:ip", ip, 5, MINUTE)?;
     state
         .limiter
         .check_for("forgot:email", email, 3, FIFTEEN_MINUTES)?;
@@ -170,11 +165,11 @@ pub async fn forgot_password(
 
 pub async fn reset_password(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<ResetPasswordRequest>,
 ) -> Result<StatusCode, ApiError> {
     let email = rate_key_email(&req.email);
-    state.limiter.check_for("reset:ip", addr.ip(), 10, MINUTE)?;
+    state.limiter.check_for("reset:ip", ip, 10, MINUTE)?;
     state
         .limiter
         .check_for("reset:email", email, 10, FIFTEEN_MINUTES)?;
@@ -234,13 +229,13 @@ pub async fn oauth_providers(State(state): State<AppState>) -> Json<ProvidersDto
 
 pub async fn oauth_start(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Path(provider): Path<String>,
     Query(q): Query<OAuthStartQuery>,
 ) -> Result<Redirect, ApiError> {
     state
         .limiter
-        .check(&format!("oauth-start:ip:{}", addr.ip()), 20, MINUTE)?;
+        .check(&format!("oauth-start:ip:{}", ip), 20, MINUTE)?;
     let url = state
         .oauth
         .start(&provider, &q.redirect_uri, &q.code_challenge)
@@ -250,13 +245,13 @@ pub async fn oauth_start(
 
 pub async fn oauth_callback(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Path(provider): Path<String>,
     Query(q): Query<OAuthCallbackQuery>,
 ) -> Response {
     let result = match state
         .limiter
-        .check(&format!("oauth-callback:ip:{}", addr.ip()), 20, MINUTE)
+        .check(&format!("oauth-callback:ip:{}", ip), 20, MINUTE)
     {
         Ok(()) => {
             state
@@ -289,12 +284,12 @@ pub async fn oauth_callback(
 
 pub async fn oauth_exchange(
     State(state): State<AppState>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    ClientIp(ip): ClientIp,
     Json(req): Json<OAuthExchangeRequest>,
 ) -> Result<Json<Session>, ApiError> {
     state
         .limiter
-        .check(&format!("oauth-exchange:ip:{}", addr.ip()), 20, MINUTE)?;
+        .check(&format!("oauth-exchange:ip:{}", ip), 20, MINUTE)?;
     let session = state
         .oauth
         .exchange(&req.code, &req.code_verifier, req.device)

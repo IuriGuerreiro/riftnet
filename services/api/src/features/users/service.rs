@@ -3,7 +3,7 @@ use std::time::Duration;
 
 use bytes::Bytes;
 use protocol::v1::{UserUpdated, envelope::Payload};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio::sync::Semaphore;
 
 use super::image::{self, IMAGE_CONTENT_TYPE, ProfileImage};
 use super::models::{User, hex};
@@ -11,6 +11,7 @@ use super::repository::{ProfileUpdate, UserRepo};
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
 use crate::common::storage::FileStore;
+use crate::common::upload::{UploadSlot, UploadSlots};
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
@@ -22,7 +23,9 @@ pub const MAX_BIO_CHARS: usize = 190;
 pub const MAX_CUSTOM_STATUS_CHARS: usize = 128;
 pub const MAX_PRONOUNS_CHARS: usize = 40;
 const IMAGE_URL_TTL: Duration = Duration::from_secs(5 * 60);
-const IMAGES_IN_FLIGHT: usize = 2;
+const IMAGE_UPLOADS_IN_FLIGHT: usize = 16;
+const IMAGE_UPLOADS_PER_USER: usize = 2;
+const IMAGES_PROCESSING: usize = 2;
 
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct ProfileChanges {
@@ -40,7 +43,8 @@ pub struct UserService {
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
-    image_slots: Arc<Semaphore>,
+    image_slots: UploadSlots,
+    processing: Arc<Semaphore>,
 }
 
 impl UserService {
@@ -59,7 +63,8 @@ impl UserService {
             conversations,
             blocks,
             events,
-            image_slots: Arc::new(Semaphore::new(IMAGES_IN_FLIGHT)),
+            image_slots: UploadSlots::new(IMAGE_UPLOADS_IN_FLIGHT, IMAGE_UPLOADS_PER_USER),
+            processing: Arc::new(Semaphore::new(IMAGES_PROCESSING)),
         }
     }
 
@@ -124,11 +129,8 @@ impl UserService {
     }
 
     // INVARIANT: take a slot before reading the upload body, so waiting uploads never pile up in memory.
-    pub fn image_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
-        self.image_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ApiError::TooManyRequests)
+    pub async fn image_slot(&self, me: i64) -> Result<UploadSlot, ApiError> {
+        self.image_slots.acquire(me).await
     }
 
     #[tracing::instrument(name = "users.set_image", skip_all, fields(user.id = me, kind = kind.name(), bytes = data.len()))]
@@ -137,8 +139,11 @@ impl UserService {
         me: i64,
         kind: ProfileImage,
         data: Bytes,
-        slot: OwnedSemaphorePermit,
     ) -> Result<User, ApiError> {
+        let slot = Arc::clone(&self.processing)
+            .acquire_owned()
+            .await
+            .expect("image semaphore is never closed");
         let processed = tokio::task::spawn_blocking(move || {
             let _slot = slot;
             image::process(kind, &data)
@@ -495,28 +500,8 @@ mod tests {
 
     impl UserService {
         async fn set_avatar_t(&self, me: i64, data: Bytes) -> Result<User, ApiError> {
-            self.set_image_t(me, ProfileImage::Avatar, data).await
+            self.set_image(me, ProfileImage::Avatar, data).await
         }
-        async fn set_image_t(
-            &self,
-            me: i64,
-            kind: ProfileImage,
-            data: Bytes,
-        ) -> Result<User, ApiError> {
-            let slot = self.image_slot()?;
-            self.set_image(me, kind, data, slot).await
-        }
-    }
-
-    #[tokio::test]
-    async fn busy_image_slots_turn_uploads_away() {
-        let t = setup();
-        let held: Vec<_> = (0..IMAGES_IN_FLIGHT)
-            .map(|_| t.svc.image_slot().unwrap())
-            .collect();
-        assert!(matches!(t.svc.image_slot(), Err(ApiError::TooManyRequests)));
-        drop(held);
-        assert!(t.svc.image_slot().is_ok());
     }
 
     #[tokio::test]
@@ -798,7 +783,7 @@ mod tests {
 
         let first = t
             .svc
-            .set_image_t(ANA, ProfileImage::Banner, png(100, 40))
+            .set_image(ANA, ProfileImage::Banner, png(100, 40))
             .await
             .unwrap();
         let b1 = first.banner_hex().unwrap();
@@ -816,7 +801,7 @@ mod tests {
 
         let second = t
             .svc
-            .set_image_t(ANA, ProfileImage::Banner, png(50, 50))
+            .set_image(ANA, ProfileImage::Banner, png(50, 50))
             .await
             .unwrap();
         let b2 = second.banner_hex().unwrap();
