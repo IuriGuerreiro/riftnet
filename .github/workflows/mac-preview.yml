@@ -1,0 +1,64 @@
+name: Mac preview
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ci/mac-desktop-release]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: ${{ vars.PROD_API_HTTP }}
+      VITE_API_WS: ${{ vars.PROD_API_WS }}
+      VITE_DESKTOP_UPDATES: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Check production API URLs
+        shell: bash
+        run: |
+          node <<'JS'
+          for (const [name, value, protocol] of [
+            ['PROD_API_HTTP', process.env.VITE_API_HTTP, 'https:'],
+            ['PROD_API_WS', process.env.VITE_API_WS, 'wss:'],
+          ]) {
+            if (URL.parse(value)?.protocol !== protocol) {
+              throw new Error(`Set ${name} to the production ${protocol.slice(0, -1).toUpperCase()} URL.`);
+            }
+          }
+          JS
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package unsigned Mac artifacts
+        shell: bash
+        env:
+          GITHUB_REPOSITORY: ${{ github.repository }}
+        run: |
+          # Preview builds are not published. A throwaway key only satisfies the packer.
+          export RIFTNET_UPDATE_SIGNING_KEY="$(node -e 'const {generateKeyPairSync}=require("crypto"); process.stdout.write(generateKeyPairSync("ed25519").privateKey.export({type:"pkcs8", format:"pem"}))')"
+          node tools/release/electron.mjs pack --channel stable --platform mac --out mac-preview
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftnet-mac-preview
+          path: mac-preview/*
+          if-no-files-found: error
+          overwrite: true
