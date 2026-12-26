@@ -50,9 +50,11 @@ export function captureStart(
     vendorId: number;
     deviceId: number;
     fps: number;
+    maxPixels: number;
   },
   onFrame: (err: Error | null, frame: CaptureFrame) => void,
-): void;
+): { width: number; height: number };
+export function captureRate(fps: number): void;
 export function captureRelease(slot: number): void;
 export function captureStop(): void;
 export function graphicsCards(): string[];

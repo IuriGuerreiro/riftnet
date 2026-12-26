@@ -150,8 +150,20 @@ Screen shares use H.264 on the graphics card when they can. In browsers and the 
 - The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at the chosen quality. If not, it sends VP8 where that is allowed.
 - **Chrome on Windows ends up on VP8.** Its default encoder there (D3D12) makes moving 3D pictures blocky and delays them by up to 0.5 s. Its name is only known once a stream runs, so the first stream starts with it and leaves within about half a second. Later streams skip it until the app reloads. The desktop app turns that encoder off and uses Media Foundation instead. Check this again when Electron is updated.
 - **The Windows desktop app captures the screen itself** (`client/native/src/capture.rs`). Chromium's capture leaves Windows' 16 ms capture interval in place, which caps the frame rate. Frames go to the page as shared GPU textures. If it can't start, Chromium's capture is used.
+  - A screen bigger than the chosen quality is shrunk on the graphics card before it leaves the capture code. A 4K screen shared at 1080p then moves a quarter of the pixels through every later step. If the card can't do it, the full size is sent on as before.
+  - `applyConstraints` always fails on this kind of track. Use `slowCopy` in `nativeCapture.ts` for a copy at a lower frame rate (own preview at 15 FPS, clips at 30 FPS).
 - It switches format during a stream, without a new offer, when someone joins or leaves who plays less or more.
 - Where VP8 is allowed, it goes back to it for the rest of that stream if Chrome moves H.264 to the processor for 1 s, or sends no frames for 3 s on a working link.
+
+### Only stream when someone watches
+
+A `watch` data channel to the media server saves the work nobody sees (`client/src/call/streamWatch.ts`, `WatchState` in `services/media/src/sfu.rs`):
+
+- Viewers send `1` while the stream is on their screen, and `0` after 3 s without it (preview closed, Riftnet minimised or covered, another browser tab). Picture-in-picture counts as watching.
+- The server stops sending video to people who don't watch, so they don't decode it. When they come back it asks for a keyframe and waits for it, because decoding from the middle shows garbage.
+- The server tells each person `1` or `0`: does anyone else watch? On `0` the sharer stops encoding, and the Windows app captures at 30 FPS at most. On `1` it starts again, small as always.
+- This covers peer-to-peer calls too, as the server link stays open.
+- Voice and screen audio never stop. Older apps and servers don't use the channel and count as watching.
 
 ### Peer-to-peer (1:1 calls)
 

@@ -9,6 +9,7 @@ import {
   clipBufferOptions,
   clipFileName,
 } from "./clipBuffer";
+import { slowCopy } from "./nativeCapture";
 
 export interface ClipPreview extends Clip {
   url: string;
@@ -56,8 +57,7 @@ export const useClips = create<ClipsState>((set, get) => ({
   enable: (screenTrack) => {
     if (buffer || screenTrack?.kind !== "video" || screenTrack.readyState === "ended") return;
     // INVARIANT: record a clone. The buffer stops it on cleanup; the live share keeps running.
-    const own = screenTrack.clone();
-    void own.applyConstraints({ frameRate: { max: CLIP_FPS } }).catch(() => {});
+    const own = slowCopy(screenTrack, CLIP_FPS);
     try {
       buffer = new ClipBuffer(
         own,

@@ -34,6 +34,8 @@ Choose **Settings → Voice and audio → Screen sharing → Stream quality** be
 
 These are upper limits. The 120 FPS setting is experimental. It depends on the graphics card: an Intel Iris Xe laptop kept 1080p at 120 FPS through the server, but not 1440p. The stream starts small and adapts to the connection. Open **Connection** to check the actual frame rate, resolution and GPU use on each device.
 
+The video pauses while nobody has it on screen, and comes back when someone looks again. The sound keeps playing. The preview of your own screen runs at 15 FPS to save graphics card work. Viewers still get the full frame rate.
+
 The Windows desktop app requires Windows Graphics Capture and hardware H.264 encoding to send. It requires a hardware H.264 decoder to receive. Video stops if the app detects a switch to software processing. Voice stays connected. Rejoin to restore video after a decoder failure.
 
 Other clients can still use software encoding at 1080p60. Higher settings require hardware H.264 encoding and a compatible call.

@@ -181,4 +181,27 @@ describe("StreamTuner", () => {
       tuner.stop();
     },
   );
+
+  it("keeps VP8 after pause and resume on the same track, and resets on a new track", async () => {
+    const { sender, used, scales } = cardSender({ onCard: false });
+    const tuner = new StreamTuner();
+    tuner.allow(["high"]);
+    await vi.advanceTimersByTimeAsync(0);
+    const screen = track();
+    void tuner.begin(sender, screen);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(used).toEqual(["video/H264", "video/VP8"]);
+    tuner.stop();
+
+    const beforeResume = scales.length;
+    void tuner.begin(sender, screen);
+    await vi.advanceTimersByTimeAsync(5_000);
+    expect(used).toEqual(["video/H264", "video/VP8"]);
+    expect(scales[beforeResume]).toBe(3);
+
+    void tuner.begin(sender, track());
+    await vi.advanceTimersByTimeAsync(100);
+    expect(used).toEqual(["video/H264", "video/VP8", "video/H264"]);
+    tuner.stop();
+  });
 });
