@@ -102,11 +102,13 @@ If Redis is unavailable, the server logs a warning and lets the request or socke
 | `get_history` / `sync` | `history` / `sync_result` | Paging (`before_id`) and reconnect catch-up (`after_seq`) |
 | `add_reaction` / `remove_reaction` / `get_reactors` | `reaction_ack` / `reactors` | Unicode emoji reactions on DM/group messages |
 | `send_channel_message` / `get_channel_history` | `channel_message` / `channel_history` | Hub-hosted server text channels |
+| `edit_channel_message` / `delete_channel_message` | `channel_message_updated` / `channel_message_deleted` | Author only |
+| `add_channel_reaction` / `remove_channel_reaction` / `get_channel_reactors` | `channel_reaction_updated` / `reactors` | Unicode emoji reactions on channel messages |
 | `start_typing` (id 0) | none | Fire-and-forget; server pushes `typing_started` |
 | `set_idle` / `get_presence` | `pong` / `presences` | Presence updates (`presence_updated` push) |
 | `set_activity` / `get_activities` | `pong` / `activities` | Manual game/stream labels |
 | `call_start` / `call_accept` / `call_decline` / `call_join` / `call_screen_share` / `call_leave` / `call_control` / `call_watch` / `call_p2p` / `call_p2p_signal` / `join_friend_call` | `call_result` / `call_joined` | Call signaling, screen share, Share Play, Watch Together, and peer-to-peer |
-| Server pushes (`id = 0`) | `message_created`, `message_updated`, `message_deleted`, `reaction_updated`, `conversation_updated`, `read_state_updated`, `channel_message`, `server_removed`, `friend_updated`, `user_updated`, `block_updated`, `typing_started`, `presence_updated`, `call_incoming`, `call_updated`, `call_ended`, `call_p2p_signal` | Delivered over NATS `user.<id>` |
+| Server pushes (`id = 0`) | `message_created`, `message_updated`, `message_deleted`, `reaction_updated`, `conversation_updated`, `read_state_updated`, `channel_message`, `channel_message_updated`, `channel_message_deleted`, `channel_reaction_updated`, `server_removed`, `friend_updated`, `user_updated`, `block_updated`, `typing_started`, `presence_updated`, `call_incoming`, `call_updated`, `call_ended`, `call_p2p_signal` | Delivered over NATS `user.<id>` |
 
 ### Event sync on reconnect
 
