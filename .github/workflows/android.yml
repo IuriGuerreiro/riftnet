@@ -1,7 +1,9 @@
 name: Android
 
+# Prod only: pushes to prod, and Release app, which also requires prod.
 on:
-  pull_request:
+  push:
+    branches: [prod]
     paths:
       - mobile/**
       - libs/client-shared/**
@@ -17,10 +19,11 @@ permissions:
 
 concurrency:
   group: android-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  cancel-in-progress: false
 
 jobs:
   apk:
+    if: github.ref == 'refs/heads/prod'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:

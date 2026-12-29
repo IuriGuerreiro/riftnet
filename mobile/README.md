@@ -27,7 +27,7 @@ adb reverse tcp:7100 tcp:7100
 EXPO_PUBLIC_API_HTTP=http://127.0.0.1:7100 pnpm start
 ```
 
-Release builds only allow HTTPS. CI builds a test APK on mobile pull requests, and **Release app** publishes the signed one. See [Android APK](../docs/architecture/deployment.md#android-apk).
+Release builds only allow HTTPS. CI builds a test APK only on `prod`, and **Release app** publishes the signed one. See [Android APK](../docs/architecture/deployment.md#android-apk).
 
 ## Layout
 
