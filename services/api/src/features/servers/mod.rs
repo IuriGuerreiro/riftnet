@@ -2,6 +2,7 @@ pub mod channel_service;
 mod controller;
 pub mod dto;
 mod edit;
+mod images;
 pub mod models;
 pub mod permissions;
 pub mod repository;
@@ -17,6 +18,7 @@ use axum::{
 
 pub fn routes() -> Router<AppState> {
     Router::new()
+        .merge(images::routes())
         .route("/servers", get(controller::list).post(controller::create))
         .route(
             "/servers/{server_id}/channels",

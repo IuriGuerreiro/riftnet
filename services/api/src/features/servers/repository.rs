@@ -170,25 +170,52 @@ impl PgServerRepo {
     }
 
     pub async fn list(&self, user_id: i64) -> Result<Vec<ServerMembership>, RepoError> {
-        let sql = "SELECT s.id, s.name, m.role = 'owner', COALESCE(bit_or(r.permissions), 0),
-                 COALESCE(max(r.position), 0)
+        #[derive(sqlx::FromRow)]
+        struct MembershipRow {
+            id: i64,
+            name: String,
+            icon_hash: Option<String>,
+            banner_hash: Option<String>,
+            owner: bool,
+            permissions: Permissions,
+            rank: i32,
+        }
+        let sql = "SELECT s.id, s.name, encode(s.icon_hash, 'hex') AS icon_hash,
+                 encode(s.banner_hash, 'hex') AS banner_hash, m.role = 'owner' AS owner,
+                 COALESCE(bit_or(r.permissions), 0) AS permissions, COALESCE(max(r.position), 0) AS rank
              FROM server_members m JOIN servers s ON s.id = m.server_id
              LEFT JOIN server_member_grants g ON g.server_id = m.server_id AND g.user_id = m.user_id
              LEFT JOIN server_roles r ON r.server_id = g.server_id AND r.id = g.role_id
              WHERE m.user_id = $1 GROUP BY s.id, m.role ORDER BY s.id";
-        let rows: Vec<(i64, String, bool, Permissions, i32)> = sql!(&self.pool, all, sql, user_id)?;
+        let rows: Vec<MembershipRow> = sql!(&self.pool, all, sql, user_id)?;
         Ok(rows
             .into_iter()
-            .map(|(id, name, owner, permissions, rank)| {
-                let standing = Standing::new(owner, permissions, rank);
+            .map(|row| {
+                let standing = Standing::new(row.owner, row.permissions, row.rank);
                 ServerMembership {
-                    server: Server { id, name },
+                    server: Server {
+                        id: row.id,
+                        name: row.name,
+                    },
+                    icon_hash: row.icon_hash,
+                    banner_hash: row.banner_hash,
                     is_owner: standing.is_owner,
                     permissions: standing.permissions,
                     rank: standing.rank,
                 }
             })
             .collect())
+    }
+
+    pub async fn member_images(
+        &self,
+        server_id: i64,
+        user_id: i64,
+    ) -> Result<Option<(Option<String>, Option<String>)>, RepoError> {
+        let sql = "SELECT encode(s.icon_hash, 'hex'), encode(s.banner_hash, 'hex')
+                   FROM servers s JOIN server_members m ON m.server_id = s.id
+                   WHERE s.id = $1 AND m.user_id = $2";
+        sql!(&self.pool, opt, sql, server_id, user_id)
     }
 
     pub async fn channels(&self, server_id: i64, user_id: i64) -> Result<Vec<Channel>, RepoError> {

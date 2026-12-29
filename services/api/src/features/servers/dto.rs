@@ -97,6 +97,8 @@ mod tests {
                 id: i64::MAX,
                 name: "test".into(),
             },
+            icon_hash: None,
+            banner_hash: None,
             is_owner: true,
             permissions: Permissions::ALL,
             rank: 7,

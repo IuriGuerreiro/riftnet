@@ -4,6 +4,7 @@ use super::models::{Channel, ChannelAccess, Role};
 use super::permissions::{Permissions, Standing};
 use super::repository::{STANDING, visible_channels};
 use crate::common::error::RepoError;
+use crate::features::users::image::ProfileImage;
 use crate::sql;
 
 const ROLE: &str = "SELECT id, kind, name, color, permissions, position FROM server_roles";
@@ -22,6 +23,26 @@ impl ServerEdit {
         let row: Option<(bool, Permissions, i32)> =
             sql!(&mut *self.tx, opt, STANDING, self.server_id, user_id)?;
         Ok(row.map(|(owner, permissions, rank)| Standing::new(owner, permissions, rank)))
+    }
+
+    pub async fn swap_image(
+        &mut self,
+        kind: ProfileImage,
+        hash: Option<&[u8]>,
+    ) -> Result<Option<Vec<u8>>, RepoError> {
+        let (select, update) = match kind {
+            ProfileImage::Avatar => (
+                "SELECT icon_hash FROM servers WHERE id = $1",
+                "UPDATE servers SET icon_hash = $2 WHERE id = $1",
+            ),
+            ProfileImage::Banner => (
+                "SELECT banner_hash FROM servers WHERE id = $1",
+                "UPDATE servers SET banner_hash = $2 WHERE id = $1",
+            ),
+        };
+        let old = sql!(&mut *self.tx, scalar, select, self.server_id)?;
+        sql!(&mut *self.tx, exec, update, self.server_id, hash)?;
+        Ok(old)
     }
 
     pub async fn rename_server(&mut self, name: &str) -> Result<(), RepoError> {

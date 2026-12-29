@@ -13,6 +13,10 @@ pub struct Server {
 pub struct ServerMembership {
     #[serde(flatten)]
     pub server: Server,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub icon_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub banner_hash: Option<String>,
     pub is_owner: bool,
     pub permissions: Permissions,
     pub rank: i32,
