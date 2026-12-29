@@ -1,6 +1,7 @@
 import { Hash } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { useReadChannel } from "@/api/server-unread";
 import { Button, ErrorText } from "@/components/form";
 
 import { isChannelUnavailable, isServerUnavailable } from "../../api/server-access";
@@ -29,6 +30,8 @@ export function ChannelChat({
 }) {
   const chat = useChannelMessages(serverId, id);
   const { ws, history, messages, authors, error } = chat;
+  const [pinned, setPinned] = useState(true);
+  useReadChannel(serverId, id, pinned && history.isSuccess ? messages.at(-1)?.id : undefined);
   const members = useServerMembers(serverId, "members").data;
   const profileName = useNameFor();
   const uploads = useAttachmentUpload(BigInt(id));
@@ -91,6 +94,7 @@ export function ChannelChat({
   return (
     <>
       <MessageTimeline
+        onPinnedChange={setPinned}
         label="Channel messages"
         messages={messages}
         deleted={chat.deleted}

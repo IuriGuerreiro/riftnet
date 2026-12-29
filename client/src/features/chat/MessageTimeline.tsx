@@ -26,6 +26,7 @@ export function MessageTimeline({
   writable = true,
   startReached,
   onLoadOlder,
+  onPinnedChange,
   intro,
   status,
   nameFor,
@@ -40,6 +41,7 @@ export function MessageTimeline({
   writable?: boolean;
   startReached: boolean | undefined;
   onLoadOlder: () => void;
+  onPinnedChange?: (pinned: boolean) => void;
   intro: ReactNode;
   status?: ReactNode;
   nameFor: (id: bigint) => string;
@@ -83,6 +85,7 @@ export function MessageTimeline({
       onScroll={(e) => {
         const el = e.currentTarget;
         pinned.current = isNearBottom(el);
+        onPinnedChange?.(pinned.current);
         fromBottom.current = el.scrollHeight - el.scrollTop;
         if (online && el.scrollTop < LOAD_OLDER_PX) onLoadOlder();
       }}

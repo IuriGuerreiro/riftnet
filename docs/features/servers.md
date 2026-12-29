@@ -11,11 +11,15 @@ What is supported today:
 - **Roles:** Each server has an owner, a built-in Admin role, an Everyone role and up to 50 custom roles. See [roles](#roles).
 - **Private and read-only channels:** Each channel picks which roles can see it and which can post. See [channel access](#channel-access).
 - **Bots:** The owner can add their own [bots](bots.md). Roles and channel access apply to bots like any member.
-- **Channel chat:** Send and receive live text messages and scroll through channel history.
+- **Channel chat:** Reply, react, attach files, and edit or delete your own messages. Read-only members can still remove their own reactions and messages.
+- **Sidebar:** Managers can create categories, drag channels and categories into order, or right-click for move and edit actions. Deleting a category keeps its channels. Categories are organizational and do not grant access. The last channel and collapsed sections are remembered per account on this device.
+- **Unread activity:** Dots indicate new messages and numbers count messages mentioning your `@username`. Open a channel at the latest message to mark it read. Tracking begins with the channel activity migration.
+- **Appearance:** Under Server settings → Overview, members with Manage server can change the icon or optional banner. Choose a PNG, JPEG, GIF or WebP up to 8 MB. Icons are square and banners are cropped to 5:2.
+- **Members:** Switch between highest role and online status. Existing activity privacy settings still apply.
 
 Current limits:
 
-- Channel chat is text only. Attachments, replies, edits, deletes, and emoji reactions are not wired up for server channels yet.
+- Channel chat has no typing indicators, mention suggestions or moderator deletion.
 - There are no server voice channels yet. Calls live in DMs and group DMs.
 - There is no ownership transfer, and no way to delete a server.
 - Deleting a channel makes its messages unreachable, but the message rows stay in ScyllaDB.

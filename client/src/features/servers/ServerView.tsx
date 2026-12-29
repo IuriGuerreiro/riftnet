@@ -28,8 +28,9 @@ import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { PeoplePanel } from "../people/PeoplePanel";
 import { ChannelChat } from "./ChannelChat";
-import { can, memberColor, outranks } from "./permissions";
+import { can, heldRoles, memberColor, outranks } from "./permissions";
 import { RemoveMemberDialog } from "./ServerDialogs";
+import { sidebarPrefs } from "./sidebarPrefs";
 import { useMyServers, useServerChannels } from "./useMyServers";
 
 export function ServerPanel() {
@@ -102,6 +103,10 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
     [queryClient, userId, serverId],
   );
   const selectedId = selected?.id;
+  useEffect(() => {
+    if (selectedId && channels.isSuccess && !channels.isFetching)
+      sidebarPrefs(userId, serverId).remember(selectedId);
+  }, [userId, serverId, selectedId, channels.isSuccess, channels.isFetching]);
   const lostChannel =
     channel !== undefined && channel !== selectedId && channels.isSuccess && !channels.isFetching;
   useEffect(() => {
@@ -233,6 +238,9 @@ function ServerMemberList({
           id: m.id,
           name: m.name,
           owner: m.is_owner,
+          role: m.is_owner
+            ? { name: "Owner", position: Number.MAX_SAFE_INTEGER }
+            : (heldRoles(m, roles ?? [])[0] ?? { name: "Members", position: 0 }),
           color: memberColor(m, roles ?? []),
         }))}
         rowExtra={(p) => {
