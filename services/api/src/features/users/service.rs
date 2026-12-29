@@ -1,17 +1,14 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::Bytes;
 use protocol::v1::{UserUpdated, envelope::Payload};
-use tokio::sync::Semaphore;
 
-use super::image::{self, IMAGE_CONTENT_TYPE, ProfileImage};
-use super::models::{User, hex};
+use super::image::ProfileImage;
+use super::image_store::{ImageOwner, ImageStore};
+use super::models::User;
 use super::repository::{ProfileUpdate, UserRepo};
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
-use crate::common::storage::FileStore;
-use crate::common::upload::{UploadSlot, UploadSlots};
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
@@ -22,10 +19,6 @@ pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
 pub const MAX_CUSTOM_STATUS_CHARS: usize = 128;
 pub const MAX_PRONOUNS_CHARS: usize = 40;
-const IMAGE_URL_TTL: Duration = Duration::from_secs(5 * 60);
-const IMAGE_UPLOADS_IN_FLIGHT: usize = 16;
-const IMAGE_UPLOADS_PER_USER: usize = 2;
-const IMAGES_PROCESSING: usize = 2;
 
 #[derive(Debug, Default, serde::Deserialize)]
 pub struct ProfileChanges {
@@ -38,19 +31,17 @@ pub struct ProfileChanges {
 
 pub struct UserService {
     repo: Arc<dyn UserRepo>,
-    store: Arc<dyn FileStore>,
+    images: Arc<ImageStore>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
-    image_slots: UploadSlots,
-    processing: Arc<Semaphore>,
 }
 
 impl UserService {
     pub fn new(
         repo: Arc<dyn UserRepo>,
-        store: Arc<dyn FileStore>,
+        images: Arc<ImageStore>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
         blocks: Arc<dyn BlockRepo>,
@@ -58,13 +49,11 @@ impl UserService {
     ) -> Self {
         Self {
             repo,
-            store,
+            images,
             friends,
             conversations,
             blocks,
             events,
-            image_slots: UploadSlots::new(IMAGE_UPLOADS_IN_FLIGHT, IMAGE_UPLOADS_PER_USER),
-            processing: Arc::new(Semaphore::new(IMAGES_PROCESSING)),
         }
     }
 
@@ -128,11 +117,6 @@ impl UserService {
         Ok(user)
     }
 
-    // INVARIANT: take a slot before reading the upload body, so waiting uploads never pile up in memory.
-    pub async fn image_slot(&self, me: i64) -> Result<UploadSlot, ApiError> {
-        self.image_slots.acquire(me).await
-    }
-
     #[tracing::instrument(name = "users.set_image", skip_all, fields(user.id = me, kind = kind.name(), bytes = data.len()))]
     pub async fn set_image(
         &self,
@@ -140,45 +124,27 @@ impl UserService {
         kind: ProfileImage,
         data: Bytes,
     ) -> Result<User, ApiError> {
-        let slot = Arc::clone(&self.processing)
-            .acquire_owned()
-            .await
-            .expect("image semaphore is never closed");
-        let processed = tokio::task::spawn_blocking(move || {
-            let _slot = slot;
-            image::process(kind, &data)
-        })
-        .await
-        .map_err(anyhow::Error::from)??;
-
-        // INVARIANT: every upload gets its own id, so cleanup of an old image can't hit the live one, even when the same image is uploaded twice.
-        let hash = upload_id(&processed.hash);
-        let hash_hex = hex(&hash);
-        for (width, bytes) in processed.files {
-            if let Err(err) = self
-                .store
-                .put_object(&kind.key(me, &hash_hex, width), IMAGE_CONTENT_TYPE, bytes)
-                .await
-            {
-                self.delete_files(me, kind, &hash).await;
-                return Err(err.into());
-            }
-        }
-
+        let hash = self.images.upload(ImageOwner::User(me), kind, data).await?;
         let (user, old) = match self.repo.set_image(me, kind, Some(&hash)).await {
             Ok(Some(swap)) => swap,
             Ok(None) => {
-                self.delete_files(me, kind, &hash).await;
+                self.images
+                    .delete_files(ImageOwner::User(me), kind, &hash)
+                    .await;
                 return Err(ApiError::NotFound);
             }
             Err(err) => {
-                self.delete_files(me, kind, &hash).await;
+                self.images
+                    .delete_files(ImageOwner::User(me), kind, &hash)
+                    .await;
                 return Err(err.into());
             }
         };
         self.announce(&user).await;
         if let Some(old) = old {
-            self.delete_files(me, kind, &old).await;
+            self.images
+                .delete_files(ImageOwner::User(me), kind, &old)
+                .await;
         }
         Ok(user)
     }
@@ -192,7 +158,9 @@ impl UserService {
             .ok_or(ApiError::NotFound)?;
         if let Some(old) = old {
             self.announce(&user).await;
-            self.delete_files(me, kind, &old).await;
+            self.images
+                .delete_files(ImageOwner::User(me), kind, &old)
+                .await;
         }
         Ok(user)
     }
@@ -223,23 +191,9 @@ impl UserService {
         if current.as_deref() != Some(hash_hex) {
             return Err(ApiError::NotFound);
         }
-        Ok(self
-            .store
-            .view_url(&kind.key(user_id, hash_hex, width), IMAGE_URL_TTL)
-            .await?)
-    }
-
-    async fn delete_files(&self, user_id: i64, kind: ProfileImage, hash: &[u8]) {
-        let hash_hex = hex(hash);
-        for width in kind.widths() {
-            if let Err(err) = self
-                .store
-                .delete(&kind.key(user_id, &hash_hex, width))
-                .await
-            {
-                tracing::warn!(error = %err, kind = kind.name(), "old image delete failed");
-            }
-        }
+        self.images
+            .url(ImageOwner::User(user_id), kind, hash_hex, width)
+            .await
     }
 
     async fn announce(&self, user: &User) {
@@ -314,14 +268,6 @@ fn prefix_upper_bound(prefix: &str) -> String {
     String::from_utf8(bytes).expect("ascii stays ascii")
 }
 
-fn upload_id(content_hash: &[u8; 32]) -> [u8; 32] {
-    let nonce: [u8; 16] = rand::random();
-    let mut h = blake3::Hasher::new();
-    h.update(content_hash);
-    h.update(&nonce);
-    *h.finalize().as_bytes()
-}
-
 fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
     let text = raw.trim();
     if text.is_empty() {
@@ -380,10 +326,13 @@ fn normalize_username(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::image;
+    use crate::common::storage::FileStore;
     use protocol::Message as _;
     use protocol::v1::Envelope;
     use std::collections::HashMap;
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use async_trait::async_trait;
     use futures::stream::BoxStream;
@@ -485,7 +434,7 @@ mod tests {
         let events = Arc::new(FakeEvents::default());
         let svc = UserService::new(
             Arc::new(users),
-            store.clone(),
+            Arc::new(ImageStore::new(store.clone())),
             Arc::new(
                 FakeFriendRepo::default()
                     .with(ANA, BOB, FriendshipStatus::Accepted)
@@ -527,7 +476,7 @@ mod tests {
     }
 
     fn png(w: u32, h: u32) -> Bytes {
-        super::image::tests::png(w, h).into()
+        image::tests::png(w, h).into()
     }
 
     #[tokio::test]

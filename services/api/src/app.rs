@@ -51,6 +51,7 @@ use crate::features::servers::repository::PgServerRepo;
 use crate::features::servers::service::ServerService;
 use crate::features::settings::{self, SettingsService};
 use crate::features::typing::service::TypingService;
+use crate::features::users::image_store::ImageStore;
 use crate::features::users::repository::{PgUserRepo, UserRepo};
 use crate::features::users::service::UserService;
 use crate::features::{attachments, auth, bots, friends, gateway, health, safety, servers, users};
@@ -65,6 +66,7 @@ pub struct AppState {
     pub attachments: Arc<AttachmentService>,
     pub auth: Arc<AuthService>,
     pub oauth: Arc<OAuthService>,
+    pub images: Arc<ImageStore>,
     pub users: Arc<UserService>,
     pub conversations: Arc<ConversationService>,
     pub friends: Arc<FriendService>,
@@ -210,7 +212,9 @@ pub async fn build(
         events.clone(),
         mailer,
     ));
+    let images = Arc::new(ImageStore::new(file_store));
     let state = AppState {
+        images: images.clone(),
         client_ip_header: config.client_ip_header.clone(),
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
@@ -276,7 +280,7 @@ pub async fn build(
         presence: presence.clone(),
         users: Arc::new(UserService::new(
             user_repo.clone(),
-            file_store,
+            images,
             friend_repo,
             conversation_repo.clone(),
             block_repo.clone(),
