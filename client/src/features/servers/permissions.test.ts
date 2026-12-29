@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import type { ServerRole } from "../../api/server-roles";
 import type { ServerMember, ServerSummary } from "../../api/servers";
 import { canGive, memberColor, outranks } from "./permissions";
+import { settingsTabs } from "./settingsTabs";
 
 const role = (id: string, position: number, extra: Partial<ServerRole> = {}): ServerRole => ({
   id,
@@ -35,6 +36,11 @@ const member = (...role_ids: string[]): ServerMember => ({
 });
 
 describe("server permissions", () => {
+  it("limits appearance to server managers", () => {
+    const tabs = (s: ServerSummary) => settingsTabs(s).map(([name]) => name);
+    expect(tabs(server({}))).not.toContain("Appearance");
+    expect(tabs(server({ permissions: ["manage_server"] }))).toEqual(["Overview", "Appearance"]);
+  });
   it("only lets higher ranks manage a member", () => {
     expect(outranks(server({}), member("banner"), roles)).toBe(true);
     expect(outranks(server({}), member("lead"), roles)).toBe(false);

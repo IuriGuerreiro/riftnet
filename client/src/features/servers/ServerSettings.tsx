@@ -33,12 +33,14 @@ export function ServerSettings({
   return (
     <SettingsFrame
       title="Server settings"
+      fill={tab === "Appearance"}
       nav={[[server.name, tabs]]}
       tab={tab}
       onTab={setPicked}
       onClose={onClose}
     >
       {tab === "Overview" && <Overview server={server} />}
+      {tab === "Appearance" && <ServerImages key={server.id} server={server} />}
       {tab === "Roles" && <RoleSettings server={server} />}
       {tab === "Members" && <MemberSettings server={server} />}
       {tab === "Bans" && <Bans serverId={server.id} />}
@@ -57,7 +59,7 @@ function Overview({ server }: { server: ServerSummary }) {
       rename.mutate(next, { onSuccess: () => setEdited(undefined) });
   };
   return (
-    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="max-w-md">
       <form onSubmit={submit} className="space-y-4">
         <Input
           label="Server name"
@@ -71,7 +73,6 @@ function Overview({ server }: { server: ServerSummary }) {
           {rename.isPending ? "Saving…" : "Save"}
         </Button>
       </form>
-      <ServerImages server={server} name={next || server.name} />
     </div>
   );
 }

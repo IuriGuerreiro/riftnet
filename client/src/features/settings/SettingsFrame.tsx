@@ -14,6 +14,7 @@ export function SettingsFrame<Tab extends string>({
   onTab,
   onClose,
   footer,
+  fill = false,
   children,
 }: {
   title: string;
@@ -22,6 +23,7 @@ export function SettingsFrame<Tab extends string>({
   onTab: (tab: Tab) => void;
   onClose: () => void;
   footer?: ReactNode;
+  fill?: boolean;
   children: ReactNode;
 }) {
   return (
@@ -63,7 +65,7 @@ export function SettingsFrame<Tab extends string>({
             </div>
             {footer}
           </nav>
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             <header className="flex h-12 shrink-0 items-center gap-2 border-b border-white/[0.04] px-4 text-sm">
               <Dialog.Title className="flex min-w-0 flex-1 gap-2 truncate text-sm font-medium">
                 <span className="text-muted-foreground max-md:hidden">{title}</span>
@@ -78,7 +80,9 @@ export function SettingsFrame<Tab extends string>({
               </Dialog.Close>
             </header>
             <div className="min-h-0 flex-1 overflow-y-auto px-4 py-6 md:px-8">
-              <div className="mx-auto max-w-3xl">{children}</div>
+              <div className={cn("mx-auto max-w-3xl", fill && "flex min-h-full flex-col")}>
+                {children}
+              </div>
             </div>
           </div>
         </Dialog.Content>

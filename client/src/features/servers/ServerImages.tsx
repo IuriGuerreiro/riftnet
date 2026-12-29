@@ -1,151 +1,181 @@
 import { ImagePlus, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { changeServerImage, type ServerImage, useServerImage } from "@/api/server-images";
 import { useServerMutation } from "@/api/server-roles";
 import type { ServerSummary } from "@/api/servers";
-import { Button, ConfirmDialog, ErrorText } from "@/components/form";
+import { Button, ErrorText } from "@/components/form";
 import { ServerIcon } from "@/components/ServerIcon";
 import { AvatarCropper } from "@/features/settings/AvatarCropper";
 import { useImagePick } from "@/features/settings/useImagePick";
 
-export function ServerImages({ server, name }: { server: ServerSummary; name: string }) {
-  const icon = useImagePick();
-  const banner = useImagePick();
-  const saved = useServerImage(server.id, "banner", server.banner_hash);
-  const [removing, setRemoving] = useState<ServerImage>();
-  const change = useServerMutation(
-    server.id,
-    ({ kind, file }: { kind: ServerImage; file: Blob | null }) =>
-      changeServerImage(server.id, kind, file),
+function useImageDraft(server: ServerSummary, kind: ServerImage) {
+  const pick = useImagePick();
+  const hash = kind === "icon" ? server.icon_hash : server.banner_hash;
+  const [crop, setCrop] = useState<{ file: Blob; url: string }>();
+  useEffect(
+    () => () => {
+      if (crop) URL.revokeObjectURL(crop.url);
+    },
+    [crop],
   );
-  const pending = change.isPending;
-  function controls(kind: ServerImage) {
-    const pick = kind === "icon" ? icon : banner;
-    const exists = kind === "icon" ? server.icon_hash : server.banner_hash;
-    return (
-      <div className="flex items-center gap-1">
-        <Button
-          size="sm"
-          variant="secondary"
-          disabled={pending}
-          onClick={() => {
-            change.reset();
-            pick.browse();
-          }}
-        >
-          <ImagePlus />
-          {exists ? "Change" : "Add"} {kind}
-        </Button>
-        {exists && (
+  const [removed, setRemoved] = useState(false);
+  const change = useServerMutation(server.id, (file: Blob | null) =>
+    changeServerImage(server.id, kind, file),
+  );
+  const image = kind === "icon" ? crop : pick.preview;
+  const dirty = !!image || removed;
+  function reset() {
+    pick.clear();
+    setCrop(undefined);
+    setRemoved(false);
+    change.reset();
+  }
+  return {
+    pick,
+    hash: removed ? null : hash,
+    image,
+    dirty,
+    pending: change.isPending,
+    error: pick.error ?? change.error,
+    reset,
+    apply: (file: Blob) => {
+      setCrop({ file, url: URL.createObjectURL(file) });
+      pick.clear();
+      setRemoved(false);
+    },
+    save() {
+      if (dirty) change.mutate(image?.file ?? null, { onSuccess: reset });
+    },
+    controls(disabled: boolean) {
+      const exists = image ?? (hash && !removed);
+      return (
+        <div className="flex items-center gap-2">
           <Button
-            size="icon-sm"
-            variant="ghost"
-            aria-label={`Remove ${kind}`}
-            title={`Remove ${kind}`}
-            disabled={pending}
+            size="sm"
+            variant="secondary"
+            disabled={disabled}
             onClick={() => {
               change.reset();
-              setRemoving(kind);
+              pick.browse();
             }}
-            className="text-muted-foreground hover:text-destructive"
           >
-            <Trash2 />
+            <ImagePlus />
+            {exists ? "Change" : "Add"} {kind}
           </Button>
-        )}
-      </div>
-    );
-  }
+          {exists && (
+            <Button
+              size="icon-sm"
+              variant="ghost"
+              aria-label={`Remove ${kind}`}
+              title={`Remove ${kind}`}
+              disabled={disabled}
+              onClick={() => {
+                reset();
+                setRemoved(!!hash);
+              }}
+              className="text-muted-foreground hover:text-destructive"
+            >
+              <Trash2 />
+            </Button>
+          )}
+        </div>
+      );
+    },
+  };
+}
+
+export function ServerImages({ server }: { server: ServerSummary }) {
+  const icon = useImageDraft(server, "icon");
+  const banner = useImageDraft(server, "banner");
+  const saved = useServerImage(server.id, "banner", banner.hash);
+  const pending = icon.pending || banner.pending;
+  const dirty = icon.dirty || banner.dirty;
+  const cropping = icon.pick.preview;
   return (
-    <section aria-label="Server appearance" className="min-w-0 space-y-4">
-      {icon.fileInput}
-      {banner.fileInput}
-      {icon.preview ? (
-        <AvatarCropper
-          kind="icon"
-          src={icon.preview.url}
-          busy={pending}
-          onSave={(file) => change.mutate({ kind: "icon", file }, { onSuccess: icon.clear })}
-          onCancel={() => {
-            icon.clear();
-            change.reset();
-          }}
-        />
-      ) : (
-        <>
+    <section aria-label="Server appearance" className="flex flex-1 min-w-0 flex-col gap-8">
+      {icon.pick.fileInput}
+      {banner.pick.fileInput}
+      <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+        <div className="space-y-6">
+          <div className="space-y-3">
+            <h2 className="font-display font-semibold">Server icon</h2>
+            <p className="text-sm text-muted-foreground">
+              Shown in the server list. Choose a square crop.
+            </p>
+            {cropping ? (
+              <AvatarCropper
+                kind="icon"
+                src={cropping.url}
+                busy={pending}
+                onSave={icon.apply}
+                onCancel={icon.pick.clear}
+              />
+            ) : (
+              icon.controls(pending)
+            )}
+            <ErrorText error={icon.error} />
+          </div>
+          <div className="space-y-3 border-t border-border pt-6">
+            <h2 className="font-display font-semibold">Server banner</h2>
+            <p className="text-sm text-muted-foreground">
+              Optional cover above the channels. Images are cropped to 5:2.
+            </p>
+            {banner.controls(pending)}
+            <ErrorText error={banner.error} />
+          </div>
+          <p className="text-xs text-muted-foreground">PNG, JPEG, WebP or GIF · Up to 8 MB each</p>
+        </div>
+        <aside className="min-w-0 space-y-3 lg:sticky lg:top-0">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
+            Live preview
+          </h2>
           <div className="overflow-hidden rounded-xl border border-border bg-surface-1">
-            {(banner.preview ?? saved.src) && (
+            {(banner.image ?? saved.src) && (
               <img
-                {...(banner.preview ? { src: banner.preview.url } : saved)}
+                {...(banner.image ? { src: banner.image.url } : saved)}
                 className="aspect-[5/2] w-full object-cover"
                 alt="Server banner preview"
               />
             )}
             <div className="flex items-center gap-3 p-4">
-              <ServerIcon name={name} id={server.id} hash={server.icon_hash} size={52} active />
-              <span className="truncate font-display font-semibold">{name}</span>
+              {icon.image ? (
+                <img
+                  src={icon.image.url}
+                  className="size-14 shrink-0 rounded-[28%] object-cover"
+                  alt="Server icon preview"
+                />
+              ) : (
+                <ServerIcon name={server.name} id={server.id} hash={icon.hash} size={56} active />
+              )}
+              <span className="truncate font-display font-semibold">{server.name}</span>
             </div>
           </div>
-          {banner.preview ? (
-            <div className="flex gap-2">
-              <Button
-                size="sm"
-                disabled={pending}
-                onClick={() =>
-                  banner.preview &&
-                  change.mutate(
-                    { kind: "banner", file: banner.preview.file },
-                    { onSuccess: banner.clear },
-                  )
-                }
-              >
-                {pending ? "Uploading…" : "Save banner"}
-              </Button>
-              <Button
-                size="sm"
-                variant="ghost"
-                disabled={pending}
-                onClick={() => {
-                  banner.clear();
-                  change.reset();
-                }}
-              >
-                Cancel
-              </Button>
-            </div>
-          ) : (
-            <div className="flex flex-wrap gap-2">
-              {controls("icon")}
-              {controls("banner")}
-            </div>
-          )}
-          <p className="text-xs leading-relaxed text-muted-foreground">
-            PNG, JPEG, WebP or GIF up to 8 MB. Icons are square. Banners are cropped to 5:2.
-          </p>
-        </>
-      )}
-      <ErrorText error={icon.error ?? banner.error ?? (!removing && change.error)} />
-      {removing && (
-        <ConfirmDialog
-          title={`Remove server ${removing}?`}
-          confirmLabel={`Remove ${removing}`}
-          mutation={change}
-          onClose={() => {
-            setRemoving(undefined);
-            change.reset();
+        </aside>
+      </div>
+      <footer className="sticky -bottom-6 mt-auto flex flex-wrap items-center justify-end gap-3 border-t border-border bg-background py-4">
+        {dirty && (
+          <Button
+            variant="ghost"
+            disabled={pending}
+            onClick={() => {
+              icon.reset();
+              banner.reset();
+            }}
+          >
+            Discard changes
+          </Button>
+        )}
+        <Button
+          disabled={!dirty || pending || !!cropping}
+          onClick={() => {
+            icon.save();
+            banner.save();
           }}
-          onConfirm={() =>
-            change.mutate(
-              { kind: removing, file: null },
-              { onSuccess: () => setRemoving(undefined) },
-            )
-          }
         >
-          {removing === "icon"
-            ? "The server will show its initials again."
-            : "The image above the channel list will disappear for everyone."}
-        </ConfirmDialog>
-      )}
+          {pending ? "Saving…" : "Save changes"}
+        </Button>
+      </footer>
     </section>
   );
 }

@@ -147,7 +147,13 @@ export function AvatarCropper({
       <ErrorText error={error} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!image || locked} onClick={save}>
-          {locked ? "Uploading…" : `Save ${kind}`}
+          {kind === "icon"
+            ? locked
+              ? "Cropping…"
+              : "Apply crop"
+            : locked
+              ? "Uploading…"
+              : "Save avatar"}
         </Button>
         <Button
           size="sm"
