@@ -42,7 +42,7 @@ export function forgetServer(
     ["servers", userId],
     (current) => current?.filter((server) => server.id !== serverId),
   );
-  for (const feature of [...serverLists, "channel-history"]) {
+  for (const feature of [...serverLists, "channel-history", "server-image"]) {
     void queryClient.cancelQueries({ queryKey: [feature, userId, serverId] });
     queryClient.removeQueries({ queryKey: [feature, userId, serverId] });
   }

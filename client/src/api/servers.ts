@@ -21,6 +21,8 @@ const ALL_PERMISSIONS: ServerPermission[] = [
 const serverSummary = namedResource
   .extend({
     is_owner: z.boolean(),
+    icon_hash: z.string().nullish(),
+    banner_hash: z.string().nullish(),
     permissions: permissionList.optional(),
     rank: z.number().optional(),
   })

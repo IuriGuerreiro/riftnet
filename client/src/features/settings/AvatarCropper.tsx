@@ -6,11 +6,13 @@ const initial = { x: 0, y: 0, zoom: 1 };
 
 export function AvatarCropper({
   src,
+  kind = "avatar",
   busy,
   onSave,
   onCancel,
 }: {
   src: string;
+  kind?: "avatar" | "icon";
   busy: boolean;
   onSave: (blob: Blob) => void;
   onCancel: () => void;
@@ -60,7 +62,7 @@ export function AvatarCropper({
     canvas.current.toBlob((blob) => {
       setEncoding(false);
       if (blob) onSave(blob);
-      else setError("Could not prepare your avatar. Try another image.");
+      else setError("Could not prepare this image. Try another image.");
     }, "image/png");
   }
 
@@ -80,8 +82,8 @@ export function AvatarCropper({
             width={512}
             height={512}
             tabIndex={0}
-            aria-label="Avatar crop. Drag or use arrow keys to move the image."
-            className="mx-auto block aspect-square w-full max-w-56 cursor-grab touch-none rounded-full bg-muted ring-2 ring-border focus-visible:ring-primary active:cursor-grabbing"
+            aria-label={`${kind === "icon" ? "Server icon" : "Avatar"} crop. Drag or use arrow keys to move the image.`}
+            className={`mx-auto block aspect-square w-full max-w-56 cursor-grab touch-none bg-muted ring-2 ring-border focus-visible:ring-primary active:cursor-grabbing ${kind === "icon" ? "rounded-[28%]" : "rounded-full"}`}
             onPointerDown={(event) => {
               if (locked || event.button !== 0 || !event.isPrimary) return;
               event.currentTarget.setPointerCapture(event.pointerId);
@@ -145,7 +147,7 @@ export function AvatarCropper({
       <ErrorText error={error} />
       <div className="flex flex-wrap gap-2">
         <Button size="sm" disabled={!image || locked} onClick={save}>
-          {locked ? "Uploading…" : "Save avatar"}
+          {locked ? "Uploading…" : `Save ${kind}`}
         </Button>
         <Button
           size="sm"

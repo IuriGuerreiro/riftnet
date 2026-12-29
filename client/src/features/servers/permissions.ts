@@ -5,7 +5,7 @@ export const PERMISSIONS: { key: ServerPermission; label: string; hint: string }
   {
     key: "manage_server",
     label: "Manage server",
-    hint: "Rename the server and revoke invite links",
+    hint: "Change the server name, icon and banner, and revoke invites",
   },
   {
     key: "manage_roles",

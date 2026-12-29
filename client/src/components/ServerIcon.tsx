@@ -1,5 +1,6 @@
 import { toneFor } from "@riftnet/client-shared/tone";
 
+import { useServerImage } from "@/api/server-images";
 import { cn } from "@/lib/utils";
 
 const initials = (name: string) =>
@@ -13,16 +14,19 @@ const initials = (name: string) =>
 export function ServerIcon({
   id,
   name,
+  hash,
   size = 40,
   active = false,
   className,
 }: {
   id: string;
   name: string;
+  hash?: string | null;
   size?: number;
   active?: boolean;
   className?: string;
 }) {
+  const image = useServerImage(id, "icon", hash);
   const tone = toneFor(id);
   return (
     <span
@@ -40,7 +44,11 @@ export function ServerIcon({
         color: tone.fg,
       }}
     >
-      <span className="tracking-tight">{initials(name)}</span>
+      {image.src ? (
+        <img {...image} alt="" className="size-full object-cover" />
+      ) : (
+        <span className="tracking-tight">{initials(name)}</span>
+      )}
     </span>
   );
 }

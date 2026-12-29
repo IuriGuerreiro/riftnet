@@ -13,6 +13,7 @@ import {
 import { Avatar } from "../../components/Avatar";
 import { MemberSettings } from "./MemberSettings";
 import { RoleSettings } from "./RoleSettings";
+import { ServerImages } from "./ServerImages";
 import { type SettingsTab, settingsTabs } from "./settingsTabs";
 
 export function ServerSettings({
@@ -56,19 +57,22 @@ function Overview({ server }: { server: ServerSummary }) {
       rename.mutate(next, { onSuccess: () => setEdited(undefined) });
   };
   return (
-    <form onSubmit={submit} className="max-w-md space-y-4">
-      <Input
-        label="Server name"
-        value={name}
-        maxLength={100}
-        disabled={rename.isPending}
-        onChange={(event) => setEdited(event.target.value)}
-      />
-      <ErrorText error={rename.error} />
-      <Button type="submit" disabled={rename.isPending || !next || next === server.name}>
-        {rename.isPending ? "Saving…" : "Save"}
-      </Button>
-    </form>
+    <div className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_300px]">
+      <form onSubmit={submit} className="space-y-4">
+        <Input
+          label="Server name"
+          value={name}
+          maxLength={100}
+          disabled={rename.isPending}
+          onChange={(event) => setEdited(event.target.value)}
+        />
+        <ErrorText error={rename.error} />
+        <Button type="submit" disabled={rename.isPending || !next || next === server.name}>
+          {rename.isPending ? "Saving…" : "Save"}
+        </Button>
+      </form>
+      <ServerImages server={server} name={next || server.name} />
+    </div>
   );
 }
 

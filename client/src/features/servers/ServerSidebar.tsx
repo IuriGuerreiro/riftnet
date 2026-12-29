@@ -3,6 +3,7 @@ import { useNavigate } from "@tanstack/react-router";
 import { ChevronDown, Hash, Lock, LogOut, Plus, Settings, UserPlus } from "lucide-react";
 import { useState } from "react";
 
+import { useServerImage } from "@/api/server-images";
 import { IconButton } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -39,6 +40,7 @@ export function ServerSidebar({
 }) {
   const servers = useMyServers();
   const server = servers.data?.find((item) => item.id === serverId);
+  const banner = useServerImage(serverId, "banner", server?.banner_hash);
   const setNavOpen = useUi((s) => s.setNavOpen);
   const { channels } = useServerChannels(serverId);
   const navigate = useNavigate({ from: "/" });
@@ -55,12 +57,23 @@ export function ServerSidebar({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent/60"
+            className={cn(
+              "relative isolate mx-2 flex shrink-0 items-center gap-2 overflow-hidden rounded-lg px-2 text-left",
+              banner.src
+                ? "aspect-[5/2] items-end px-3 pb-2.5 text-white hover:brightness-110"
+                : "h-11 hover:bg-accent/60",
+            )}
           >
+            {banner.src && (
+              <>
+                <img {...banner} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
+                <span className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/25 to-transparent" />
+              </>
+            )}
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
               {server?.name ?? "Server"}
             </span>
-            <ChevronDown className="size-4 text-muted-foreground" />
+            <ChevronDown className="size-4 my-0.5 opacity-80" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56">

@@ -106,7 +106,7 @@ export function ServerRail({ onCreateGroup }: { onCreateGroup: () => void }) {
             active={active}
             onClick={() => void navigate({ search: { server: item.id } })}
           >
-            <ServerIcon id={item.id} name={item.name} active={active} />
+            <ServerIcon hash={item.icon_hash} id={item.id} name={item.name} active={active} />
           </RailTile>
         );
       })}

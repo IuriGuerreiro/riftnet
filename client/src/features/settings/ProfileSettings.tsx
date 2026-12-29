@@ -1,5 +1,4 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useEffect, useRef, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
 import {
@@ -13,56 +12,13 @@ import {
 import { Avatar } from "@/components/Avatar";
 import { Button, ErrorText, Input, Textarea } from "@/components/form";
 import { ProfileCardBody } from "@/features/profile/ProfileCard";
-import {
-  AVATAR_TYPES,
-  avatarFileProblem,
-  MAX_BIO,
-  MAX_PRONOUNS,
-  type ProfileForm,
-  profileSchema,
-} from "@/schemas/profile";
+import { MAX_BIO, MAX_PRONOUNS, type ProfileForm, profileSchema } from "@/schemas/profile";
 import { useProfile } from "@/stores/profiles";
 
 import { AvatarCropper } from "./AvatarCropper";
+import { useImagePick } from "./useImagePick";
 
 const DEFAULT_ACCENT = "#8b45ff";
-
-function useImagePick() {
-  const input = useRef<HTMLInputElement>(null);
-  const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(
-    () => () => {
-      if (preview) URL.revokeObjectURL(preview.url);
-    },
-    [preview],
-  );
-
-  const fileInput = (
-    <input
-      ref={input}
-      type="file"
-      accept={AVATAR_TYPES.join(",")}
-      className="hidden"
-      onChange={(e) => {
-        const file = e.target.files?.[0];
-        e.target.value = "";
-        if (!file) return;
-        const problem = avatarFileProblem(file);
-        setError(problem);
-        if (!problem) setPreview({ file, url: URL.createObjectURL(file) });
-      }}
-    />
-  );
-  return {
-    preview,
-    error,
-    fileInput,
-    browse: () => input.current?.click(),
-    clear: () => setPreview(null),
-  };
-}
 
 function orNull(s: string | undefined): string | null {
   const t = s?.trim();
