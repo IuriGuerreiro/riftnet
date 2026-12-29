@@ -7,9 +7,9 @@ use protocol::v1::{
 };
 
 use super::models::{
-    ChangeKind, MAX_CONTENT_BYTES, MAX_DISTINCT_REACTIONS, MAX_NONCE_LEN, MAX_REACTORS, MAX_SYNC,
-    Message, ReactionCount, count_reactions, is_valid_emoji,
+    ChangeKind, MAX_CONTENT_BYTES, MAX_NONCE_LEN, MAX_SYNC, Message, ReactionCount,
 };
+use super::ops::{self, message_not_found, not_your_message};
 use super::repository::{MessageRepo, ReactionRepo};
 use crate::common::error::ApiError;
 use crate::common::events::EventBus;
@@ -101,10 +101,7 @@ impl MessageService {
         }
 
         if reply_to != 0 && self.repo.get(conversation_id, reply_to).await?.is_none() {
-            return Err(ApiError::bad_request(
-                "bad_reply",
-                "the replied-to message is not in this conversation",
-            ));
+            return Err(ops::bad_reply());
         }
 
         let attachments = self
@@ -331,9 +328,7 @@ impl MessageService {
         add: bool,
         now: Instant,
     ) -> Result<(Vec<ReactionCount>, i64), ApiError> {
-        if !is_valid_emoji(emoji) {
-            return Err(ApiError::bad_request("bad_emoji", "not an emoji"));
-        }
+        ops::check_emoji(emoji)?;
         let conversation = self.writable_conversation(me, conversation_id).await?;
         if !self.reaction_allowed(me, now) {
             return Err(ApiError::TooManyRequests);
@@ -341,53 +336,23 @@ impl MessageService {
         if self.repo.get(conversation_id, message_id).await?.is_none() {
             return Err(message_not_found());
         }
-        let before = self
-            .reactions
-            .for_messages(conversation_id, &[message_id])
-            .await?;
-        if add
-            && !before.iter().any(|r| r.emoji == emoji)
-            && count_reactions(&before, me).len() >= MAX_DISTINCT_REACTIONS
-        {
-            return Err(ApiError::bad_request(
-                "too_many_reactions",
-                "this message has too many different reactions",
-            ));
-        }
-
-        let changed = if add {
-            self.reactions
-                .add(conversation_id, message_id, emoji, me)
-                .await?
-        } else {
-            self.reactions
-                .remove(conversation_id, message_id, emoji, me)
-                .await?
-        };
-        let rows = self
-            .reactions
-            .for_messages(conversation_id, &[message_id])
-            .await?;
-        let now_counts = count_reactions(&rows, me);
-        if !changed {
-            return Ok((now_counts, 0));
+        let at = (conversation_id, message_id);
+        let change = ops::change_reaction(&*self.reactions, me, at, emoji, add).await?;
+        if !change.changed {
+            return Ok((change.counts, 0));
         }
 
         let seq = self.conversations.next_seq(conversation_id).await?;
         self.repo
             .log_reaction(conversation_id, message_id, seq)
             .await?;
-        let count = now_counts
-            .iter()
-            .find(|c| c.emoji == emoji)
-            .map_or(0, |c| c.count);
         let push = Payload::ReactionUpdated(ReactionUpdated {
             conversation_id: conversation_id as u64,
             message_id: message_id as u64,
             emoji: emoji.to_string(),
             user_id: me as u64,
             added: add,
-            count,
+            count: change.count_of(emoji),
             seq: seq as u64,
         });
         notify!(
@@ -396,7 +361,7 @@ impl MessageService {
             push,
             "live delivery failed"
         );
-        Ok((now_counts, seq))
+        Ok((change.counts, seq))
     }
 
     #[tracing::instrument(name = "messages.reactors", skip_all, fields(user.id = me, conversation.id = conversation_id))]
@@ -408,16 +373,8 @@ impl MessageService {
         emoji: &str,
     ) -> Result<Vec<i64>, ApiError> {
         self.member_conversation(me, conversation_id).await?;
-        let rows = self
-            .reactions
-            .for_messages(conversation_id, &[message_id])
-            .await?;
-        Ok(rows
-            .into_iter()
-            .filter(|r| r.emoji == emoji)
-            .map(|r| r.user_id)
-            .take(MAX_REACTORS)
-            .collect())
+        let at = (conversation_id, message_id);
+        Ok(ops::reactors(&*self.reactions, at, emoji).await?)
     }
 
     async fn present(
@@ -426,13 +383,8 @@ impl MessageService {
         conversation_id: i64,
         messages: &mut [Message],
     ) -> Result<(), ApiError> {
-        self.sign_previews(messages).await;
-        let ids: Vec<i64> = messages.iter().map(|m| m.id).collect();
-        let rows = self.reactions.for_messages(conversation_id, &ids).await?;
-        for m in messages.iter_mut() {
-            m.reactions = count_reactions(rows.iter().filter(|r| r.message_id == m.id), me);
-        }
-        Ok(())
+        let (reactions, attachments) = (&*self.reactions, &*self.attachments);
+        Ok(ops::present(reactions, attachments, me, conversation_id, messages).await?)
     }
 
     fn reaction_allowed(&self, me: i64, now: Instant) -> bool {
@@ -440,13 +392,7 @@ impl MessageService {
     }
 
     async fn sign_previews(&self, messages: &mut [Message]) {
-        for m in messages.iter_mut().filter(|m| m.encryption == 0) {
-            if m.attachments.iter().any(|a| a.is_media()) {
-                self.attachments
-                    .sign_previews(m.conversation_id, &mut m.attachments)
-                    .await;
-            }
-        }
+        ops::sign_previews(&*self.attachments, messages).await;
     }
 
     // WARN: same error for missing and not-a-member, so we never reveal which conversations exist.
@@ -485,14 +431,6 @@ fn check_content(content: &[u8], has_attachments: bool) -> Result<(), ApiError> 
     Ok(())
 }
 
-fn message_not_found() -> ApiError {
-    ApiError::bad_request("message_not_found", "message not found")
-}
-
-fn not_your_message() -> ApiError {
-    ApiError::bad_request("not_your_message", "you can only change your own messages")
-}
-
 #[cfg(test)]
 mod tests {
     use std::sync::Mutex;
@@ -503,7 +441,7 @@ mod tests {
     use crate::common::error::RepoError;
     use crate::common::events::tests::FakeEvents;
     use crate::features::conversations::tests::FakeConversations;
-    use crate::features::messages::models::{MessageChange, ReactionRow};
+    use crate::features::messages::models::{MAX_DISTINCT_REACTIONS, MessageChange, ReactionRow};
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;

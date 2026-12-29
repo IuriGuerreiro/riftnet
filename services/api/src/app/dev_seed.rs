@@ -262,6 +262,7 @@ async fn seed_servers(state: &AppState, users: &[(i64, String)]) -> anyhow::Resu
                     channel_id: channel_id as u64,
                     text: (*text).into(),
                     nonce: format!("dev-seed-{i}"),
+                    ..Default::default()
                 };
                 state
                     .channel_messages

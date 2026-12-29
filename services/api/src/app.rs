@@ -155,6 +155,7 @@ pub async fn build(
     let attachment_service = Arc::new(AttachmentService::new(
         Arc::new(PgAttachmentRepo::new(pool.clone())),
         conversation_repo.clone(),
+        Arc::new(PgServerRepo::new(pool.clone())),
         block_repo.clone(),
         file_store.clone(),
         ids.clone(),
@@ -234,6 +235,8 @@ pub async fn build(
         channel_messages: Arc::new(ChannelMessageService::new(
             Arc::new(PgServerRepo::new(pool.clone())),
             message_repo.clone(),
+            reaction_repo.clone(),
+            attachment_service.clone(),
             events.clone(),
             ids.clone(),
         )),

@@ -4,7 +4,8 @@ use super::connection::Session;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::user_limits::{
-    CALL_BOT, CALL_WATCH, CHANNEL_HISTORY, CHANNEL_MESSAGE, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE,
+    CALL_BOT, CALL_WATCH, CHANNEL_CHANGE, CHANNEL_HISTORY, CHANNEL_MESSAGE, CHANNEL_REACTION,
+    CHANNEL_REACTORS, GROUP_CHANGE, P2P_SIGNAL, SEND_MESSAGE,
 };
 use crate::features::conversations::models::Conversation;
 use crate::features::presence::service::update as presence_update;
@@ -73,6 +74,30 @@ pub async fn dispatch(
                 state.channel_messages.history(me, req).await?,
             ))
         }
+        Payload::EditChannelMessage(req) => {
+            state.user_limits.hit(CHANNEL_CHANGE, me).await?;
+            Ok(Payload::ChannelMessageUpdated(
+                state.channel_messages.edit(me, req).await?,
+            ))
+        }
+        Payload::DeleteChannelMessage(req) => {
+            state.user_limits.hit(CHANNEL_CHANGE, me).await?;
+            Ok(Payload::ChannelMessageDeleted(
+                state.channel_messages.delete(me, req).await?,
+            ))
+        }
+        Payload::AddChannelReaction(r) => {
+            react_in_channel(state, me, (r.channel_id, r.message_id), r.emoji, true).await
+        }
+        Payload::RemoveChannelReaction(r) => {
+            react_in_channel(state, me, (r.channel_id, r.message_id), r.emoji, false).await
+        }
+        Payload::GetChannelReactors(req) => {
+            state.user_limits.hit(CHANNEL_REACTORS, me).await?;
+            Ok(reactors_result(
+                state.channel_messages.reactors(me, req).await?,
+            ))
+        }
         Payload::Sync(req) => {
             let r = state
                 .messages
@@ -118,9 +143,7 @@ pub async fn dispatch(
                 .messages
                 .reactors(me, conversation, message, &req.emoji)
                 .await?;
-            Ok(Payload::Reactors(v1::Reactors {
-                user_ids: ids.into_iter().map(|id| id as u64).collect(),
-            }))
+            Ok(reactors_result(ids))
         }
         Payload::CreateGroup(req) => {
             state.user_limits.hit(GROUP_CHANGE, me).await?;
@@ -297,6 +320,24 @@ async fn react(
         seq: seq as u64,
         reactions: reactions.iter().map(Into::into).collect(),
     }))
+}
+
+async fn react_in_channel(
+    state: &AppState,
+    me: i64,
+    at: (u64, u64),
+    emoji: String,
+    add: bool,
+) -> Result<Payload, ApiError> {
+    state.user_limits.hit(CHANNEL_REACTION, me).await?;
+    let updated = state.channel_messages.react(me, at, emoji, add).await?;
+    Ok(Payload::ChannelReactionUpdated(updated))
+}
+
+fn reactors_result(ids: Vec<i64>) -> Payload {
+    Payload::Reactors(v1::Reactors {
+        user_ids: ids.into_iter().map(|id| id as u64).collect(),
+    })
 }
 
 fn conversation_result(conversation: &Conversation) -> Payload {

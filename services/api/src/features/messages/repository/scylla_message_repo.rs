@@ -48,11 +48,7 @@ impl ScyllaMessageRepo {
             claim_nonce: prepare(q::CLAIM_NONCE).await?,
             get_nonce: prepare(q::GET_NONCE).await?,
             insert_message: prepare(q::INSERT_MESSAGE).await?,
-            insert_channel_message: prepare(
-                "INSERT INTO messages (conversation_id, bucket, id, seq, author_id, content, encryption)
-                 VALUES (?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
-            )
-            .await?,
+            insert_channel_message: prepare(q::INSERT_CHANNEL_MESSAGE).await?,
             get_message: prepare(q::GET_MESSAGE).await?,
             history: prepare(q::HISTORY).await?,
             edit_message: prepare(q::EDIT_MESSAGE).await?,
@@ -122,6 +118,8 @@ impl super::message_repo::ChannelMessageRepo for ScyllaMessageRepo {
                 message.author_id,
                 &message.content,
                 message.encryption,
+                attachment_blobs(message),
+                (message.reply_to != 0).then_some(message.reply_to),
             ),
         )
         .await

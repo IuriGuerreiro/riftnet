@@ -26,6 +26,21 @@ pub const CHANNEL_HISTORY: Rule = Rule {
     max: 120,
     window: Duration::from_secs(60),
 };
+pub const CHANNEL_CHANGE: Rule = Rule {
+    name: "channel_change",
+    max: 60,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_REACTION: Rule = Rule {
+    name: "channel_reaction",
+    max: 10,
+    window: Duration::from_secs(10),
+};
+pub const CHANNEL_REACTORS: Rule = Rule {
+    name: "channel_reactors",
+    max: 120,
+    window: Duration::from_secs(60),
+};
 pub const GROUP_CHANGE: Rule = Rule {
     name: "group_change",
     max: 20,

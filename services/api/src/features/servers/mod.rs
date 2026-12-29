@@ -1,3 +1,4 @@
+pub mod channel_grants;
 pub mod channel_service;
 mod controller;
 pub mod dto;

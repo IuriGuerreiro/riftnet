@@ -6,6 +6,7 @@ mod harness;
 mod messages;
 mod safety;
 
+mod server_chat;
 mod server_images;
 mod server_roles;
 mod servers;
