@@ -9,6 +9,7 @@ pub struct NameInput {
 
 #[derive(Deserialize)]
 pub struct ChannelInput {
+    pub category_id: Option<String>,
     pub name: String,
     access: Option<AccessInput>,
 }
@@ -97,6 +98,8 @@ mod tests {
                 id: i64::MAX,
                 name: "test".into(),
             },
+            icon_hash: None,
+            banner_hash: None,
             is_owner: true,
             permissions: Permissions::ALL,
             rank: 7,

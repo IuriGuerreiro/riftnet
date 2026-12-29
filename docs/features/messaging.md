@@ -22,7 +22,7 @@ Current limits:
 - Group DMs are capped at 5 members.
 - Full-text message search is not implemented yet.
 - Direct messages are currently stored as plain text (protected by TLS in transit), not end-to-end encrypted yet.
-- Server text channels have a simpler feature set than DMs; see [Community servers](servers.md).
+- Server text channels support replies, edits, deletes, reactions, and attachments, but not typing indicators or reporting a single message. See [Community servers](servers.md).
 
 ## Using DMs and groups
 

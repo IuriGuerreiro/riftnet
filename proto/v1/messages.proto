@@ -193,10 +193,16 @@ message Reactors {
   repeated uint64 user_ids = 1;
 }
 
+// Server text channels. The caller must be able to see the channel
+// ("channel_not_found" otherwise). Sending, editing and adding a reaction also
+// need permission to post ("channel_read_only"). There is no seq here: after a
+// reconnect, load the history again.
 message SendChannelMessage {
   uint64 channel_id = 1;
-  string text = 2;
+  string text = 2; // may be empty when attachment_ids isn't
   string nonce = 3;
+  repeated uint64 attachment_ids = 4; // same rules as SendMessage.attachment_ids
+  uint64 reply_to = 5; // a message in this channel, 0 = not a reply
 }
 
 message GetChannelHistory {
@@ -204,6 +210,7 @@ message GetChannelHistory {
   uint64 before_id = 2;
 }
 
+// Reply to SendChannelMessage, and the push to everyone who can see the channel.
 message ChannelMessage {
   uint64 id = 1;
   uint64 channel_id = 2;
@@ -211,9 +218,70 @@ message ChannelMessage {
   string author_name = 4;
   string text = 5;
   bool author_is_bot = 6;
+  uint64 edited_at = 7; // unix ms of the last edit, 0 = never edited
+  repeated Attachment attachments = 8; // fixed once sent; edits don't change them
+  // Filled in ChannelHistory only. Everywhere else it is empty: keep the
+  // reactions you already have and apply ChannelReactionUpdated.
+  repeated Reaction reactions = 9;
+  uint64 reply_to = 10; // kept when the original is deleted, 0 = not a reply
 }
 
 message ChannelHistory {
   repeated ChannelMessage messages = 1;
   uint64 next_before_id = 2; // 0 when there are no older messages
+}
+
+// Only the author can edit.
+message EditChannelMessage {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  string text = 3;
+}
+
+// Reply to EditChannelMessage, and a push.
+message ChannelMessageUpdated {
+  ChannelMessage message = 1;
+}
+
+// Only the author can delete. Hard delete; deleting twice is fine (no push).
+message DeleteChannelMessage {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+}
+
+// Reply to DeleteChannelMessage, and a push.
+message ChannelMessageDeleted {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+}
+
+// Same limits as AddReaction. Removing your own never needs permission to post.
+message AddChannelReaction {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  string emoji = 3;
+}
+
+message RemoveChannelReaction {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  string emoji = 3;
+}
+
+// Reply to AddChannelReaction and RemoveChannelReaction, and a push when
+// something changed. `count` is the new total for that emoji (0 = remove the chip).
+message ChannelReactionUpdated {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  string emoji = 3;
+  uint64 user_id = 4;
+  bool added = 5;
+  uint32 count = 6;
+}
+
+// Who reacted with this emoji. Answered with Reactors.
+message GetChannelReactors {
+  uint64 channel_id = 1;
+  uint64 message_id = 2;
+  string emoji = 3;
 }

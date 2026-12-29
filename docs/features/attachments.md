@@ -2,7 +2,7 @@
 
 ## How it works
 
-You can attach files to messages in DMs and group DMs using the **Attach files** button next to the message box. Files upload in 8 MiB chunks to S3-compatible object storage (MinIO in local dev and production) and attach to the message when you send it.
+You can attach files to messages in DMs, group DMs, and server text channels using the **Attach files** button next to the message box. Files upload in 8 MiB chunks to S3-compatible object storage (MinIO in local dev and production) and attach to the message when you send it.
 
 What is supported today:
 
@@ -15,7 +15,6 @@ What is supported today:
 
 Current limits:
 
-- Attachments work in DMs and group DMs only, not in community server text channels.
 - Unlimited file sizes, permanent retention, and direct peer-to-peer file transfers are planned for later, not shipped yet. See [docs/architecture/files.md](../architecture/files.md).
 
 ## Verify an image from history

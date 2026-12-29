@@ -44,6 +44,11 @@ message Envelope {
     SetActivity set_activity = 32;
     GetActivities get_activities = 33;
     JoinFriendCall join_friend_call = 34;
+    EditChannelMessage edit_channel_message = 35;
+    DeleteChannelMessage delete_channel_message = 36;
+    AddChannelReaction add_channel_reaction = 37;
+    RemoveChannelReaction remove_channel_reaction = 38;
+    GetChannelReactors get_channel_reactors = 39;
     Activities activities = 76;
 
     Pong pong = 50;
@@ -75,6 +80,9 @@ message Envelope {
     ServerRemoved server_removed = 75;
     BlockUpdated block_updated = 77;
     ServerUpdated server_updated = 78;
+    ChannelMessageUpdated channel_message_updated = 79;
+    ChannelMessageDeleted channel_message_deleted = 80;
+    ChannelReactionUpdated channel_reaction_updated = 81;
 
     // calls: field numbers 100-139 are reserved for them
     CallStart call_start = 100;

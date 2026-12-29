@@ -13,11 +13,12 @@ use super::repository::AttachmentRepo;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
 use crate::common::upload::{UploadSlot, UploadSlots};
-use crate::features::conversations::models::ConversationRecord;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::messages::models::{MAX_ATTACHMENTS, MessageAttachment, is_media_type};
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
+use crate::features::servers::channel_grants::{ChannelGrants, require_post};
+use crate::features::servers::models::ChannelGrant;
 
 #[async_trait]
 pub trait AttachmentLinker: Send + Sync {
@@ -56,6 +57,7 @@ pub struct NewUpload<'a> {
 pub struct AttachmentService {
     repo: Arc<dyn AttachmentRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    channels: Arc<dyn ChannelGrants>,
     blocks: Arc<dyn BlockRepo>,
     store: Arc<dyn FileStore>,
     ids: Arc<Snowflake>,
@@ -67,6 +69,7 @@ impl AttachmentService {
     pub fn new(
         repo: Arc<dyn AttachmentRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        channels: Arc<dyn ChannelGrants>,
         blocks: Arc<dyn BlockRepo>,
         store: Arc<dyn FileStore>,
         ids: Arc<Snowflake>,
@@ -75,6 +78,7 @@ impl AttachmentService {
         Self {
             repo,
             conversations,
+            channels,
             blocks,
             store,
             ids,
@@ -94,8 +98,7 @@ impl AttachmentService {
         let filename = clean_filename(new.filename)?;
         let content_type = clean_content_type(new.content_type);
         let blake3 = parse_hash(new.blake3_hex)?;
-        let conversation = self.check_member(me, new.conversation_id).await?;
-        guard::check_dm(&*self.blocks, me, &conversation).await?;
+        self.check_can_send(me, new.conversation_id).await?;
 
         let id = self.ids.next_id() as i64;
         let object_key = object_key(new.conversation_id, id);
@@ -235,7 +238,7 @@ impl AttachmentService {
             .await?
             .filter(|a| a.is_ready() && a.message_id.is_some() && a.expires_at > Utc::now())
             .ok_or(ApiError::NotFound)?;
-        self.check_member(me, a.conversation_id).await?;
+        self.check_can_view(me, a.conversation_id).await?;
         let url = self
             .store
             .download_url(&a.object_key, &a.filename, DOWNLOAD_URL_TTL)
@@ -256,7 +259,7 @@ impl AttachmentService {
             Utc::now().timestamp_millis(),
         )
         .ok_or(ApiError::NotFound)?;
-        self.check_member(me, a.conversation_id).await?;
+        self.check_can_view(me, a.conversation_id).await?;
         let url = self
             .store
             .preview_url(&a.object_key, &a.content_type, ttl)
@@ -299,14 +302,33 @@ impl AttachmentService {
         }
     }
 
-    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.
-    async fn check_member(
-        &self,
-        me: i64,
-        conversation_id: i64,
-    ) -> Result<ConversationRecord, ApiError> {
-        self.conversations
+    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments, conversations or channels exist.
+    async fn check_can_view(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+        if self
+            .conversations
             .get_for_member(conversation_id, me)
+            .await?
+            .is_none()
+        {
+            self.channel_grant(me, conversation_id).await?;
+        }
+        Ok(())
+    }
+
+    async fn check_can_send(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+        match self
+            .conversations
+            .get_for_member(conversation_id, me)
+            .await?
+        {
+            Some(conversation) => guard::check_dm(&*self.blocks, me, &conversation).await,
+            None => require_post(&self.channel_grant(me, conversation_id).await?),
+        }
+    }
+
+    async fn channel_grant(&self, me: i64, channel_id: i64) -> Result<ChannelGrant, ApiError> {
+        self.channels
+            .channel_grant(me, channel_id)
             .await?
             .ok_or(ApiError::NotFound)
     }
@@ -474,6 +496,25 @@ mod tests {
     const BOB: i64 = 2;
     const EVE: i64 = 3;
     const DM: i64 = 100;
+    const CHANNEL: i64 = 200;
+
+    struct FakeChannels(Mutex<HashMap<i64, bool>>);
+    #[async_trait]
+    impl ChannelGrants for FakeChannels {
+        async fn channel_grant(
+            &self,
+            user_id: i64,
+            channel_id: i64,
+        ) -> Result<Option<ChannelGrant>, RepoError> {
+            let can_post = self.0.lock().unwrap().get(&user_id).copied();
+            Ok(can_post
+                .filter(|_| channel_id == CHANNEL)
+                .map(|can_post| ChannelGrant {
+                    server_id: 1,
+                    can_post,
+                }))
+        }
+    }
 
     #[derive(Default)]
     struct FakeRepo {
@@ -689,6 +730,7 @@ mod tests {
         let svc = AttachmentService::new(
             repo.clone(),
             Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB])),
+            Arc::new(FakeChannels(Mutex::default())),
             Arc::new(MemoryBlockRepo::default()),
             store.clone(),
             Arc::new(Snowflake::new(1)),
@@ -1038,5 +1080,38 @@ mod tests {
 
         svc.blocks.unblock(BOB, ALICE).await.unwrap();
         svc.start(ALICE, upload(5, &h)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn channel_files_follow_channel_access() {
+        let (mut svc, _, _) = service(100 << 20);
+        let channels = Arc::new(FakeChannels(Mutex::new(
+            [(ALICE, true), (BOB, false)].into(),
+        )));
+        svc.channels = channels.clone();
+        let data = Bytes::from_static(b"hello");
+        let h = blake3::hash(&data).to_hex();
+        let in_channel = || NewUpload {
+            conversation_id: CHANNEL,
+            ..upload(5, &h)
+        };
+
+        let err = svc.start(BOB, in_channel()).await.unwrap_err();
+        assert_eq!(err.describe().1, "channel_read_only");
+        let err = svc.start(EVE, in_channel()).await.unwrap_err();
+        assert!(matches!(err, ApiError::NotFound));
+
+        let a = svc.start(ALICE, in_channel()).await.unwrap();
+        svc.put_chunk(ALICE, a.id, 0, &h, data).await.unwrap();
+        svc.complete(ALICE, a.id).await.unwrap();
+        assert!(svc.attach(ALICE, DM, 7, &[a.id]).await.is_err());
+        svc.attach(ALICE, CHANNEL, 7, &[a.id]).await.unwrap();
+        svc.download(BOB, a.id).await.unwrap();
+        svc.preview(BOB, a.id).await.unwrap();
+        assert!(svc.download(EVE, a.id).await.is_err());
+
+        channels.0.lock().unwrap().remove(&BOB);
+        assert!(svc.download(BOB, a.id).await.is_err());
+        assert!(svc.preview(BOB, a.id).await.is_err());
     }
 }

@@ -192,6 +192,7 @@ fn send_to(channel_id: u64, text: &str) -> Payload {
         channel_id,
         text: text.into(),
         nonce: text.into(),
+        ..Default::default()
     })
 }
 

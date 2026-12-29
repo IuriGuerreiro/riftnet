@@ -76,7 +76,7 @@ pub async fn put_image(
         IMAGE_LIMIT_PER_USER,
         IMAGE_WINDOW,
     )?;
-    let _slot = state.users.image_slot(auth.user_id).await?;
+    let _slot = state.images.slot(auth.user_id).await?;
     let data = read_body(body, MAX_IMAGE_BYTES).await.map_err(|e| {
         e.into_api(|| {
             ApiError::bad_request(

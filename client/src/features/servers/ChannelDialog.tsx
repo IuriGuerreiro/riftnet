@@ -30,11 +30,13 @@ function existingRoles(access: ChannelAccess, roles: ServerRole[] | undefined): 
 
 export function ChannelDialog({
   serverId,
+  categoryId,
   channel,
   onClose,
 }: {
   serverId: string;
   channel?: ServerChannel;
+  categoryId?: string;
   onClose: () => void;
 }) {
   const navigate = useNavigate({ from: "/" });
@@ -50,7 +52,7 @@ export function ChannelDialog({
     const current = existingRoles(access, roles.data);
     return channel
       ? updateChannel(serverId, channel.id, name.trim(), current)
-      : createChannel(serverId, name.trim(), current);
+      : createChannel(serverId, name.trim(), current, categoryId);
   });
   const remove = useServerMutation(serverId, (channelId: string) =>
     deleteChannel(serverId, channelId),

@@ -21,6 +21,8 @@ const ALL_PERMISSIONS: ServerPermission[] = [
 const serverSummary = namedResource
   .extend({
     is_owner: z.boolean(),
+    icon_hash: z.string().nullish(),
+    banner_hash: z.string().nullish(),
     permissions: permissionList.optional(),
     rank: z.number().optional(),
   })
@@ -32,6 +34,7 @@ const serverSummary = namedResource
 export type ServerSummary = z.infer<typeof serverSummary>;
 
 const serverChannel = namedResource.extend({
+  category_id: z.string().nullish(),
   can_post: z.boolean().optional(),
   view_role_ids: z.array(z.string()).optional(),
   post_role_ids: z.array(z.string()).optional(),
@@ -80,11 +83,16 @@ export async function joinServer(token: string) {
   );
 }
 
-export async function createChannel(serverId: string, name: string, access: ChannelAccess) {
+export async function createChannel(
+  serverId: string,
+  name: string,
+  access: ChannelAccess,
+  categoryId?: string,
+) {
   return serverChannel.parse(
     await http<unknown>(`/servers/${serverId}/channels`, {
       method: "POST",
-      body: { name, access },
+      body: { name, access, category_id: categoryId },
     }),
   );
 }

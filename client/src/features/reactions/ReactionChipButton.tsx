@@ -3,38 +3,32 @@ import { useState } from "react";
 import { Emoji } from "@/features/emoji/Emoji";
 import { cn } from "@/lib/utils";
 
-import { useChat } from "../../stores/chat";
-import { useConnection } from "../../stores/connection";
-import { fromProto, nameOf, useProfiles } from "../../stores/profiles";
 import { type ReactionChip, reactorsText } from "../../stores/reactions";
 
 export function ReactionChipButton({
-  messageId,
   r,
   disabled,
+  nameFor,
+  loadReactors,
+  onToggle,
 }: {
-  messageId: bigint;
   r: ReactionChip;
   disabled: boolean;
+  nameFor: (id: bigint) => string;
+  loadReactors: () => Promise<bigint[]>;
+  onToggle: () => void;
 }) {
-  const ws = useConnection((s) => s.ws);
-  const { toggleReaction, reactors } = useChat();
-  const members = useChat((s) => s.conversations.find((c) => c.id === s.selected)?.members ?? []);
-  const profiles = useProfiles((s) => s.byId);
   const [who, setWho] = useState<{ count: number; ids: bigint[] } | null>(null);
 
   async function loadWho() {
-    if (!ws || who?.count === r.count) return;
+    if (who?.count === r.count) return;
     try {
-      setWho({ count: r.count, ids: await reactors(ws, messageId, r.emoji) });
+      setWho({ count: r.count, ids: await loadReactors() });
     } catch {
       setWho(null);
     }
   }
-  const names = (who?.ids ?? []).map((id) => {
-    const member = members.find((u) => u.id === id);
-    return member ? nameOf(fromProto(member)) : nameOf(profiles[id.toString()]);
-  });
+  const names = (who?.ids ?? []).map(nameFor);
 
   return (
     <button
@@ -42,7 +36,7 @@ export function ReactionChipButton({
       disabled={disabled}
       onMouseEnter={() => void loadWho()}
       onFocus={() => void loadWho()}
-      onClick={() => ws && void toggleReaction(ws, messageId, r.emoji)}
+      onClick={onToggle}
       title={names.length ? `${reactorsText(names, r.count)} reacted with ${r.emoji}` : r.emoji}
       aria-pressed={r.me}
       className={cn(

@@ -156,7 +156,7 @@ On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo a
 **Release app** also builds the Android app and adds `riftnet-android-arm64.apk` to the draft. The version comes from `client/package.json`, and `mobile/app.config.js` turns it into Android's `versionCode`, so the same version bump covers both apps. It supports 64-bit ARM phones only. There is no in-app updater: users install each new APK by hand.
 
 - **Signing:** the `desktop-release` environment holds `ANDROID_KEYSTORE` (base64 PKCS12, key alias `riftnet`) and `ANDROID_KEYSTORE_PASSWORD`. Keep an offline backup of both. Without them, installed apps can never be updated.
-- **Pull requests:** the **Android** workflow builds the app when mobile code changes and attaches `android-test-apk`. That build uses the public debug key, so uninstall it before installing a release.
+- **Pushes to `prod`:** the **Android** workflow builds the app when mobile code changes and attaches `android-test-apk`. That build uses the public debug key, so uninstall it before installing a release.
 
 ### Nightly builds
 

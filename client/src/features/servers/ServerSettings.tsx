@@ -13,6 +13,7 @@ import {
 import { Avatar } from "../../components/Avatar";
 import { MemberSettings } from "./MemberSettings";
 import { RoleSettings } from "./RoleSettings";
+import { ServerImages } from "./ServerImages";
 import { type SettingsTab, settingsTabs } from "./settingsTabs";
 
 export function ServerSettings({
@@ -32,12 +33,14 @@ export function ServerSettings({
   return (
     <SettingsFrame
       title="Server settings"
+      fill={tab === "Appearance"}
       nav={[[server.name, tabs]]}
       tab={tab}
       onTab={setPicked}
       onClose={onClose}
     >
       {tab === "Overview" && <Overview server={server} />}
+      {tab === "Appearance" && <ServerImages key={server.id} server={server} />}
       {tab === "Roles" && <RoleSettings server={server} />}
       {tab === "Members" && <MemberSettings server={server} />}
       {tab === "Bans" && <Bans serverId={server.id} />}
@@ -56,19 +59,21 @@ function Overview({ server }: { server: ServerSummary }) {
       rename.mutate(next, { onSuccess: () => setEdited(undefined) });
   };
   return (
-    <form onSubmit={submit} className="max-w-md space-y-4">
-      <Input
-        label="Server name"
-        value={name}
-        maxLength={100}
-        disabled={rename.isPending}
-        onChange={(event) => setEdited(event.target.value)}
-      />
-      <ErrorText error={rename.error} />
-      <Button type="submit" disabled={rename.isPending || !next || next === server.name}>
-        {rename.isPending ? "Saving…" : "Save"}
-      </Button>
-    </form>
+    <div className="max-w-md">
+      <form onSubmit={submit} className="space-y-4">
+        <Input
+          label="Server name"
+          value={name}
+          maxLength={100}
+          disabled={rename.isPending}
+          onChange={(event) => setEdited(event.target.value)}
+        />
+        <ErrorText error={rename.error} />
+        <Button type="submit" disabled={rename.isPending || !next || next === server.name}>
+          {rename.isPending ? "Saving…" : "Save"}
+        </Button>
+      </form>
+    </div>
   );
 }
 

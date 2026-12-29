@@ -1,20 +1,20 @@
 import { Avatar } from "@/components/Avatar";
 import { Button, Modal } from "@/components/form";
 import { Markdown } from "@/components/Markdown";
-import { useNameFor } from "@/features/session/useRealtime";
 import { formatStamp, snowflakeTime } from "@/lib/time";
 import type { ChatMessage } from "@/stores/chat";
 
 export function DeleteDialog({
   message,
+  nameFor,
   onConfirm,
   onClose,
 }: {
   message: ChatMessage | null;
+  nameFor: (id: bigint) => string;
   onConfirm: () => void;
   onClose: () => void;
 }) {
-  const nameFor = useNameFor();
   return (
     <Modal
       open={message !== null}

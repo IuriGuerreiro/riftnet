@@ -502,6 +502,7 @@ pub async fn post_channel(client: &mut Client, channel_id: u64, text: &str) -> P
             channel_id,
             text: text.into(),
             nonce: text.into(),
+            ..Default::default()
         }))
         .await
 }

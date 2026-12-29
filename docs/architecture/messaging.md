@@ -4,7 +4,7 @@
 
 When you send a message in a DM or group DM, the app sends it over your WebSocket connection, the server saves it to ScyllaDB, confirms it back to you, and pushes it live through NATS to everyone else in the conversation. DMs and groups support Markdown formatting, replies, edits, hard deletes, Unicode emoji reactions, file attachments, and inline previews for supported video/social links.
 
-Community server text channels currently use a simpler path: plain text messages stored in ScyllaDB and broadcast live over NATS (without attachments, replies, edits, deletes, or reactions yet).
+Community server text channels support the same message features. They use their own WebSocket requests, check channel access on every action, and push to everyone who can see the channel.
 
 ## Technical details
 
@@ -52,8 +52,12 @@ sequenceDiagram
 
 ### Server channel messages
 
-- Hub-hosted community servers (`services/api/src/features/servers/channel_service.rs`) use `SendChannelMessage` and `GetChannelHistory`.
-- Plain text only today; attachments, replies, edits, deletes, reactions, and notifications are not implemented for server channels yet.
+- Hub-hosted community servers (`services/api/src/features/servers/channel_service.rs`) use `SendChannelMessage`, `EditChannelMessage`, `DeleteChannelMessage`, `AddChannelReaction`, `RemoveChannelReaction`, `GetChannelReactors`, and `GetChannelHistory`.
+- **Access:** Every request needs to see the channel (`channel_not_found` otherwise). Sending, editing, adding a reaction, and uploading also need permission to post (`channel_read_only`). Deleting your own message or removing your own reaction only needs view access. Only the author can edit or delete.
+- **Live updates:** The reply to a change is the same event that viewers get as a push: `ChannelMessage`, `ChannelMessageUpdated`, `ChannelMessageDeleted`, or `ChannelReactionUpdated`.
+- **Reconnects:** Channels have no `seq` or `sync`. The client loads the history again and lays the changes it saw on the current connection over it (`client/src/stores/channelLive.ts`).
+- **Attachments:** Uploads use the channel ID as `conversation_id`. Downloads and previews check channel access each time a link is requested.
+- Typing indicators and reporting a single message are not implemented for server channels yet.
 
 ### Order, unread counts, and retries
 

@@ -1,6 +1,7 @@
 mod controller;
 pub mod dto;
 pub mod image;
+pub mod image_store;
 pub mod models;
 pub mod repository;
 pub mod service;

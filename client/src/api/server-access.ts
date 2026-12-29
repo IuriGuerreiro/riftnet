@@ -4,7 +4,13 @@ import { ApiError } from "./http";
 import { listServers } from "./servers";
 import { type WsClient, WsError } from "./ws";
 
-const serverLists = ["server-channels", "server-roles", "server-members", "server-bans"];
+const serverLists = [
+  "server-channels",
+  "server-categories",
+  "server-roles",
+  "server-members",
+  "server-bans",
+];
 
 function failedWith(error: unknown, code: string) {
   return (error instanceof ApiError || error instanceof WsError) && error.code === code;
@@ -42,7 +48,7 @@ export function forgetServer(
     ["servers", userId],
     (current) => current?.filter((server) => server.id !== serverId),
   );
-  for (const feature of [...serverLists, "channel-history"]) {
+  for (const feature of [...serverLists, "channel-history", "server-image"]) {
     void queryClient.cancelQueries({ queryKey: [feature, userId, serverId] });
     queryClient.removeQueries({ queryKey: [feature, userId, serverId] });
   }
