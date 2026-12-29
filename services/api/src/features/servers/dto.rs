@@ -9,6 +9,7 @@ pub struct NameInput {
 
 #[derive(Deserialize)]
 pub struct ChannelInput {
+    pub category_id: Option<String>,
     pub name: String,
     access: Option<AccessInput>,
 }

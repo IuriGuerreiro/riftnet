@@ -4,12 +4,14 @@ mod controller;
 pub mod dto;
 mod edit;
 mod images;
+mod layout;
 pub mod models;
 pub mod permissions;
 pub mod repository;
 mod role_controller;
 pub mod role_service;
 pub mod service;
+mod unread;
 
 use crate::app::AppState;
 use axum::{
@@ -20,6 +22,8 @@ use axum::{
 pub fn routes() -> Router<AppState> {
     Router::new()
         .merge(images::routes())
+        .merge(layout::routes())
+        .merge(unread::routes())
         .route("/servers", get(controller::list).post(controller::create))
         .route(
             "/servers/{server_id}/channels",

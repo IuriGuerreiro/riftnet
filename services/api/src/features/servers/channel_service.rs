@@ -138,6 +138,9 @@ impl ChannelMessageService {
             return self.signed(existing).await;
         }
 
+        self.servers
+            .record_activity(channel_id, id, user_id, text)
+            .await;
         let message = self.signed(message).await?;
         self.publish(channel_id, Payload::ChannelMessage(message.clone()))
             .await;
@@ -165,6 +168,9 @@ impl ChannelMessageService {
             return Err(message_not_found());
         }
 
+        self.servers
+            .record_activity(channel_id, message.id, user_id, text)
+            .await;
         let updated = v1::ChannelMessageUpdated {
             message: Some(self.signed(message).await?),
         };
@@ -198,6 +204,7 @@ impl ChannelMessageService {
         self.repo
             .delete(channel_id, message_id, self.change_seq())
             .await?;
+        self.servers.forget_activity(channel_id, message_id).await;
         self.publish(channel_id, Payload::ChannelMessageDeleted(deleted))
             .await;
         Ok(deleted)

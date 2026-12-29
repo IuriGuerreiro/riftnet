@@ -8,6 +8,7 @@ mod safety;
 
 mod server_chat;
 mod server_images;
+mod server_layout;
 mod server_roles;
 mod servers;
 mod settings;

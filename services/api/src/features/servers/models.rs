@@ -30,6 +30,8 @@ pub struct CreatedServer {
 
 #[derive(Debug, sqlx::FromRow, Serialize)]
 pub struct Channel {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub category_id: Option<String>,
     #[serde(serialize_with = "crate::common::serialize_id")]
     pub id: i64,
     pub name: String,

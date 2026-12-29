@@ -101,7 +101,17 @@ pub async fn create_channel(
     let access = body.access()?;
     let channel = state
         .servers
-        .create_channel(auth.user_id, server_id, &body.name, access)
+        .create_channel_in(
+            auth.user_id,
+            server_id,
+            &body.name,
+            access,
+            body.category_id
+                .as_deref()
+                .map(str::parse)
+                .transpose()
+                .map_err(|_| ApiError::bad_request("bad_id", "Invalid category ID"))?,
+        )
         .await?;
     Ok((StatusCode::CREATED, Json(channel)))
 }

@@ -24,20 +24,21 @@ pub(super) async fn visible_channels(
     user_id: i64,
     channel_id: Option<i64>,
 ) -> Result<Vec<Channel>, RepoError> {
-    let sql = "SELECT c.id, c.name, bool_or(g.can_post) AS can_post,
+    let sql =
+        "SELECT c.id, c.name, c.category_id::text AS category_id, bool_or(g.can_post) AS can_post,
              ARRAY(SELECT a.role_id FROM server_channel_access a
                    WHERE a.channel_id = c.id ORDER BY a.role_id) AS view_role_ids,
              ARRAY(SELECT a.role_id FROM server_channel_access a
                    WHERE a.channel_id = c.id AND a.can_post ORDER BY a.role_id) AS post_role_ids
          FROM server_channel_grants g JOIN server_channels c ON c.id = g.channel_id
          WHERE g.server_id = $1 AND g.user_id = $2 AND ($3::bigint IS NULL OR g.channel_id = $3)
-         GROUP BY c.id ORDER BY c.id";
+         GROUP BY c.id ORDER BY c.position, c.id";
     sql!(db, all, sql, server_id, user_id, channel_id)
 }
 
 #[derive(derive_more::Constructor)]
 pub struct PgServerRepo {
-    pool: PgPool,
+    pub(super) pool: PgPool,
 }
 
 impl PgServerRepo {

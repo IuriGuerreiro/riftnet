@@ -61,6 +61,7 @@ impl ServerService {
                 name: name.into(),
             },
             default_channel: Channel {
+                category_id: None,
                 id: channel_id,
                 name: DEFAULT_CHANNEL_NAME.into(),
                 can_post: true,
@@ -95,6 +96,18 @@ impl ServerService {
         name: &str,
         access: Option<ChannelAccess>,
     ) -> Result<Channel, ApiError> {
+        self.create_channel_in(user_id, server_id, name, access, None)
+            .await
+    }
+
+    pub async fn create_channel_in(
+        &self,
+        user_id: i64,
+        server_id: i64,
+        name: &str,
+        access: Option<ChannelAccess>,
+        category: Option<i64>,
+    ) -> Result<Channel, ApiError> {
         let name = channel_name(name)?;
         let (mut edit, _) = self
             .edit(user_id, server_id, Permission::ManageChannels)
@@ -109,6 +122,9 @@ impl ServerService {
         edit.add_channel(channel_id, name)
             .await
             .map_err(channel_error)?;
+        if let Some(category) = category {
+            super::layout::assign_new(&mut edit, channel_id, category).await?;
+        }
         let access = access.unwrap_or_else(|| ChannelAccess {
             view_role_ids: vec![server_id],
             post_role_ids: vec![server_id],
