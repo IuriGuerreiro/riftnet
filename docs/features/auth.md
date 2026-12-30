@@ -7,7 +7,7 @@ Riftnet manages accounts directly in its own API using email and password, or a 
 What is supported today:
 
 - **Registration and sign-in:** Email and password (8 to 128 characters, requiring uppercase, lowercase, a digit, and a symbol).
-- **Google sign-in:** Choose **Continue with Google** in the web or desktop app. If you already have an account with the same verified email, Google is linked to it. You can add a password later in **Settings → Account**. Self-hosted servers show the button only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
+- **Google sign-in:** Choose **Continue with Google** in the web, desktop or Android app. If you already have an account with the same verified email, Google is linked to it. You can add a password later in **Settings → Account**. Self-hosted servers show the button only when `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` are set.
 - **Email verification:** Sends a 6-digit code over SMTP (or logs it in local dev if `SMTP_URL` is unset). You can resend codes from **Settings -> Account**. Signing in does not require verifying your email first.
 - **Password change and reset:** Change your password while signed in (signs out other devices), or request a 6-digit reset code if you forgot it (signs out all devices).
 - **Session management:** List active devices and sign out one device or all other devices at once.

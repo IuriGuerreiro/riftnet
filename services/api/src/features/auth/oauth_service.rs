@@ -3,6 +3,7 @@ use std::sync::Arc;
 use chrono::{Duration, Utc};
 use common::snowflake::Snowflake;
 
+use super::dto::OAuthNonceDto;
 use super::models::NewDevice;
 use super::oauth::{Identity, Provider, ProviderKind, hash_secret, pkce_challenge, random_token};
 use super::oauth_repo::{NewState, OAuthRepo};
@@ -227,6 +228,50 @@ impl OAuthService {
         self.auth.session_for(user_id, device).await
     }
 
+    #[tracing::instrument(name = "auth.oauth_nonce", skip_all)]
+    pub async fn nonce(&self, provider: &str) -> Result<OAuthNonceDto, ApiError> {
+        let provider = self.provider(provider)?;
+        let nonce = random_token();
+        self.repo
+            .save_state(NewState {
+                state_hash: &hash_secret(&nonce),
+                provider: &native_state(provider.kind),
+                redirect_uri: "",
+                app_challenge: "",
+                provider_verifier: "",
+                expires_at: Utc::now() + Duration::minutes(STATE_TTL_MINUTES),
+            })
+            .await?;
+        Ok(OAuthNonceDto {
+            client_id: provider.client_id().to_owned(),
+            nonce,
+        })
+    }
+
+    #[tracing::instrument(name = "auth.oauth_token", skip_all)]
+    pub async fn token(
+        &self,
+        provider: &str,
+        id_token: &str,
+        device: NewDevice,
+    ) -> Result<Session, ApiError> {
+        let provider = self.provider(provider)?;
+        let (identity, nonce) = provider.native_identity(id_token).await.map_err(|e| {
+            tracing::warn!(error = %e, "oauth ID token refused");
+            native_error("provider_failed")
+        })?;
+        self.repo
+            .take_state(&hash_secret(&nonce))
+            .await?
+            .filter(|s| s.provider == native_state(provider.kind))
+            .ok_or_else(|| native_error("invalid_nonce"))?;
+        let user_id = self
+            .resolve(provider.kind, identity)
+            .await
+            .map_err(native_error)?;
+        self.auth.session_for(user_id, device).await
+    }
+
     fn redirect_allowed(&self, uri: &str) -> bool {
         if self.web_redirects.iter().any(|w| w == uri) {
             return true;
@@ -241,6 +286,25 @@ impl OAuthService {
                 && u.username().is_empty()
         })
     }
+}
+
+fn native_state(kind: ProviderKind) -> String {
+    format!("{}:native", kind.name())
+}
+
+fn native_error(code: &'static str) -> ApiError {
+    let message = match code {
+        "email_not_verified" => "verify your email with Google first",
+        "account_exists" => {
+            "an account with this email already exists. Log in with your password, verify your \
+             email in Settings, then try again"
+        }
+        "server_error" => {
+            return ApiError::Internal(anyhow::anyhow!("oauth account lookup failed"));
+        }
+        _ => "couldn't finish logging in with Google. Try again",
+    };
+    ApiError::bad_request(code, message)
 }
 
 #[cfg(test)]
@@ -409,6 +473,7 @@ mod tests {
         use crate::common::events::tests::FakeEvents;
         use crate::common::mailer::LogMailer;
         use crate::config::OAuthClient;
+        use crate::features::auth::id_token::tests::{Signer, claims};
         use crate::features::auth::oauth::Endpoints;
         use crate::features::auth::oauth_repo::PgOAuthRepo;
         use crate::features::auth::passwords::Passwords;
@@ -416,9 +481,10 @@ mod tests {
         use crate::features::auth::tokens::TokenService;
         use crate::features::users::repository::PgUserRepo;
 
-        async fn fake_google() -> String {
+        async fn fake_google(keys: serde_json::Value) -> String {
             let app = Router::new()
                 .route("/token", post(|| async { Json(json!({ "access_token": "at" })) }))
+                .route("/certs", get(|| async { Json(keys) }))
                 .route(
                     "/v1/userinfo",
                     get(|| async {
@@ -456,7 +522,8 @@ mod tests {
                 Arc::new(FakeEvents::new(Some)),
                 Arc::new(LogMailer { show_body: false }),
             ));
-            let google = fake_google().await;
+            let signer = Signer::generate();
+            let google = fake_google(signer.keys()).await;
             let service = OAuthService::new(
                 vec![Provider::with_endpoints(
                     ProviderKind::Google,
@@ -468,6 +535,7 @@ mod tests {
                         authorize: format!("{google}/authorize"),
                         token: format!("{google}/token"),
                         api: google.clone(),
+                        keys: format!("{google}/certs"),
                     },
                 )],
                 Arc::new(PgOAuthRepo::new(pool.clone())),
@@ -526,6 +594,22 @@ mod tests {
             .unwrap();
             let back = service.callback("google", &state, None).await?;
             assert_eq!(query(&back, "error").as_deref(), Some("cancelled"));
+
+            let offer = service.nonce("google").await?;
+            assert_eq!(offer.client_id, "cid");
+            let token = signer.sign(&claims(&offer.nonce));
+            let phone = service.token("google", &token, device()).await?;
+            assert_eq!(phone.user.id, session.user.id);
+            assert!(service.token("google", &token, device()).await.is_err());
+            let made_up = signer.sign(&claims("never-issued"));
+            assert!(service.token("google", &made_up, device()).await.is_err());
+            let as_state = service.nonce("google").await?.nonce;
+            assert!(
+                service
+                    .callback("google", &as_state, Some("x"))
+                    .await
+                    .is_err()
+            );
             Ok(())
         }
     }

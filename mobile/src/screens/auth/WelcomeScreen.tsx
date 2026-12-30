@@ -4,6 +4,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 
 import { Button } from "../../components/Button";
+import { GoogleLoginButton } from "../../components/GoogleLoginButton";
 import { RiftnetMark } from "../../components/RiftnetMark";
 
 export function WelcomeScreen() {
@@ -20,6 +21,7 @@ export function WelcomeScreen() {
       </View>
       <Button label="Create an account" onPress={() => navigation.navigate("Register")} />
       <Button label="Log in" variant="secondary" onPress={() => navigation.navigate("Login")} />
+      <GoogleLoginButton />
     </View>
   );
 }

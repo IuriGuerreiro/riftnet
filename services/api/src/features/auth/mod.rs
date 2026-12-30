@@ -1,5 +1,6 @@
 mod controller;
 pub mod dto;
+pub mod id_token;
 pub mod metrics;
 pub mod models;
 pub mod oauth;
@@ -28,6 +29,14 @@ pub fn routes() -> Router<AppState> {
         .route("/auth/oauth/providers", get(controller::oauth_providers))
         .route("/auth/oauth/exchange", post(controller::oauth_exchange))
         .route("/auth/oauth/{provider}/start", get(controller::oauth_start))
+        .route(
+            "/auth/oauth/{provider}/nonce",
+            post(controller::oauth_nonce),
+        )
+        .route(
+            "/auth/oauth/{provider}/token",
+            post(controller::oauth_token),
+        )
         .route(
             "/auth/oauth/{provider}/callback",
             get(controller::oauth_callback),

@@ -5,6 +5,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use super::id_token::IdTokenVerifier;
 use crate::config::OAuthClient;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +39,7 @@ pub struct Endpoints {
     pub authorize: String,
     pub token: String,
     pub api: String,
+    pub keys: String,
 }
 
 impl Endpoints {
@@ -47,6 +49,7 @@ impl Endpoints {
                 authorize: "https://accounts.google.com/o/oauth2/v2/auth".into(),
                 token: "https://oauth2.googleapis.com/token".into(),
                 api: "https://openidconnect.googleapis.com".into(),
+                keys: "https://www.googleapis.com/oauth2/v3/certs".into(),
             },
         }
     }
@@ -57,6 +60,7 @@ pub struct Provider {
     client: OAuthClient,
     endpoints: Endpoints,
     http: reqwest::Client,
+    id_tokens: IdTokenVerifier,
 }
 
 impl Provider {
@@ -65,16 +69,26 @@ impl Provider {
     }
 
     pub fn with_endpoints(kind: ProviderKind, client: OAuthClient, endpoints: Endpoints) -> Self {
+        let http = reqwest::Client::builder()
+            .timeout(Duration::from_secs(15))
+            .user_agent("Riftnet")
+            .build()
+            .expect("HTTP client");
         Self {
             kind,
             client,
+            id_tokens: IdTokenVerifier::new(endpoints.keys.clone(), http.clone()),
             endpoints,
-            http: reqwest::Client::builder()
-                .timeout(Duration::from_secs(15))
-                .user_agent("Riftnet")
-                .build()
-                .expect("HTTP client"),
+            http,
         }
+    }
+
+    pub fn client_id(&self) -> &str {
+        &self.client.id
+    }
+
+    pub async fn native_identity(&self, id_token: &str) -> anyhow::Result<(Identity, String)> {
+        self.id_tokens.verify(id_token, &self.client.id).await
     }
 
     pub fn authorize_url(&self, callback: &str, state: &str, verifier: &str) -> String {
@@ -225,6 +239,7 @@ mod tests {
                 authorize: format!("{base}/authorize"),
                 token: format!("{base}/token"),
                 api: base.into(),
+                keys: format!("{base}/certs"),
             },
         )
     }
