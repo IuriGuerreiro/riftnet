@@ -14,6 +14,12 @@ c() { dc exec -T "$@"; }
 c postgres pg_dumpall -U app | gzip > "$out/postgres.sql.gz"
 
 snap="backup-$day"
+# Also after a failure: a paused MinIO serves no files, a left snapshot fills the disk.
+cleanup() {
+  dc unpause minio > /dev/null 2>&1 || true
+  c scylla nodetool clearsnapshot -t "$snap" app > /dev/null 2>&1 || true
+}
+trap cleanup EXIT
 c scylla nodetool clearsnapshot -t "$snap" app > /dev/null
 c scylla nodetool snapshot -t "$snap" app > /dev/null
 c scylla cqlsh -e 'DESC KEYSPACE app' > "$out/scylla-schema.cql"
@@ -22,7 +28,6 @@ c scylla nodetool clearsnapshot -t "$snap" app > /dev/null
 
 # Files must not change while we copy them, so MinIO stands still for a moment.
 # Its image has no tar.
-trap 'dc unpause minio > /dev/null 2>&1 || true' EXIT
 dc pause minio 2> /dev/null
 docker run --rm -v discord2-prod_minio:/data:ro alpine:3.20 tar -C /data -cf - . | gzip > "$out/minio.tar.gz"
 dc unpause minio 2> /dev/null
