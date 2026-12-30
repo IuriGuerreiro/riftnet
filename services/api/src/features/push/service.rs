@@ -38,7 +38,10 @@ impl PushService {
                 "push token must be 1-4096 characters",
             ));
         }
-        Ok(self.repo.save(device_id, token, preview).await?)
+        if !self.repo.save(device_id, token, preview).await? {
+            return Err(ApiError::Unauthorized("session_revoked"));
+        }
+        Ok(())
     }
 
     #[tracing::instrument(name = "push.unregister", skip_all, fields(device.id = device_id))]
