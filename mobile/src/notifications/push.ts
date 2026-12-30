@@ -63,7 +63,6 @@ async function createChannels() {
 }
 
 export async function askPermission(): Promise<boolean> {
-  await changeChannels(createChannels);
   const current = await Notifications.getPermissionsAsync();
   if (current.granted || !current.canAskAgain) return current.granted;
   return (await Notifications.requestPermissionsAsync()).granted;
@@ -93,8 +92,10 @@ async function sync(preview: Preview, newToken?: string) {
   if ((await Notifications.getPermissionsAsync()).granted) {
     const token = newToken ?? ((await Notifications.getDevicePushTokenAsync()).data as string);
     await save(token, preview);
+    await changeChannels(createChannels);
   } else if (savedToken !== null) {
     await send({ method: "DELETE" });
+    await Notifications.unregisterForNotificationsAsync();
     savedToken = null;
   }
 }
