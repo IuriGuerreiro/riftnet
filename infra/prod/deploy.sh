@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Replaces one service (api or media) and restores the old image if it fails.
-# Installed root-owned in /opt/adept-deploy by setup-deploy.sh.
+# Installed root-owned in /opt/adept-deploy* by setup-deploy.sh.
 #
 # CI: no arguments. stdin lines: "status", or "deploy", digest, user, token.
 # Root only: deploy.sh rollback | apply   (apply = re-read compose and .env)
