@@ -33,6 +33,15 @@ pub struct Identity {
     pub subject: String,
     pub email: Option<String>,
     pub email_verified: bool,
+    pub workspace: bool,
+}
+
+impl Identity {
+    // SAFETY: Google re-checks only mailboxes it hosts; any other address may have a new owner by now.
+    pub fn google_hosts_mailbox(&self) -> bool {
+        let gmail = |email: &str| email.trim().to_lowercase().ends_with("@gmail.com");
+        self.workspace || self.email.as_deref().is_some_and(gmail)
+    }
 }
 
 pub struct Endpoints {
@@ -162,12 +171,14 @@ impl Provider {
             email: Option<String>,
             #[serde(default)]
             email_verified: bool,
+            hd: Option<String>,
         }
         let info: UserInfo = self.get("/v1/userinfo", token).await?;
         Ok(Identity {
             subject: info.sub,
             email: info.email,
             email_verified: info.email_verified,
+            workspace: info.hd.is_some(),
         })
     }
 }

@@ -6,4 +6,5 @@ client/src-tauri/gen
 infra/.secrets
 infra/prod/.env
 infra/prod/media/.env
+infra/prod/backups
 .git

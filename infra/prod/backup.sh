@@ -8,7 +8,8 @@ day=$(date +%F)
 out="backups/$day.partial"
 rm -rf -- "$out"
 mkdir -p "$out"
-c() { docker compose -f compose.yml --env-file .env exec -T "$@"; }
+dc() { docker compose -f compose.yml --env-file .env "$@"; }
+c() { dc exec -T "$@"; }
 
 c postgres pg_dumpall -U app | gzip > "$out/postgres.sql.gz"
 
@@ -19,8 +20,12 @@ c scylla cqlsh -e 'DESC KEYSPACE app' > "$out/scylla-schema.cql"
 c scylla sh -c "cd /var/lib/scylla/data && tar -cf - app/*/snapshots/$snap" | gzip > "$out/scylla.tar.gz"
 c scylla nodetool clearsnapshot -t "$snap" app > /dev/null
 
-# The MinIO image has no tar.
+# Files must not change while we copy them, so MinIO stands still for a moment.
+# Its image has no tar.
+trap 'dc unpause minio > /dev/null 2>&1 || true' EXIT
+dc pause minio 2> /dev/null
 docker run --rm -v discord2-prod_minio:/data:ro alpine:3.20 tar -C /data -cf - . | gzip > "$out/minio.tar.gz"
+dc unpause minio 2> /dev/null
 c api cat /secrets/api_signing_key > "$out/api_signing_key"
 
 rm -rf -- "backups/$day"

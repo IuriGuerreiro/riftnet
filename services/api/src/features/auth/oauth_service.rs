@@ -180,19 +180,21 @@ impl OAuthService {
         {
             return Ok(user_id);
         }
+        let current_owner = id.google_hosts_mailbox();
         let email = match id.email {
             Some(email) if id.email_verified => email.trim().to_lowercase(),
             _ => return Err("email_not_verified"),
         };
         match self.repo.find_by_email(&email).await.map_err(internal)? {
             // WARN: verified only, or a pre-registered victim address becomes an account takeover.
-            Some((user_id, true)) => {
+            Some((user_id, true)) if current_owner => {
                 self.repo
                     .link_identity(user_id, name, &id.subject)
                     .await
                     .map_err(internal)?;
                 Ok(user_id)
             }
+            Some((_, true)) => Err("use_password"),
             Some((_, false)) => Err("account_exists"),
             None => {
                 let user_id = self.ids.next_id() as i64;
@@ -299,6 +301,7 @@ fn native_error(code: &'static str) -> ApiError {
             "an account with this email already exists. Log in with your password, verify your \
              email in Settings, then try again"
         }
+        "use_password" => "an account with this email already exists. Log in with your password",
         "server_error" => {
             return ApiError::Internal(anyhow::anyhow!("oauth account lookup failed"));
         }
@@ -396,6 +399,7 @@ mod tests {
             subject: subject.into(),
             email: Some(email.into()),
             email_verified: verified,
+            workspace: false,
         }
     }
 
@@ -445,21 +449,32 @@ mod tests {
     async fn links_only_to_a_verified_local_email() {
         let repo = Arc::new(FakeRepo::default());
         repo.users.lock().unwrap().extend([
-            (1, "v@example.com".into(), true),
-            (2, "u@example.com".into(), false),
+            (1, "v@gmail.com".into(), true),
+            (2, "u@gmail.com".into(), false),
+            (3, "v@example.com".into(), true),
         ]);
         let s = service(repo.clone());
         assert_eq!(
-            s.resolve(ProviderKind::Google, identity("g1", "v@example.com", true))
+            s.resolve(ProviderKind::Google, identity("g1", "V@Gmail.com", true))
                 .await,
             Ok(1)
         );
         assert_eq!(
-            s.resolve(ProviderKind::Google, identity("g2", "u@example.com", true))
+            s.resolve(ProviderKind::Google, identity("g2", "u@gmail.com", true))
                 .await,
             Err("account_exists")
         );
+        let elsewhere = || identity("g3", "v@example.com", true);
+        assert_eq!(
+            s.resolve(ProviderKind::Google, elsewhere()).await,
+            Err("use_password")
+        );
         assert_eq!(repo.identities.lock().unwrap().len(), 1);
+        let workspace = Identity {
+            workspace: true,
+            ..elsewhere()
+        };
+        assert_eq!(s.resolve(ProviderKind::Google, workspace).await, Ok(3));
     }
 
     mod postgres {
