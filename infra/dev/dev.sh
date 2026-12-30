@@ -14,8 +14,9 @@ export DEV_UID
   exit 1
 }
 
+# The fixed name wins over COMPOSE_PROJECT_NAME, so this can never act on production.
 compose() {
-  docker compose --env-file "$DEV_HOME/.env" \
+  docker compose --project-name riftnet-dev --env-file "$DEV_HOME/.env" \
     -f "$root/infra/prod/compose.yml" -f "$root/infra/dev/compose.yml" "$@"
 }
 
