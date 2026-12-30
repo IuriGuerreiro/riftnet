@@ -29,10 +29,19 @@
           "backgroundColor": "#0f0a1f"
         }
       ],
-      "expo-secure-store"
+      "expo-secure-store",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#7b2fff",
+          "defaultChannel": "messages"
+        }
+      ]
     ],
     "android": {
       "package": "app.riftnet.mobile",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "foregroundImage": "./assets/icon-foreground.png",
         "backgroundColor": "#0f0a1f"

@@ -132,6 +132,7 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         mail_from: "Riftnet <test@localhost>".into(),
         api_public_url: "http://127.0.0.1:0".into(),
         google: None,
+        fcm: Some(crate::push::fake_fcm(&key_dir).await?),
     };
     let prometheus = PrometheusBuilder::new().build_recorder().handle();
     let shutdown = Arc::new(Shutdown::default());

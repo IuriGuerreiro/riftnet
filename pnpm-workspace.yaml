@@ -15,6 +15,6 @@ allowBuilds:
 
 overrides:
   "cross-spawn@7": ^7.1.1
-  "@expo/fingerprint>minimatch": ^11.0.8
+  "@expo/fingerprint>minimatch": ^11.0.25
   "react-native-svg>css-select": ^7.0.0
   "simple-plist>plist": ^5.0.1

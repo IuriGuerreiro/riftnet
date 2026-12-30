@@ -4,6 +4,7 @@ mod friends;
 mod groups;
 mod harness;
 mod messages;
+mod push;
 mod safety;
 
 mod server_chat;
