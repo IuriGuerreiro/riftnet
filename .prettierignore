@@ -10,4 +10,5 @@ client/release
 site/.vitepress/cache/
 site/.vitepress/.temp/
 mobile/android/
+mobile/modules/*/android/build/
 mobile/.expo/

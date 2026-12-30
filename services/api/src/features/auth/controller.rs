@@ -7,8 +7,8 @@ use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use super::dto::{
     ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, OAuthCallbackQuery,
-    OAuthExchangeRequest, OAuthStartQuery, ProvidersDto, RefreshRequest, ResetPasswordRequest,
-    RevokedSessions, SessionDto, VerifyEmailRequest,
+    OAuthExchangeRequest, OAuthNonceDto, OAuthStartQuery, OAuthTokenRequest, ProvidersDto,
+    RefreshRequest, ResetPasswordRequest, RevokedSessions, SessionDto, VerifyEmailRequest,
 };
 use super::models::Account;
 use super::service::Session;
@@ -293,6 +293,33 @@ pub async fn oauth_exchange(
     let session = state
         .oauth
         .exchange(&req.code, &req.code_verifier, req.device)
+        .await?;
+    Ok(Json(session))
+}
+
+pub async fn oauth_nonce(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(provider): Path<String>,
+) -> Result<Json<OAuthNonceDto>, ApiError> {
+    state
+        .limiter
+        .check(&format!("oauth-start:ip:{}", ip), 20, MINUTE)?;
+    Ok(Json(state.oauth.nonce(&provider).await?))
+}
+
+pub async fn oauth_token(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path(provider): Path<String>,
+    Json(req): Json<OAuthTokenRequest>,
+) -> Result<Json<Session>, ApiError> {
+    state
+        .limiter
+        .check(&format!("oauth-exchange:ip:{}", ip), 20, MINUTE)?;
+    let session = state
+        .oauth
+        .token(&provider, &req.id_token, req.device)
         .await?;
     Ok(Json(session))
 }
