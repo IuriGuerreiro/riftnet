@@ -90,7 +90,7 @@ impl IdTokenVerifier {
     async fn key(&self, kid: &str) -> anyhow::Result<Key> {
         #[derive(Deserialize)]
         struct Keys {
-            keys: Vec<Key>,
+            keys: Vec<serde_json::Value>,
         }
         let mut cached = self.keys.lock().await;
         let usable = cached.as_ref().is_some_and(|(at, keys)| {
@@ -106,7 +106,9 @@ impl IdTokenVerifier {
                 .error_for_status()?
                 .json()
                 .await?;
-            *cached = Some((Instant::now(), fetched.keys));
+            let rsa = |key| serde_json::from_value(key).ok();
+            let keys = fetched.keys.into_iter().filter_map(rsa).collect();
+            *cached = Some((Instant::now(), keys));
         }
         cached
             .iter()
@@ -147,7 +149,10 @@ pub mod tests {
 
         pub fn keys(&self) -> Value {
             let key: RsaPublicKeyComponents<Vec<u8>> = self.0.public().into();
-            json!({ "keys": [{ "kid": "k1", "n": B64.encode(key.n), "e": B64.encode(key.e) }] })
+            json!({ "keys": [
+                { "kid": "ec", "kty": "EC", "x": "", "y": "" },
+                { "kid": "k1", "n": B64.encode(key.n), "e": B64.encode(key.e) },
+            ] })
         }
 
         pub fn sign(&self, claims: &Value) -> String {
