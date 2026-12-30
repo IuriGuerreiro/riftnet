@@ -334,6 +334,30 @@ sudo ./deploy.sh rollback
 sudo cat last-deploy.log        # what the last run did
 ```
 
+## Dev server
+
+A second copy of the stack for daily use and testing. It runs on the maintainer's PC with its own data and passwords, and never touches production.
+
+| Address | What |
+|---|---|
+| `dev-app.<domain>` | web app |
+| `dev-api.<domain>` | API |
+| `dev-files.<domain>` | file downloads |
+| `http://localhost:17225` | every email it would have sent |
+
+`infra/dev/compose.yml` is a small layer on top of the production file, so both run the same way. Settings and the tunnel key live in `~/.config/riftnet/dev/`; see `infra/dev/.env.example`.
+
+```sh
+infra/dev/dev.sh up             # build and run the code in this checkout
+infra/dev/dev.sh logs -f api
+infra/dev/dev.sh down           # stop; the data stays
+```
+
+- Nothing deploys to it on its own. Run `up` again after changing branch.
+- An older branch may not start on a newer database. To start empty: `infra/dev/dev.sh down -v`.
+- Server calls only work for devices on the same home network, because `MEDIA_IP` is a private address.
+- Phone app: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
+
 ## Troubleshooting
 
 | Symptom | Cause |
