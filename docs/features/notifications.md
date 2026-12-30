@@ -61,7 +61,7 @@ flowchart LR
 
 - **Hook:** `PushEventBus` (`services/api/src/features/push/bus.rs`) wraps the normal event bus and queues a copy of the events that matter. Sending happens in the background, so a slow or failing FCM never delays a message. A full queue drops the notification, not the message.
 - **Who gets it:** one query applies the rules in [What silences an alert](#what-silences-an-alert): Do not disturb, category, block and mute. Phones whose login was revoked or expired get nothing.
-- **Phone token:** the app sends its FCM token to `PUT /me/push`. It is stored on the phone's row in `devices` and removed on logout, or when FCM says the app is gone.
+- **Phone token:** the app sends its FCM token to `PUT /me/push`. It is stored on the phone's row in `devices` and removed on logout, when notifications are turned off for the app (`DELETE /me/push`), or when FCM says the app is gone. A phone that logged out offline drops its own token the next time it is online.
 - **Clearing:** when the chat is read on any device or the request is answered, the server sends a silent push that removes the notification. Redis remembers which ones were shown (7 days), so nothing is sent for chats that never alerted.
 - **Tapping** opens Messages or Requests. It will open the chat once real chats are in the mobile app.
 - **Limits:** a phone that was **force-stopped** in Android settings gets nothing until the app is opened again. Some phone brands limit background apps; if nothing arrives on a Xiaomi, turn on **Autostart** for Riftnet. The Xiaomi we tested did not need it, even with the app swiped away.

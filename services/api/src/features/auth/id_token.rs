@@ -38,6 +38,7 @@ struct Claims {
     email: Option<String>,
     #[serde(default)]
     email_verified: bool,
+    hd: Option<String>,
 }
 
 pub struct IdTokenVerifier {
@@ -81,6 +82,7 @@ impl IdTokenVerifier {
             subject: claims.sub,
             email: claims.email,
             email_verified: claims.email_verified,
+            workspace: claims.hd.is_some(),
         };
         Ok((identity, claims.nonce))
     }
