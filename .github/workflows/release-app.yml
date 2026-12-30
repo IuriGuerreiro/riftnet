@@ -10,6 +10,10 @@ on:
         description: Upload a draft to the distribution repository
         type: boolean
         default: false
+      include_android:
+        description: Add the Android APK (still shows sample chats, servers and calls)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -37,6 +41,7 @@ jobs:
 
   android-build:
     needs: branch
+    if: inputs.include_android
     uses: ./.github/workflows/android.yml
 
   android-sign:
@@ -130,6 +135,10 @@ jobs:
 
   release:
     needs: [build, android-sign]
+    # A skipped Android build must not skip the desktop release; a failed one must stop it.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      needs.android-sign.result == (inputs.include_android && 'success' || 'skipped')
     environment: desktop-release
     runs-on: ubuntu-24.04
     permissions:
