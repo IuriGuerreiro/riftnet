@@ -47,10 +47,13 @@ impl PushRepo for PgPushRepo {
     #[tracing::instrument(name = "db UPDATE devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "devices"))]
     async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<(), RepoError> {
         let mut tx = self.pool.begin().await?;
+        let sql = "SELECT id FROM devices WHERE id = $1 AND revoked_at IS NULL FOR UPDATE";
+        if sql!(&mut *tx, exec, sql, device_id)?.rows_affected() == 0 {
+            return Ok(());
+        }
         let sql = "UPDATE devices SET push_token = NULL WHERE push_token = $1 AND id <> $2";
         sql!(&mut *tx, exec, sql, token, device_id)?;
-        let sql = "UPDATE devices SET push_token = $2, push_preview = $3 \
-             WHERE id = $1 AND revoked_at IS NULL";
+        let sql = "UPDATE devices SET push_token = $2, push_preview = $3 WHERE id = $1";
         sql!(&mut *tx, exec, sql, device_id, token, preview)?;
         tx.commit().await?;
         Ok(())
