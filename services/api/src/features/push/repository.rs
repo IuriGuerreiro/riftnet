@@ -7,7 +7,7 @@ use crate::{pg, sql};
 
 #[async_trait]
 pub trait PushRepo: Send + Sync {
-    async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<(), RepoError>;
+    async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<bool, RepoError>;
     async fn forget(&self, token: &str) -> Result<(), RepoError>;
     async fn forget_device(&self, device_id: i64) -> Result<(), RepoError>;
     async fn phones(&self, user_id: i64) -> Result<Vec<Phone>, RepoError>;
@@ -45,18 +45,20 @@ const ALLOWED: &str = "AND u.presence_preference <> 'do_not_disturb' \
 #[async_trait]
 impl PushRepo for PgPushRepo {
     #[tracing::instrument(name = "db UPDATE devices", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "UPDATE", db.collection.name = "devices"))]
-    async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<(), RepoError> {
+    async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<bool, RepoError> {
         let mut tx = self.pool.begin().await?;
-        let sql = "SELECT id FROM devices WHERE id = $1 AND revoked_at IS NULL FOR UPDATE";
-        if sql!(&mut *tx, exec, sql, device_id)?.rows_affected() == 0 {
-            return Ok(());
+        let sql = "SELECT id FROM devices WHERE (id = $1 AND revoked_at IS NULL) \
+             OR push_token = $2 ORDER BY id FOR UPDATE";
+        let locked: Vec<i64> = sql!(&mut *tx, scalar_all, sql, device_id, token)?;
+        if !locked.contains(&device_id) {
+            return Ok(false);
         }
         let sql = "UPDATE devices SET push_token = NULL WHERE push_token = $1 AND id <> $2";
         sql!(&mut *tx, exec, sql, token, device_id)?;
         let sql = "UPDATE devices SET push_token = $2, push_preview = $3 WHERE id = $1";
         sql!(&mut *tx, exec, sql, device_id, token, preview)?;
         tx.commit().await?;
-        Ok(())
+        Ok(true)
     }
 
     async fn forget(&self, token: &str) -> Result<(), RepoError> {
