@@ -19,6 +19,20 @@ export const usePushPrefs = create<PushPrefs>()(
   }),
 );
 
+export const isLoggedIn = () => useAuth.getState().refreshToken !== null;
+
+function oneAtATime() {
+  let last: Promise<unknown> = Promise.resolve();
+  return <T>(change: () => Promise<T>): Promise<T> => {
+    const run = last.then(change);
+    last = run.catch(() => null);
+    return run;
+  };
+}
+
+const changeChannels = oneAtATime();
+const changeRegistration = oneAtATime();
+
 // SAFETY: Expo shows a push with an unknown channel on this one, so blocking it hides them.
 async function blockFallbackChannel() {
   await Notifications.setNotificationChannelAsync(
@@ -28,12 +42,14 @@ async function blockFallbackChannel() {
 }
 
 async function hidePushes() {
+  if (isLoggedIn()) return;
   await blockFallbackChannel();
   await Notifications.deleteNotificationChannelAsync("messages");
   await Notifications.deleteNotificationChannelAsync("friend_requests");
 }
 
 async function createChannels() {
+  if (!isLoggedIn()) return;
   const { HIGH, DEFAULT } = Notifications.AndroidImportance;
   await blockFallbackChannel();
   await Notifications.setNotificationChannelAsync("messages", {
@@ -47,7 +63,7 @@ async function createChannels() {
 }
 
 export async function askPermission(): Promise<boolean> {
-  await createChannels();
+  await changeChannels(createChannels);
   const current = await Notifications.getPermissionsAsync();
   if (current.granted || !current.canAskAgain) return current.granted;
   return (await Notifications.requestPermissionsAsync()).granted;
@@ -55,18 +71,7 @@ export async function askPermission(): Promise<boolean> {
 
 const REQUEST_TIMEOUT_MS = 20_000;
 
-let queue: Promise<unknown> = Promise.resolve();
-
-// INVARIANT: registration changes run one at a time, or an old request could restore an old privacy choice.
-function inOrder<T>(change: () => Promise<T>): Promise<T> {
-  const run = queue.then(change);
-  queue = run.catch(() => null);
-  return run;
-}
-
 let savedToken: string | null | undefined;
-
-export const isLoggedIn = () => useAuth.getState().refreshToken !== null;
 
 async function send(opts: HttpOptions) {
   const abort = new AbortController();
@@ -83,10 +88,11 @@ async function save(token: string, preview: Preview) {
   savedToken = token;
 }
 
-async function sync(preview: Preview) {
+async function sync(preview: Preview, newToken?: string) {
   if (!isLoggedIn()) return;
   if ((await Notifications.getPermissionsAsync()).granted) {
-    await save((await Notifications.getDevicePushTokenAsync()).data as string, preview);
+    const token = newToken ?? ((await Notifications.getDevicePushTokenAsync()).data as string);
+    await save(token, preview);
   } else if (savedToken !== null) {
     await send({ method: "DELETE" });
     savedToken = null;
@@ -94,29 +100,29 @@ async function sync(preview: Preview) {
 }
 
 export function registerPhone(): Promise<void> {
-  return inOrder(() => sync(usePushPrefs.getState().preview));
+  return changeRegistration(() => sync(usePushPrefs.getState().preview));
 }
 
 export function changePreview(preview: Preview): Promise<void> {
-  return inOrder(async () => {
+  return changeRegistration(async () => {
     await sync(preview);
     usePushPrefs.getState().setPreview(preview);
   });
 }
 
+// WARN: fetching the token fires this listener too, so it must use the one it got or it loops forever.
 export function onNewToken(report: (saved: Promise<void>) => void) {
   return Notifications.addPushTokenListener(({ data }) => {
-    const saved = inOrder(async () => {
-      if (data !== savedToken) await sync(usePushPrefs.getState().preview);
+    const saved = changeRegistration(async () => {
+      if (data !== savedToken) await sync(usePushPrefs.getState().preview, data as string);
     });
     report(saved);
   });
 }
 
 export async function forgetPhone(): Promise<void> {
-  if (isLoggedIn()) return;
-  await hidePushes();
-  await inOrder(async () => {
+  await changeChannels(hidePushes);
+  await changeRegistration(async () => {
     if (isLoggedIn()) return;
     savedToken = undefined;
     await Notifications.dismissAllNotificationsAsync();
