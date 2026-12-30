@@ -4,6 +4,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use api::features::push::fcm::ServiceAccount;
+use api::features::push::models::Preview;
+use api::features::push::repository::{PgPushRepo, PushRepo};
 use axum::http::{HeaderMap, StatusCode as AxumStatus};
 use axum::{Json, Router, routing::post};
 use protocol::v1::{self, envelope::Payload};
@@ -357,4 +359,28 @@ async fn registering_needs_a_login_and_a_sane_token() {
         .put(format!("http://{}{PATH}", server().addr))
         .json(&json!({ "token": "t", "preview": "full" }));
     expect_status(anonymous, StatusCode::UNAUTHORIZED).await;
+}
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
+async fn a_login_revoked_midway_cannot_take_a_token() {
+    let http = Http::new();
+    let author = seed_user().await;
+    let owner = Phone::new(&http, "live-", "full").await;
+    let revoked = seed_user().await;
+    sql(
+        "UPDATE devices SET revoked_at = now() WHERE id = $1 + 1",
+        revoked.id,
+    )
+    .await;
+    let db = sqlx::PgPool::connect(&server().database_url).await.unwrap();
+    let repo = PgPushRepo::new(db.clone());
+    let saved = repo.save(revoked.id + 1, &owner.token, Preview::Full).await;
+    assert!(!saved.unwrap());
+    db.close().await;
+
+    let mut alice = Client::connect(&author).await;
+    let dm = open_dm(&mut alice, &owner.user).await;
+    say(&mut alice, dm.id, "still mine").await;
+    owner.wait_for(1).await;
 }
