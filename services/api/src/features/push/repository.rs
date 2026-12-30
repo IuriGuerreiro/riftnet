@@ -9,6 +9,7 @@ use crate::{pg, sql};
 pub trait PushRepo: Send + Sync {
     async fn save(&self, device_id: i64, token: &str, preview: Preview) -> Result<(), RepoError>;
     async fn forget(&self, token: &str) -> Result<(), RepoError>;
+    async fn forget_device(&self, device_id: i64) -> Result<(), RepoError>;
     async fn phones(&self, user_id: i64) -> Result<Vec<Phone>, RepoError>;
     async fn phones_for_message(
         &self,
@@ -58,6 +59,12 @@ impl PushRepo for PgPushRepo {
     async fn forget(&self, token: &str) -> Result<(), RepoError> {
         let sql = "UPDATE devices SET push_token = NULL WHERE push_token = $1";
         pg!(&self.pool, exec, "UPDATE devices", sql, token)?;
+        Ok(())
+    }
+
+    async fn forget_device(&self, device_id: i64) -> Result<(), RepoError> {
+        let sql = "UPDATE devices SET push_token = NULL WHERE id = $1";
+        pg!(&self.pool, exec, "UPDATE devices", sql, device_id)?;
         Ok(())
     }
 

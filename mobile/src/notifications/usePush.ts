@@ -5,7 +5,7 @@ import { AppState } from "react-native";
 
 import { useAuth } from "../api/session";
 import { useShell } from "../sample/store";
-import { askPermission, forgetPhone, onNewToken, registerPhone, usePushPrefs } from "./push";
+import { askPermission, forgetPhone, onNewToken, registerPhone } from "./push";
 
 function report(saved: Promise<void>) {
   saved.catch((err: unknown) => {
@@ -13,29 +13,38 @@ function report(saved: Promise<void>) {
   });
 }
 
-function register() {
-  report(registerPhone(usePushPrefs.getState().preview));
+function whenOpened(task: () => void) {
+  return AppState.addEventListener("change", (state) => {
+    if (state === "active") task();
+  });
 }
 
 export function usePushRegistration() {
+  const loggedOut = useAuth((s) => s.refreshToken === null);
   const userId = useAuth((s) => (s.user?.username ? s.user.id : undefined));
+
+  // SAFETY: logging out offline can't tell the server, so a logged-out phone keeps dropping its token.
+  useEffect(() => {
+    if (!loggedOut) return;
+    const forget = () => report(forgetPhone());
+    forget();
+    const app = whenOpened(forget);
+    return () => app.remove();
+  }, [loggedOut]);
+
   useEffect(() => {
     if (userId === undefined) return;
+    const register = () => report(registerPhone());
     askPermission()
       .then(register)
       .catch((err: unknown) => {
         console.warn("Notifications are unavailable", err);
       });
     const token = onNewToken(report);
-    const app = AppState.addEventListener("change", (state) => {
-      if (state === "active") register();
-    });
+    const app = whenOpened(register);
     return () => {
       token.remove();
       app.remove();
-      forgetPhone().catch((err: unknown) => {
-        console.warn("Push cleanup failed", err);
-      });
     };
   }, [userId]);
 }

@@ -9,7 +9,7 @@ import { errorText } from "../api/errors";
 import { Button } from "../components/Button";
 import { Screen, ScreenHeader } from "../components/Screen";
 import { SectionLabel } from "../components/SectionLabel";
-import { type Preview, registerPhone, usePushPrefs } from "../notifications/push";
+import { changePreview, type Preview, usePushPrefs } from "../notifications/push";
 import { colors } from "../theme";
 
 const PREVIEWS: { value: Preview; label: string; detail: string }[] = [
@@ -38,10 +38,7 @@ function usePermission() {
 export function NotificationsScreen() {
   const permission = usePermission();
   const preview = usePushPrefs((s) => s.preview);
-  const save = useMutation({
-    mutationFn: registerPhone,
-    onSuccess: (_, next) => usePushPrefs.getState().setPreview(next),
-  });
+  const save = useMutation({ mutationFn: changePreview });
   const selected = save.isPending ? save.variables : preview;
 
   return (

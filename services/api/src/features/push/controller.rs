@@ -20,3 +20,11 @@ pub async fn register(
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }
+
+pub async fn unregister(
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<StatusCode, ApiError> {
+    state.push.unregister(auth.device_id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
