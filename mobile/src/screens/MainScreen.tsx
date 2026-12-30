@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { StyleSheet } from "react-native-unistyles";
 
 import { ConnectionBanner } from "../components/ConnectionBanner";
+import { useNotificationTaps } from "../notifications/usePush";
 import { servers } from "../sample/data";
 import { useShell } from "../sample/store";
 import { MessagesPanel } from "../shell/MessagesPanel";
@@ -13,6 +14,7 @@ import { ServerRail } from "../shell/ServerRail";
 import { CALL_ROW, USER_ROW, UserCard } from "../shell/UserCard";
 
 export function MainScreen() {
+  useNotificationTaps();
   const { top, bottom } = useSafeAreaInsets();
   const { serverId, inCall, noServers, set } = useShell();
   const server = noServers ? undefined : servers.find((s) => s.id === serverId);

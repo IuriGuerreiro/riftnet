@@ -38,7 +38,7 @@ Privacy level, **Desktop notifications**, and **Notification sound** are saved p
 
 ## Platform limits
 
-- **Riftnet must be running.** There is no background push service yet. Closed apps, closed tabs, and signed-out sessions do not receive alerts.
+- **Riftnet must be running** on desktop and web. Closed apps, closed tabs, and signed-out sessions do not receive alerts. [Android](#android-push) works while closed.
 - **Every signed-in device alerts.** Reading the chat on one device clears the alert on the others.
 - **Web:** Needs HTTPS (or `localhost`) and browser notification permission.
 - **Windows:** Requires an installed build whose Start menu shortcut carries `app.riftnet.desktop`. Focus Assist can suppress toasts.
@@ -47,6 +47,35 @@ Privacy level, **Desktop notifications**, and **Notification sound** are saved p
 - **Sound:** Uses the OS default notification sound. In-app toasts are silent.
 - **Coverage:** Community server channel messages and mentions do not send alerts yet. The bell in the top bar lists unread DMs and friend requests, but there is no history of past alerts.
 - **Mute sync delay:** Mute changes made on another device can take up to one minute to take effect locally.
+
+## Android push
+
+The Android app gets notifications while it is closed, through Firebase Cloud Messaging (FCM). It covers **DMs, group messages and friend requests**. Calls, games and server mentions are not sent to phones yet.
+
+```mermaid
+flowchart LR
+    A[Message or friend request] --> B[PushEventBus]
+    B --> C[NATS: open apps]
+    B --> Q[Queue] --> S[PushService] --> F[FCM] --> P[Phone]
+```
+
+- **Hook:** `PushEventBus` (`services/api/src/features/push/bus.rs`) wraps the normal event bus and queues a copy of the events that matter. Sending happens in the background, so a slow or failing FCM never delays a message. A full queue drops the notification, not the message.
+- **Who gets it:** one query applies the rules in [What silences an alert](#what-silences-an-alert): Do not disturb, category, block and mute. Phones whose login was revoked or expired get nothing.
+- **Phone token:** the app sends its FCM token to `PUT /me/push`. It is stored on the phone's row in `devices` and removed on logout, when notifications are turned off for the app (`DELETE /me/push`), or when FCM says the app is gone. Logging out also deletes the Android notification channels, so a phone that logged out offline shows nothing; it drops its own token the next time it is online.
+- **Clearing:** when the chat is read on any device or the request is answered, the server sends a silent push that removes the notification. Redis remembers which ones were shown (7 days), so nothing is sent for chats that never alerted.
+- **Tapping** opens Messages or Requests. It will open the chat once real chats are in the mobile app.
+- **Limits:** a phone that was **force-stopped** in Android settings gets nothing until the app is opened again. Some phone brands limit background apps; if nothing arrives on a Xiaomi, turn on **Autostart** for Riftnet. The Xiaomi we tested did not need it, even with the app swiped away.
+- **App open:** Android does not draw our pushes while the app is on screen, so the app draws them itself (`mobile/src/notifications/background.ts`).
+
+**You → Notifications** in the app sets what a notification shows. The server applies it before sending, so with **Name only** or **Nothing** the message text never reaches Google.
+
+### Set up FCM
+
+The Firebase project is `riftnet-518123`, app `app.riftnet.mobile`.
+
+1. `mobile/google-services.json` is the app's half. It is not secret and is committed. The Android build fails without it.
+2. The server's half is a **service account key** (Firebase → Project settings → Service accounts). It is secret: anyone who has it can send notifications as Riftnet.
+3. Put it in the server's `.env` as one line, `FCM_SERVICE_ACCOUNT=<output of base64 -w0 key.json>`, and restart the API. If it is empty, phone notifications are off and everything else works.
 
 ## Verify notifications
 

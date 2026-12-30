@@ -44,6 +44,11 @@ use crate::features::messages::service::MessageService;
 use crate::features::presence::repository::PgPreferenceRepository;
 use crate::features::presence::service::PresenceService;
 use crate::features::presence::store::RedisPresenceStore;
+use crate::features::push::bus::PushEventBus;
+use crate::features::push::fcm::{FcmSender, PushSender};
+use crate::features::push::repository::PgPushRepo;
+use crate::features::push::service::PushService;
+use crate::features::push::shown::RedisShownStore;
 use crate::features::safety::repository::{BlockRepo, PgBlockRepo, PgReportRepo};
 use crate::features::safety::service::SafetyService;
 use crate::features::servers::channel_service::ChannelMessageService;
@@ -54,11 +59,14 @@ use crate::features::typing::service::TypingService;
 use crate::features::users::image_store::ImageStore;
 use crate::features::users::repository::{PgUserRepo, UserRepo};
 use crate::features::users::service::UserService;
-use crate::features::{attachments, auth, bots, friends, gateway, health, safety, servers, users};
+use crate::features::{
+    attachments, auth, bots, friends, gateway, health, push, safety, servers, users,
+};
 
 #[derive(Clone)]
 pub struct AppState {
     pub settings: Arc<SettingsService>,
+    pub push: Arc<PushService>,
     pub embeds: Arc<EmbedService>,
     pub bots: Arc<BotService>,
     pub servers: Arc<ServerService>,
@@ -126,6 +134,25 @@ pub async fn build(
     let reaction_repo = Arc::new(ScyllaReactionRepo::new(scylla).await?);
     let friend_repo = Arc::new(PgFriendRepo::new(pool.clone()));
     let block_repo: Arc<dyn BlockRepo> = Arc::new(PgBlockRepo::new(pool.clone()));
+    let push_sender = match &config.fcm {
+        Some(account) => Some(Arc::new(FcmSender::new(account.clone())?) as Arc<dyn PushSender>),
+        None => {
+            tracing::warn!("FCM_SERVICE_ACCOUNT unset: phone notifications are not sent");
+            None
+        }
+    };
+    let push = Arc::new(PushService::new(
+        Arc::new(PgPushRepo::new(pool.clone())),
+        Arc::new(RedisShownStore::new(redis.clone())),
+        user_repo.clone(),
+        conversation_repo.clone(),
+        push_sender,
+    ));
+    let events: Arc<dyn EventBus> = if config.fcm.is_some() {
+        Arc::new(PushEventBus::spawn(events, &push))
+    } else {
+        events
+    };
     let user_limits = UserLimiter::new(redis.clone(), config.rate_limits);
     let socket_slots = SocketSlots::new(
         redis.clone(),
@@ -216,6 +243,7 @@ pub async fn build(
     let images = Arc::new(ImageStore::new(file_store));
     let state = AppState {
         images: images.clone(),
+        push,
         client_ip_header: config.client_ip_header.clone(),
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
@@ -343,6 +371,7 @@ pub async fn build(
         .merge(bots::routes())
         .merge(users::routes())
         .merge(settings::routes())
+        .merge(push::routes())
         .merge(friends::routes())
         .merge(safety::routes())
         .merge(servers::routes())

@@ -3,6 +3,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { useSyncMe } from "../api/auth";
 import { useAuth } from "../api/session";
+import { usePushRegistration } from "../notifications/usePush";
 import { LoginScreen, RegisterScreen } from "../screens/auth/CredentialsScreen";
 import { ForgotPasswordScreen } from "../screens/auth/ForgotPasswordScreen";
 import { ResetPasswordScreen } from "../screens/auth/ResetPasswordScreen";
@@ -11,6 +12,7 @@ import { WelcomeScreen } from "../screens/auth/WelcomeScreen";
 import { ChatScreen } from "../screens/ChatScreen";
 import { FriendsScreen } from "../screens/FriendsScreen";
 import { MainScreen } from "../screens/MainScreen";
+import { NotificationsScreen } from "../screens/NotificationsScreen";
 import { YouScreen } from "../screens/YouScreen";
 import { colors } from "../theme";
 import type { RootParams } from "./types";
@@ -33,6 +35,7 @@ export function RootNavigator() {
   const loggedIn = useAuth((s) => s.user !== null);
   const hasUsername = useAuth((s) => s.user !== null && s.user.username !== null);
   useSyncMe();
+  usePushRegistration();
   return (
     <NavigationContainer theme={theme}>
       <Stack.Navigator screenOptions={{ headerShown: false, animation: "slide_from_right" }}>
@@ -50,7 +53,12 @@ export function RootNavigator() {
           <>
             <Stack.Screen name="Main" component={MainScreen} />
             <Stack.Screen name="Chat" component={ChatScreen} />
-            <Stack.Screen name="Friends" component={FriendsScreen} />
+            <Stack.Screen
+              name="Friends"
+              component={FriendsScreen}
+              getId={({ params }) => params.tab}
+            />
+            <Stack.Screen name="Notifications" component={NotificationsScreen} />
             <Stack.Screen
               name="You"
               component={YouScreen}

@@ -1,3 +1,4 @@
+import { useNavigation } from "@react-navigation/native";
 import {
   Bell,
   Bot,
@@ -93,6 +94,7 @@ function PreviewStates() {
 }
 
 export function YouScreen() {
+  const navigation = useNavigation();
   const me = useMe();
   const logout = useLogout();
   const [confirming, setConfirming] = useState(false);
@@ -124,7 +126,11 @@ export function YouScreen() {
         <View style={styles.section}>
           <SectionLabel>App</SectionLabel>
           <Option icon={Mic} label="Voice and audio" />
-          <Option icon={Bell} label="Notifications" />
+          <Option
+            icon={Bell}
+            label="Notifications"
+            onPress={() => navigation.navigate("Notifications")}
+          />
           <Option icon={Info} label="About Riftnet" />
         </View>
         <View style={styles.section}>

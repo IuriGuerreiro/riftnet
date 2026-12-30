@@ -1,6 +1,6 @@
 # Riftnet Privacy Policy
 
-_Last updated: 1 December 2026_
+_Last updated: 30 December 2026_
 
 Riftnet is a chat, voice and video app run by an independent developer based in
 Portugal. This policy explains what data Riftnet handles and why.
@@ -17,6 +17,7 @@ Portugal. This policy explains what data Riftnet handles and why.
 | Online status, read state and typing state | To show presence and keep your chats in sync. Others are never shown whether you have read their messages. |
 | Device name, platform and last-active time | To manage your signed-in devices |
 | Notification and app settings | To remember your preferences |
+| Android notification token | To send notifications to your phone. Removed when you log out. |
 | Technical logs (errors, performance data, IP address) | To keep the service secure and working |
 
 ## Voice, video and screen sharing
@@ -30,6 +31,14 @@ IP address. If you don't agree, the call stays on our server.
 
 Riftnet uses your microphone and camera only when you join a call or turn them
 on yourself.
+
+## Android notifications
+
+If you allow notifications in the Android app, we send them through Google's
+Firebase Cloud Messaging. Google then handles your phone's notification token
+and what the notification shows: the sender's name, the group name and up to 140
+characters of the message. In **You → Notifications** you can hide the message
+or everything. Hidden parts are never sent to Google.
 
 ## What we don't do
 

@@ -10,6 +10,7 @@ export type RootParams = {
   Chat: { kind: "dm" | "group" | "channel"; id: string };
   Friends: { tab: "friends" | "requests" };
   You: undefined;
+  Notifications: undefined;
 };
 
 declare global {

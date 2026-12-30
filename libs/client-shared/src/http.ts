@@ -17,6 +17,7 @@ export interface HttpOptions {
   raw?: Blob;
   headers?: Record<string, string>;
   auth?: boolean;
+  signal?: AbortSignal;
 }
 
 export interface HttpConfig {
@@ -47,6 +48,7 @@ export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: 
     return fetch(baseUrl + path, {
       method: opts.method ?? "GET",
       headers,
+      signal: opts.signal,
       body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
     });
   }

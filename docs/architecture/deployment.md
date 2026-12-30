@@ -102,6 +102,8 @@ First boot takes a minute or two: Scylla starts, then the api migrates and start
 
 Nightly backups: cron `infra/prod/backup.sh`.
 
+Phone notifications need `FCM_SERVICE_ACCOUNT` in `.env`. See [Set up FCM](../features/notifications.md#set-up-fcm).
+
 ## 4. VPS (media)
 
 Needs Docker + Compose, and the public IP on its own network interface
