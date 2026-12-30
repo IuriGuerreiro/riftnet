@@ -12,5 +12,8 @@ use axum::{Router, routing::put};
 use crate::app::AppState;
 
 pub fn routes() -> Router<AppState> {
-    Router::new().route("/me/push", put(controller::register))
+    Router::new().route(
+        "/me/push",
+        put(controller::register).delete(controller::unregister),
+    )
 }

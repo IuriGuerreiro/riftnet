@@ -15,6 +15,7 @@ use crate::harness::*;
 const PATH: &str = "/me/push";
 const SETTINGS: &str = "/me/settings/notifications";
 const DEAD: &str = "dead-";
+const FLAKY: &str = "flaky-";
 
 static SENT: Mutex<Vec<Value>> = Mutex::new(Vec::new());
 
@@ -60,8 +61,17 @@ async fn send(headers: HeaderMap, Json(body): Json<Value>) -> (AxumStatus, Json<
         return (AxumStatus::UNAUTHORIZED, Json(json!({})));
     }
     let message = body["message"].clone();
-    let dead = message["token"].as_str().unwrap().starts_with(DEAD);
-    SENT.lock().unwrap().push(message);
+    let token = message["token"].as_str().unwrap();
+    let dead = token.starts_with(DEAD);
+    let flaky = token.starts_with(FLAKY) && message["data"]["kind"] == "clear";
+    let tries = {
+        let mut sent = SENT.lock().unwrap();
+        sent.push(message.clone());
+        sent.iter().filter(|m| **m == message).count()
+    };
+    if flaky && tries <= 2 {
+        return (AxumStatus::SERVICE_UNAVAILABLE, Json(json!({})));
+    }
     if dead {
         let details = json!([{ "errorCode": "UNREGISTERED" }]);
         let error = json!({ "error": { "details": details } });
@@ -169,12 +179,39 @@ async fn a_dm_reaches_the_phone_and_reading_it_clears_it() {
 
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
+async fn a_clear_that_failed_is_sent_again_on_the_next_read() {
+    let http = Http::new();
+    let author = seed_user().await;
+    let phone = Phone::new(&http, FLAKY, "full").await;
+    let mut alice = Client::connect(&author).await;
+    let mut bob = Client::connect(&phone.user).await;
+    let dm = open_dm(&mut alice, &phone.user).await;
+    let message = say(&mut alice, dm.id, "hello").await;
+    phone.wait_for(1).await;
+
+    let read = Payload::MarkRead(v1::MarkRead {
+        conversation_id: dm.id,
+        seq: message.seq,
+    });
+    bob.request(read.clone()).await;
+    phone.wait_for(3).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    bob.request(read.clone()).await;
+    phone.wait_for(4).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    bob.request(read).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(phone.received().len(), 4);
+}
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
 async fn silenced_phones_get_nothing() {
     let http = Http::new();
     let author = seed_user().await;
     let mut alice = Client::connect(&author).await;
     let mut phones = Vec::new();
-    for case in ["off", "muted", "dnd", "logged-out", "expired"] {
+    for case in ["off", "muted", "dnd", "logged-out", "expired", "turned-off"] {
         let phone = Phone::new(&http, "quiet-", "full").await;
         let (id, user) = (phone.user.id, &phone.user);
         let dm = open_dm(&mut alice, user).await;
@@ -195,6 +232,9 @@ async fn silenced_phones_get_nothing() {
             }
             "logged-out" => {
                 expect_status(http.post(user, "/auth/logout"), StatusCode::NO_CONTENT).await;
+            }
+            "turned-off" => {
+                expect_status(http.delete(user, PATH), StatusCode::NO_CONTENT).await;
             }
             "expired" => {
                 let statement =

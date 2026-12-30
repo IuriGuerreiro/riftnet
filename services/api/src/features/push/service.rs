@@ -41,6 +41,11 @@ impl PushService {
         Ok(self.repo.save(device_id, token, preview).await?)
     }
 
+    #[tracing::instrument(name = "push.unregister", skip_all, fields(device.id = device_id))]
+    pub async fn unregister(&self, device_id: i64) -> Result<(), ApiError> {
+        Ok(self.repo.forget_device(device_id).await?)
+    }
+
     #[tracing::instrument(name = "push.deliver", skip_all)]
     pub async fn deliver(&self, event: Event) {
         let Some(sender) = &self.sender else { return };
@@ -126,9 +131,20 @@ impl PushService {
 
     async fn clear(&self, sender: &dyn PushSender, user_id: i64, tag: &str) -> anyhow::Result<()> {
         if self.shown.take(user_id, tag).await? {
-            let phones = self.repo.phones(user_id).await?;
-            self.send_all(sender, &phones, |_| content::clear(tag))
-                .await;
+            let sent = match self.repo.phones(user_id).await {
+                Ok(phones) => {
+                    let clear = |_| content::clear(tag);
+                    self.send_all(sender, &phones, clear).await
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "finding the phones to clear failed");
+                    false
+                }
+            };
+            // INVARIANT: a failed clear stays marked, so the next read tries again.
+            if !sent {
+                self.shown.mark(user_id, tag).await?;
+            }
         }
         Ok(())
     }
@@ -138,23 +154,26 @@ impl PushService {
         sender: &dyn PushSender,
         phones: &[Phone],
         content: impl Fn(Preview) -> Push + Sync,
-    ) {
-        futures::future::join_all(phones.iter().map(|phone| {
+    ) -> bool {
+        let sent = futures::future::join_all(phones.iter().map(|phone| {
             let push = content(phone.preview);
             async move {
                 match sender.send(&phone.token, &push).await {
-                    Ok(()) => {}
+                    Ok(()) => true,
                     Err(SendError::Unregistered) => {
                         if let Err(error) = self.repo.forget(&phone.token).await {
                             tracing::warn!(%error, "dropping a dead push token failed");
                         }
+                        true
                     }
                     Err(SendError::Failed(error)) => {
                         tracing::warn!(%error, user.id = phone.user_id, "push not sent");
+                        false
                     }
                 }
             }
         }))
         .await;
+        sent.into_iter().all(|ok| ok)
     }
 }
