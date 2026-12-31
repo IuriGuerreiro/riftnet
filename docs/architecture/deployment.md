@@ -148,14 +148,16 @@ The installer has no Windows code signing yet, so SmartScreen warns on install.
 
 1. Bump `version` in `client/package.json` for each release. Promote the commit to `prod`.
 2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft` and enter the release notes to show in the app. Leave `create_draft` clear to only build workflow artifacts.
-3. Check the draft has `riftnet-android-arm64.apk`, `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for both desktop files (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
+3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for both desktop files (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
 4. Installed apps find later releases with **Check for updates**.
+
+Two older builds can't update themselves: v0.0.2 and earlier (the Tauri app), and nightlies from before 15 December 2026 (signed with the old update key). Those users must download and run the new installer once. Say so in the first release notes.
 
 On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases).
 
 ### Android APK
 
-**Release app** also builds the Android app and adds `riftnet-android-arm64.apk` to the draft. The version comes from `client/package.json`, and `mobile/app.config.js` turns it into Android's `versionCode`, so the same version bump covers both apps. It supports 64-bit ARM phones only. There is no in-app updater: users install each new APK by hand.
+The Android app still shows sample messages, servers and calls, so **Release app** leaves it out by default. Select `include_android` to build it, sign it and add `riftnet-android-arm64.apk` to the draft. The version comes from `client/package.json`, and `mobile/app.config.js` turns it into Android's `versionCode`, so the same version bump covers both apps. It supports 64-bit ARM phones only. There is no in-app updater: users install each new APK by hand.
 
 - **Signing:** the `desktop-release` environment holds `ANDROID_KEYSTORE` (base64 PKCS12, key alias `riftnet`) and `ANDROID_KEYSTORE_PASSWORD`. Keep an offline backup of both. Without them, installed apps can never be updated.
 - **Pushes to `prod`:** the **Android** workflow builds the app when mobile code changes and attaches `android-test-apk`. That build uses the public debug key, so uninstall it before installing a release.
