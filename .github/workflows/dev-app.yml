@@ -1,0 +1,61 @@
+name: Dev app
+
+# Riftnet Dev, for the dev server. Downloads only: no release, no update feed.
+on:
+  workflow_dispatch:
+  push:
+    branches: [t3/dev-app]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+          - runner: ubuntu-24.04
+            platform: linux
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: https://dev-api.riftnet.app
+      VITE_API_WS: wss://dev-api.riftnet.app/ws
+      VITE_WEB_URL: https://dev-app.riftnet.app
+      VITE_DESKTOP_UPDATES: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package the installer
+        shell: bash
+        run: pnpm --filter client exec electron-builder --config electron-builder.dev.yml --${{ matrix.platform }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftnet-dev-${{ matrix.platform }}
+          path: |
+            client/release/riftnet-dev-*.exe
+            client/release/riftnet-dev-*.AppImage
+          if-no-files-found: error

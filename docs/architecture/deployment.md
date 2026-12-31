@@ -358,6 +358,7 @@ infra/dev/dev.sh down           # stop; the data stays
 - Nothing deploys to it on its own. Run `up` again after changing branch.
 - An older branch may not start on a newer database. To start empty: `infra/dev/dev.sh down -v`.
 - Server calls only work for devices on the same home network, because `MEDIA_IP` is a private address.
+- Desktop app: run **Actions → Dev app** and download `riftnet-dev-win` or `riftnet-dev-linux`. **Riftnet Dev** installs next to the normal app, keeps its own login, and doesn't update itself.
 - Phone app: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
 
 ## Troubleshooting
