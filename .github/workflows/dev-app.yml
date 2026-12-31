@@ -3,8 +3,6 @@ name: Dev app
 # Riftnet Dev, for the dev server. Downloads only: no release, no update feed.
 on:
   workflow_dispatch:
-  push:
-    branches: [t3/dev-app]
 
 permissions:
   contents: read
