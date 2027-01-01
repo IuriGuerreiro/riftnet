@@ -1,4 +1,4 @@
-import type { LucideIcon } from "lucide-react-native";
+import type { ComponentType } from "react";
 import { ActivityIndicator, Pressable, type StyleProp, Text, type ViewStyle } from "react-native";
 import { StyleSheet } from "react-native-unistyles";
 
@@ -13,7 +13,7 @@ export function Button({
   style,
 }: {
   label: string;
-  icon?: LucideIcon;
+  icon?: ComponentType<{ size?: number; color?: string }>;
   onPress: () => void;
   variant?: "primary" | "secondary" | "danger" | "text";
   pending?: boolean;

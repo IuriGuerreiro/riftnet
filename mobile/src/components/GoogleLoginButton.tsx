@@ -4,6 +4,7 @@ import { StyleSheet } from "react-native-unistyles";
 import { useGoogleLogin, useHasGoogleLogin } from "../api/google";
 import { Button } from "./Button";
 import { FormError } from "./form";
+import { GoogleIcon } from "./GoogleIcon";
 
 export function GoogleLoginButton() {
   const available = useHasGoogleLogin();
@@ -19,6 +20,7 @@ export function GoogleLoginButton() {
       <FormError error={login.error} />
       <Button
         label="Continue with Google"
+        icon={GoogleIcon}
         variant="secondary"
         pending={login.isPending}
         onPress={() => login.mutate()}
