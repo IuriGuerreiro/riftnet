@@ -32,6 +32,9 @@ services:
       CORS_ORIGINS: https://dev-app.${DOMAIN},http://localhost:7104,app://riftnet
       API_PUBLIC_URL: https://dev-api.${DOMAIN}
       SMTP_URL: smtp://mailpit:1025
+    depends_on:
+      redis: { condition: service_started }
+      nats: { condition: service_started }
 
   postgres:
     <<: *yield

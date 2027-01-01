@@ -20,6 +20,11 @@ chmod 600 "$target/.env"
 # The cloudflared image runs as this user.
 chown -R 65532:65532 "$target/cloudflared"
 
+# Each Scylla takes about 11000 of the default 65536. Without room, the next one
+# to start fails, and that could be production's.
+echo 'fs.aio-max-nr = 1048576' > /etc/sysctl.d/60-riftnet-aio.conf
+sysctl -q -p /etc/sysctl.d/60-riftnet-aio.conf
+
 cat > /etc/systemd/system/riftnet-dev-update.service <<UNIT
 [Unit]
 Description=Update the Riftnet dev server
