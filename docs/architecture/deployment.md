@@ -363,7 +363,7 @@ To test a branch before it merges, run **Actions → Dev server** on it. An olde
 
 ### Desktop and phone apps
 
-- Desktop: **Dev app** builds **Riftnet Dev** when client code on `main` changes, or by hand. Download `riftnet-dev-win` or `riftnet-dev-linux` from the run. It installs next to the normal app, keeps its own login, and doesn't update itself.
+- Desktop: **Dev app** builds **Riftnet Dev** when client code on `main` changes, or by hand. The newest installers are always on the [`dev-app` pre-release](https://github.com/IuriGuerreiro/riftnet/releases/tag/dev-app). It installs next to the normal app, keeps its own login, and doesn't update itself.
 - Phone: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
 
 ### On the VPS
