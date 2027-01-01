@@ -3,6 +3,7 @@ import { Loader2 } from "lucide-react";
 import { useState } from "react";
 
 import { type OAuthProvider, PROVIDER_LABEL, startOAuth, useOAuthProviders } from "@/api/oauth";
+import { GoogleIcon } from "@/components/auth/GoogleIcon";
 import { ErrorText } from "@/components/form";
 import { Button } from "@/components/ui/button";
 import { readWorkspaceSearch } from "@/schemas/workspace";
@@ -47,7 +48,11 @@ export function OAuthButtons() {
           disabled={pending !== null}
           onClick={() => go(p)}
         >
-          {pending === p && <Loader2 className="size-4 animate-spin" />}
+          {pending === p ? (
+            <Loader2 className="size-4 animate-spin" />
+          ) : (
+            <GoogleIcon className="size-[18px]" />
+          )}
           Continue with {PROVIDER_LABEL[p]}
         </Button>
       ))}

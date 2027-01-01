@@ -16,6 +16,7 @@ import {
 import { ApiError } from "@/api/http";
 import { providerLabel } from "@/api/oauth";
 import { NewPasswordFields } from "@/components/auth/CredentialFields";
+import { GoogleIcon } from "@/components/auth/GoogleIcon";
 import { Button, ConfirmDialog, ErrorText } from "@/components/form";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
@@ -78,8 +79,9 @@ function EmailStatus() {
           {(a.providers ?? []).map((p) => (
             <span
               key={p}
-              className="rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground"
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground"
             >
+              {p === "google" && <GoogleIcon className="size-3" />}
               {providerLabel(p)} connected
             </span>
           ))}
