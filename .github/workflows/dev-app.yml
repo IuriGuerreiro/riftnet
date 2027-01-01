@@ -1,6 +1,7 @@
 name: Dev app
 
-# Riftnet Dev, for the dev server. Downloads only: no release, no update feed.
+# Riftnet Dev, for the dev server. The newest installers replace the old ones on
+# the `dev-app` pre-release. No update feed: new versions are installed by hand.
 on:
   workflow_dispatch:
   push:
@@ -66,3 +67,33 @@ jobs:
             client/release/riftnet-dev-*.exe
             client/release/riftnet-dev-*.AppImage
           if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: dev-app-publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: dev-app
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: riftnet-dev-*
+          merge-multiple: true
+      - name: Update the dev pre-release
+        run: |
+          notes="Test build for the dev server, from commit $GITHUB_SHA. Dev accounts are separate from normal Riftnet accounts. It installs next to the normal app and does not update itself."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload "$TAG" ./*.exe ./*.AppImage --clobber
+            gh release edit "$TAG" --prerelease --notes "$notes"
+          else
+            gh release create "$TAG" ./*.exe ./*.AppImage \
+              --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Riftnet Dev" --notes "$notes"
+          fi
