@@ -124,7 +124,7 @@ Rules enforced in `services/api/src/features/calls/service.rs`:
 
 ### Stream quality
 
-People pick a quality in their settings. It applies to their next share (`client/src/call/streamQuality.ts`):
+People pick a quality in the call or in their settings. Changing it updates the running share (`client/src/call/streamQuality.ts`, `changeQuality` in `client/src/stores/calls.ts`):
 
 | Quality | Bitrate limit | Needs H.264 on the graphics card |
 |---|---|---|
@@ -132,6 +132,8 @@ People pick a quality in their settings. It applies to their next share (`client
 | 1440p, 60 fps | 14 Mbps | yes |
 | 1080p, 120 fps (experimental) | 16 Mbps | yes |
 | 1440p, 120 fps (experimental) | 28 Mbps | yes |
+
+The share keeps running during a change. The Windows app resizes its own capture. Elsewhere Chromium does it, but it can't raise a capture while a clone of its track is live, so the preview and clip clones are replaced first and a clip buffer starts over. If the new quality fails, the share goes back to the previous one.
 
 ### H.264
 

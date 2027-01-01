@@ -9,6 +9,10 @@ export const qualities = {
   "1440p120": { width: 2560, height: 1440, framerate: 120, bitrate: 28_000_000, level: "34" },
 };
 
+export const exceeds = (wanted: Quality, current: Quality) =>
+  qualities[wanted].height > qualities[current].height ||
+  qualities[wanted].framerate > qualities[current].framerate;
+
 export function captureConstraints(quality: Quality): MediaTrackConstraints {
   const { width, height, framerate } = qualities[quality];
   return {

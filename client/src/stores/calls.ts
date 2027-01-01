@@ -14,7 +14,14 @@ import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
 import { startVoiceActivation } from "../call/micActivation";
-import { setCaptureWatched, startNativeCapture, stopNativeCapture } from "../call/nativeCapture";
+import {
+  setCaptureQuality,
+  setCaptureWatched,
+  startNativeCapture,
+  stopClones,
+  stopNativeCapture,
+  usesNativeCapture,
+} from "../call/nativeCapture";
 import type { NetworkTestState } from "../call/networkTest";
 import {
   decodeTagged,
@@ -27,7 +34,7 @@ import {
   type Rect,
   RELIABLE,
 } from "../call/sharePlayWire";
-import { captureConstraints, captureSize } from "../call/streamQuality";
+import { captureConstraints, captureSize, exceeds, type Quality } from "../call/streamQuality";
 import { type HardwareShare, StreamTuner } from "../call/streamTuner";
 import { attachWatch, detachWatch, WATCH } from "../call/streamWatch";
 import { suppressionNotice } from "../call/suppression";
@@ -58,6 +65,7 @@ interface CallsState {
   speaking: bigint[];
   toggleDeafen: () => void;
   sharing: boolean;
+  captureChanges: number;
   remoteScreen: MediaStream | null;
   direct: DirectState;
   networkTest: NetworkTestState;
@@ -103,6 +111,8 @@ let screenIn: MediaStream | null = null;
 let onAir: MediaStream | null = null;
 let watched = true;
 let hardwareShare: HardwareShare | undefined;
+let liveQuality: Quality | null = null;
+let qualityChanges = Promise.resolve();
 let routeGeneration = 0;
 const streamTuner = new StreamTuner();
 const PLAYABLE: Partial<Record<CallH264, Profile[]>> = {
@@ -275,6 +285,7 @@ function releaseScreen() {
     void invoke("display_media_timing", { active: false }).catch(() => {});
   for (const t of screen?.getTracks() ?? []) t.stop();
   hardwareShare = undefined;
+  liveQuality = null;
   screen = onAir = null;
 }
 
@@ -422,6 +433,78 @@ export const useCalls = create<CallsState>((set, get) => {
     await Promise.allSettled([routeMedia(), announceShare(ws, false)]);
   }
 
+  function followQuality() {
+    qualityChanges = qualityChanges
+      .then(changeQuality)
+      .catch((e: unknown) => console.warn("stream quality", e));
+  }
+
+  async function resizeCapture(track: MediaStreamTrack, from: Quality, to: Quality) {
+    if (usesNativeCapture(track) || !exceeds(to, from)) {
+      await setCaptureQuality(track, to);
+      return;
+    }
+    const clips = useClips.getState();
+    if (clips.enabled) clips.disable();
+    stopClones();
+    try {
+      await setCaptureQuality(track, to);
+    } finally {
+      if (clips.enabled) clips.enable(track);
+      set(({ captureChanges }) => ({ captureChanges: captureChanges + 1 }));
+    }
+  }
+
+  async function changeQuality() {
+    const stream = onAir;
+    const track = stream?.getVideoTracks()[0];
+    const from = liveQuality;
+    const quality = useAudioSettings.getState().shareQuality;
+    if (!track || !from || quality === from) return;
+    const live = () => onAir === stream;
+    const keep = (reason: string) => {
+      useAudioSettings.getState().update({ shareQuality: from });
+      set({ audioError: reason });
+    };
+    const previous = hardwareShare;
+    let next: HardwareShare | undefined;
+    if (windowsDesktop || quality !== "1080p60") {
+      const profiles = await cardProfiles(quality);
+      if (!live()) return;
+      const playable = PLAYABLE[get().current?.h264 ?? CallH264.NONE] ?? [];
+      if (!playable.some((p) => profiles.has(p))) {
+        keep(
+          profiles.size
+            ? "Someone in this call can't receive that stream quality."
+            : "Your graphics card can't stream at that quality.",
+        );
+        return;
+      }
+      const failed = () => {
+        if (!live() || hardwareShare !== next) return;
+        hardwareShare = previous;
+        liveQuality = from;
+        keep("That stream quality didn't work, so Riftnet went back to the last one.");
+        void resizeCapture(track, quality, from)
+          .then(routeMedia)
+          .catch((e: unknown) => console.warn("stream quality", e));
+      };
+      next = { quality, profiles, source: previous?.source ?? track.getSettings(), failed };
+    }
+    try {
+      await resizeCapture(track, from, quality);
+    } catch {
+      if (live()) keep("Couldn't change the stream quality.");
+      return;
+    }
+    if (!live()) return;
+    hardwareShare = next;
+    liveQuality = quality;
+    track.contentHint = next ? "motion" : "detail";
+    set({ audioError: null });
+    await routeMedia();
+  }
+
   async function run(fn: () => Promise<void>) {
     try {
       set({ error: null });
@@ -542,9 +625,14 @@ export const useCalls = create<CallsState>((set, get) => {
     }
   }
 
+  useAudioSettings.subscribe((prefs, previous) => {
+    if (prefs.shareQuality !== previous.shareQuality) followQuality();
+  });
+
   return {
     ...idleMedia,
     incoming: null,
+    captureChanges: 0,
     muted: false,
     shortcutStatus: null,
     toggleDeafen: () => {
@@ -751,6 +839,7 @@ export const useCalls = create<CallsState>((set, get) => {
         await announceShare(ws, true, controllable);
         if (screen !== picked || videoSender !== sender) return;
         onAir = picked;
+        liveQuality = quality;
         await routeMedia();
       } catch {
         await stopShare(ws);
@@ -762,6 +851,7 @@ export const useCalls = create<CallsState>((set, get) => {
       }
       if (screen !== picked) return;
       set({ sharing: true });
+      followQuality();
     },
 
     requestControl: (ws, hostId) => sendControl(ws, CallControlAction.REQUEST, hostId),

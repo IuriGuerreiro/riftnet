@@ -79,7 +79,7 @@ pub struct CaptureFrame {
 enum Msg {
     Frame,
     Release(u32),
-    Rate(u32),
+    Rate(u32, Option<u32>),
     Closed,
     Stop,
 }
@@ -148,9 +148,9 @@ pub fn capture_start(target: CaptureTarget, on_frame: OnFrame) -> Result<Capture
 }
 
 #[napi]
-pub fn capture_rate(fps: u32) {
+pub fn capture_rate(fps: u32, max_pixels: Option<u32>) {
     if let Some((tx, _)) = SESSION.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
-        let _ = tx.send(Msg::Rate(fps));
+        let _ = tx.send(Msg::Rate(fps, max_pixels));
     }
 }
 
@@ -498,8 +498,13 @@ impl Capture {
                         slot.busy = false;
                     }
                 }
-                Ok(Msg::Rate(fps)) => {
+                Ok(Msg::Rate(fps, max_pixels)) => {
                     self.set_rate(fps);
+                    if let Some(max) = max_pixels.filter(|max| *max != self.max_pixels) {
+                        self.max_pixels = max;
+                        self.set_output();
+                        dirty = self.latest.is_some();
+                    }
                     due = due.min(Instant::now() + self.period);
                 }
                 Ok(Msg::Closed) => {

@@ -13,10 +13,12 @@ vi.mock("../platform/desktop", () => ({
 }));
 
 import {
+  setCaptureQuality,
   setCaptureWatched,
   slowCopy,
   startNativeCapture,
   stopNativeCapture,
+  usesNativeCapture,
 } from "./nativeCapture";
 
 let open = 0;
@@ -132,4 +134,22 @@ it("applies unwatched rate once capture finishes starting", async () => {
   );
   show(1, 120);
   await starting;
+});
+
+it("changes the running capture without replacing its track", async () => {
+  const { track } = await capture();
+  app.invoke.mockClear();
+  await setCaptureQuality(track, "1440p60");
+  expect(app.invoke).toHaveBeenLastCalledWith("display_media_capture_rate", {
+    fps: 60,
+    maxPixels: 2560 * 1440,
+  });
+  setCaptureWatched(false);
+  setCaptureWatched(true);
+  expect(app.invoke).toHaveBeenLastCalledWith("display_media_capture_rate", { fps: 60 });
+  expect(track.readyState).toBe("live");
+  expect(usesNativeCapture(track)).toBe(true);
+
+  stopNativeCapture();
+  expect(usesNativeCapture(track)).toBe(false);
 });

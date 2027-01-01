@@ -177,8 +177,8 @@ export function screenPicker() {
         return true;
       },
       display_media_capture: (wanted, frame) => startCapture(chosen, wanted, frame),
-      display_media_capture_rate: ({ fps }) => {
-        setCaptureRate(fps);
+      display_media_capture_rate: (wanted) => {
+        setCaptureRate(wanted);
         return null;
       },
       display_media_capture_stop: () => {
