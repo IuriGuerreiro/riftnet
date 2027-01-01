@@ -13,8 +13,13 @@ on:
 permissions:
   contents: read
 
+# The release PR (main -> prod) also runs CI from main. Runs that won't deploy get
+# their own group, or they would cancel a real deploy.
 concurrency:
-  group: dev-server
+  group: >-
+    ${{ (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    && 'dev-server' || format('dev-server-skipped-{0}', github.run_id) }}
   cancel-in-progress: true
 
 env:
