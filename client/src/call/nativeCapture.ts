@@ -1,5 +1,5 @@
 import { invoke, listen, onTexture, type SharedTexture } from "../platform/desktop";
-import { qualities, type Quality } from "./streamQuality";
+import { captureConstraints, qualities, type Quality } from "./streamQuality";
 
 const FIRST_FRAME_MS = 2_000;
 const UNWATCHED_FPS = 30;
@@ -25,6 +25,7 @@ interface SlowCopy {
 let stopCurrent: (() => void) | null = null;
 let currentTrack: MediaStreamTrack | null = null;
 let copies: SlowCopy[] = [];
+let clones: MediaStreamTrack[] = [];
 let fullRate = 0;
 let rate = 0;
 let captureActive = false;
@@ -39,6 +40,7 @@ export function slowCopy(source: MediaStreamTrack, fps: number): MediaStreamTrac
   if (source !== currentTrack || typeof MediaStreamTrackGenerator !== "function") {
     const track = source.clone();
     void track.applyConstraints({ frameRate: { max: fps } }).catch(() => {});
+    clones = [...clones.filter((t) => t.readyState === "live"), track];
     return track;
   }
   const track = new MediaStreamTrackGenerator({ kind: "video" });
@@ -63,6 +65,25 @@ export function setCaptureWatched(watched: boolean) {
   if (!captureActive || fps === rate) return;
   rate = fps;
   void invoke("display_media_capture_rate", { fps }).catch(() => {});
+}
+
+export const usesNativeCapture = (track: MediaStreamTrack) =>
+  track === currentTrack && captureActive;
+
+export function stopClones() {
+  for (const track of clones) track.stop();
+  clones = [];
+}
+
+export async function setCaptureQuality(track: MediaStreamTrack, quality: Quality) {
+  if (!usesNativeCapture(track)) {
+    await track.applyConstraints(captureConstraints(quality));
+    return;
+  }
+  const { framerate, width, height } = qualities[quality];
+  fullRate = framerate;
+  rate = desiredWatched ? fullRate : Math.min(fullRate, UNWATCHED_FPS);
+  await invoke("display_media_capture_rate", { fps: rate, maxPixels: width * height });
 }
 
 // WARN: Chromium's own capture caps the frame rate; a null result keeps that capture as the fallback.

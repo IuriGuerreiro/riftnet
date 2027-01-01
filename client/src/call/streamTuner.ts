@@ -46,7 +46,8 @@ export class StreamTuner {
   }
 
   begin(sender: RTCRtpSender, track: MediaStreamTrack, hardware?: HardwareShare) {
-    if (this.sender === sender && this.track === track) return this.applying;
+    const same = this.sender === sender && this.track === track;
+    if (same && this.hardware === hardware) return this.applying;
     const previousSize = this.track === track ? this.picker.size : 0;
     if (this.lastTrack !== track) this.cardFailed = false;
     this.lastTrack = track;
@@ -54,10 +55,10 @@ export class StreamTuner {
     this.stop();
     this.sender = sender;
     this.track = track;
-    this.format = "";
+    if (!same) this.format = "";
     this.hardware = hardware;
     this.picker = new SizePicker(hardware?.quality);
-    this.picker.size = previousSize;
+    this.picker.size = Math.min(previousSize, this.picker.full);
     this.follow(sender, track);
     return this.apply();
   }

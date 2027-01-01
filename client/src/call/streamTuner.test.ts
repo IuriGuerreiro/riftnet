@@ -204,4 +204,33 @@ describe("StreamTuner", () => {
     expect(used).toEqual(["video/H264", "video/VP8", "video/H264"]);
     tuner.stop();
   });
+
+  it("moves a running stream to a new quality", async () => {
+    const { sender } = cardSender();
+    const sent: RTCRtpEncodingParameters[] = [];
+    const set = sender.setParameters.bind(sender);
+    sender.setParameters = (p) => {
+      sent.push({ ...p.encodings[0] });
+      return set(p);
+    };
+    const tuner = new StreamTuner();
+    tuner.allow(["high"]);
+    const screen = track();
+    const share = (quality: "1080p60" | "1440p120") => ({
+      quality,
+      profiles: new Set(["high"] as const),
+      failed: vi.fn(),
+    });
+    const before = share("1080p60");
+    void tuner.begin(sender, screen, before);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sent.at(-1)).toMatchObject({ maxBitrate: 8e6, maxFramerate: 60 });
+    const after = share("1440p120");
+    void tuner.begin(sender, screen, after);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(sent.at(-1)).toMatchObject({ maxBitrate: 28e6, maxFramerate: 120 });
+    expect(before.failed).not.toHaveBeenCalled();
+    expect(after.failed).not.toHaveBeenCalled();
+    tuner.stop();
+  });
 });

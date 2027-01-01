@@ -486,7 +486,7 @@ export function VoiceSettings() {
             ))}
           </select>
           <span className="block text-xs text-muted-foreground">
-            Applies to your next share. Up to {qualities[shareQuality].bitrate / 1e6} Mbps,
+            You can change this while sharing. Up to {qualities[shareQuality].bitrate / 1e6} Mbps,
             depending on your display, graphics card and connection. Settings above 1080p · 60 FPS
             need a strong graphics card.
           </span>

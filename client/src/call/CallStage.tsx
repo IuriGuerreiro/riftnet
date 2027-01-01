@@ -15,6 +15,7 @@ import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 
 
 import type { WsClient } from "@/api/ws";
 import { Button } from "@/components/ui/button";
+import { ContextMenu, ContextMenuContent, ContextMenuTrigger } from "@/components/ui/context-menu";
 import { useNameFor } from "@/features/session/useRealtime";
 import { useOpenPlace } from "@/features/shell/useOpen";
 import { cn } from "@/lib/utils";
@@ -31,6 +32,7 @@ import { slowCopy } from "./nativeCapture";
 import { ParticipantTile } from "./ParticipantTile";
 import { PeerButton } from "./PeerToPeer";
 import { ControlButton as ShareControl } from "./SharePlay";
+import { StreamQualityButton, StreamQualityItems } from "./StreamQualityMenu";
 import { showStream } from "./streamWatch";
 import { useCallInfo } from "./useCallInfo";
 import { isWeak, latency, useCallStats } from "./useCallStats";
@@ -179,6 +181,7 @@ function ScreenTile({ ws }: { ws: WsClient | null }) {
 function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }) {
   const sharing = useCalls((s) => s.sharing);
   const current = useCalls((s) => s.current);
+  const captureChanges = useCalls((s) => s.captureChanges);
   const toggleLaser = useCalls((s) => s.toggleLaser);
   const nameFor = useNameFor();
   const ref = useRef<HTMLVideoElement>(null);
@@ -194,18 +197,25 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
       video.srcObject = null;
       track.stop();
     };
-  }, [sharing]);
+  }, [sharing, captureChanges]);
   useLaserPointer(ref, me, sharing && laser);
   return (
     <div className="@container relative h-full w-full overflow-hidden rounded-2xl bg-black ring-1 ring-white/10">
-      <video
-        ref={ref}
-        autoPlay
-        playsInline
-        muted
-        aria-label="Your shared screen"
-        className={cn("absolute inset-0 size-full object-contain", laser && "cursor-crosshair")}
-      />
+      <ContextMenu>
+        <ContextMenuTrigger asChild>
+          <video
+            ref={ref}
+            autoPlay
+            playsInline
+            muted
+            aria-label="Your shared screen"
+            className={cn("absolute inset-0 size-full object-contain", laser && "cursor-crosshair")}
+          />
+        </ContextMenuTrigger>
+        <ContextMenuContent className="w-52">
+          <StreamQualityItems kind="context" />
+        </ContextMenuContent>
+      </ContextMenu>
       <LaserDots video={ref} hostId={me} nameFor={nameFor} me={me} />
       <span className="pointer-events-none absolute top-2 left-2 flex items-center gap-1 rounded bg-danger-fill px-1.5 py-0.5 text-[10px] font-bold text-white">
         <Radio className="size-3" /> LIVE
@@ -227,6 +237,7 @@ function MyShareTile({ ws, onStop }: { ws: WsClient | null; onStop: () => void }
             {laser ? "Pointers on" : "Pointers off"}
           </span>
         </button>
+        <StreamQualityButton />
         <button
           type="button"
           onClick={onStop}

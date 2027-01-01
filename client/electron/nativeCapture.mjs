@@ -47,8 +47,9 @@ function send(native, frame, texture) {
     .finally(() => imported.release());
 }
 
-export function setCaptureRate(fps) {
-  if (process.platform === "win32") loadNative()?.captureRate(Number(fps) || 60);
+export function setCaptureRate({ fps, maxPixels }) {
+  if (process.platform === "win32")
+    loadNative()?.captureRate(Number(fps) || 60, Number(maxPixels) || undefined);
 }
 
 export async function startCapture(source, { fps, maxPixels }, frame) {

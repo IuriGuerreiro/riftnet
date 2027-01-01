@@ -59,7 +59,7 @@ export class SizePicker {
   private holdUntil = 0;
   private strugglingSince: number | null = null;
 
-  private readonly full: number;
+  readonly full: number;
   private readonly rate: number;
 
   constructor(quality: Quality = "1080p60") {
