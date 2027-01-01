@@ -35,6 +35,7 @@ services:
     depends_on:
       redis: { condition: service_started }
       nats: { condition: service_started }
+      secrets-init: { condition: service_completed_successfully }
 
   postgres:
     <<: *yield
@@ -58,14 +59,14 @@ services:
     <<: *yield
     mem_limit: 320m
 
-  # Catches every email. Nothing is really sent. Inbox on the tailnet only.
+  # Catches every email. Nothing is really sent. Read them through SSH.
   mailpit:
     <<: *yield
     restart: unless-stopped
     mem_limit: 64m
     image: axllent/mailpit:v1.27
     environment: { MP_MAX_MESSAGES: 200 }
-    ports: ["${TAILSCALE_IP}:17225:8025"]
+    ports: ["127.0.0.1:17225:8025"]
     networks: [data, nats]
 
   media:

@@ -345,9 +345,10 @@ A second copy of the stack for testing. It runs on the VPS next to production, w
 | `dev-app.<domain>` | web app |
 | `dev-api.<domain>` | API |
 | `dev-files.<domain>` | file downloads |
-| `http://<VPS Tailscale name>:17225` | every email it would have sent (tailnet only) |
 
 Calls use UDP port 17110 on the VPS's public address.
+
+It sends no real emails. To read them, run `ssh -N -L 17225:127.0.0.1:17225 root@<VPS>` and open `http://localhost:17225`.
 
 ### How it deploys
 
