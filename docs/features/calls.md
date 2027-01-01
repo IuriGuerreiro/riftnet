@@ -23,7 +23,7 @@ Current limits:
 
 ## Stream quality
 
-In a call, open the arrow next to the share button, or right-click the button or your own stream. You can change the resolution and frame rate while you share. The same choice is in **Settings → Voice and audio → Screen sharing**, and it applies to server and peer-to-peer calls.
+In a call, open the arrow next to the share button, or right-click the button or your own stream. You can change the resolution and frame rate while you share. Riftnet's own screen picker in the desktop app has the same button, so you can also choose before you start. The same choice is in **Settings → Voice and audio → Screen sharing**, and it applies to server and peer-to-peer calls.
 
 | Resolution | 60 FPS | 120 FPS |
 | --- | --- | --- |

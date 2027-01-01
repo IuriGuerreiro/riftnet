@@ -757,12 +757,11 @@ export const useCalls = create<CallsState>((set, get) => {
       }
       if (screen) return;
       picking = true;
-      const quality = useAudioSettings.getState().shareQuality;
-      const requireGpu = windowsDesktop || quality !== "1080p60";
+      const requested = useAudioSettings.getState().shareQuality;
       let picked: MediaStream;
       try {
         picked = await navigator.mediaDevices.getDisplayMedia({
-          video: captureConstraints(quality),
+          video: captureConstraints(requested),
           audio: Boolean(screenAudioSender && useAudioSettings.getState().shareAudio),
         });
       } catch {
@@ -781,6 +780,19 @@ export const useCalls = create<CallsState>((set, get) => {
       };
       track.onended = ended;
       const { displaySurface } = track.getSettings();
+      const quality = useAudioSettings.getState().shareQuality;
+      const requireGpu = windowsDesktop || quality !== "1080p60";
+      if (quality !== requested) {
+        try {
+          await setCaptureQuality(track, quality);
+        } catch {
+          if (screen !== picked) return;
+          releaseScreen();
+          set({ audioError: "Couldn't share at that stream quality. Try another one." });
+          return;
+        }
+        if (screen !== picked || videoSender !== sender) return;
+      }
       let nativeSize: { width: number; height: number } | undefined;
       if (windowsDesktop) {
         const native = await startNativeCapture(quality, ended);
