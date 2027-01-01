@@ -141,7 +141,7 @@ To check it, join a call from two sessions, start a video, then pause, seek, and
 ## Pointing and zooming on a shared screen
 
 - **Zoom (local to you):** Zoom from 1x to 8x using the mouse wheel, trackpad/touch pinch, or zoom buttons. Double-click to zoom in or reset.
-- **Laser pointer (visible to everyone):** When the host leaves **Pointers on**, holding the left mouse button or one finger draws a live laser dot on the screen. While pointers are on, pan with middle-button drag or two-finger drag; adding a second finger stops the dot and starts pinch zoom.
+- **Laser pointer (visible to everyone):** When the host leaves **Pointers on**, holding the left mouse button or one finger draws a live laser dot with a short fading trail on the screen, in your profile accent color if you set one. While pointers are on, pan with middle-button drag or two-finger drag; adding a second finger stops the dot and starts pinch zoom.
 - When the host turns pointers off, left-drag and one-finger drag pan again. Both zoom and pointers turn off automatically while you control the host through Share Play.
 
 ## Verify a call locally

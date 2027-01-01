@@ -62,9 +62,12 @@ export function LaserDots({
           </filter>
         </defs>
         {mine.map((d) => {
-          const tail = trails.current.get(d.sender);
+          const past = trails.current.get(d.sender);
           const alpha = opacity(d, now);
-          if (!tail || tail.length < 2 || alpha <= 0) return null;
+          const last = past?.at(-1);
+          if (!past || !last || alpha <= 0) return null;
+          const moved = last.x !== d.x || last.y !== d.y;
+          const tail = moved ? [...past, { x: d.x, y: d.y, t: now }] : past;
           const color = colorOf(d.sender);
           const segments = tail.slice(1).flatMap((p, i) => {
             const prev = tail[i];
