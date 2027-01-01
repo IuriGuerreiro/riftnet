@@ -2,7 +2,7 @@
 
 React Native app for Android, built with Expo development builds. Expo Go does not work because the app uses native modules.
 
-**Status:** the app shell and email login work. Messages, servers and calls still show sample data from `src/sample/`. Google login is not on the phone yet: the API only redirects to the web app or a desktop loopback address.
+**Status:** the app shell, email and Google login, and [push notifications](../docs/features/notifications.md#android-push) work. Messages, servers and calls still show sample data from `src/sample/`.
 
 ## Set up
 
@@ -35,6 +35,7 @@ Release builds only allow HTTPS. CI builds a test APK only on `prod`, and **Rele
 | --- | --- |
 | `src/navigation/` | Root stack: login screens when logged out, the app when logged in |
 | `src/api/` | API calls. The session is kept in the Android Keystore through `expo-secure-store` |
+| `src/notifications/` | Push registration, the settings it needs, and clearing notifications you already read |
 | `src/shell/` | The main view: server rail, messages, channels and user card |
 | `src/screens/` | One file per screen |
 | `src/components/` | Shared pieces such as avatars, buttons and banners |

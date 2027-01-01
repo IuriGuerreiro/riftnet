@@ -1,0 +1,106 @@
+name: Dev server
+
+# main -> dev server. Publishes images; the VPS looks for them every minute and
+# deploys them itself, so this workflow holds no access to the server.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: [main]
+  # Put any branch on the dev server. The next push to main replaces it.
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# The release PR (main -> prod) also runs CI from main. Runs that won't deploy get
+# their own group, or they would cancel a real deploy.
+concurrency:
+  group: >-
+    ${{ (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+    && 'dev-server' || format('dev-server-skipped-{0}', github.run_id) }}
+  cancel-in-progress: true
+
+env:
+  REVISION: ${{ github.event.workflow_run.head_sha || github.sha }}
+
+jobs:
+  deploy:
+    # A fork's pull request can also come from a branch named main: only trust pushes.
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.REVISION }}
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: API image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/prod/rust.Dockerfile
+          build-args: BIN=api
+          platforms: linux/amd64
+          provenance: false
+          tags: ghcr.io/iuriguerreiro/riftnet-dev-api:${{ env.REVISION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+          push: true
+      - name: Media image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/prod/rust.Dockerfile
+          build-args: BIN=media
+          platforms: linux/amd64
+          provenance: false
+          tags: ghcr.io/iuriguerreiro/riftnet-dev-media:${{ env.REVISION }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+          push: true
+      # Last, because its `dev` tag is what the server looks at.
+      - name: Web image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: infra/prod/web.Dockerfile
+          build-args: |
+            VITE_API_HTTP=https://dev-api.riftnet.app
+            VITE_API_WS=wss://dev-api.riftnet.app/ws
+            REVISION=${{ env.REVISION }}
+          platforms: linux/amd64
+          provenance: false
+          tags: |
+            ghcr.io/iuriguerreiro/riftnet-dev-web:${{ env.REVISION }}
+            ghcr.io/iuriguerreiro/riftnet-dev-web:dev
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ env.REVISION }}
+          push: true
+      - name: Wait until the dev server runs it
+        run: |
+          for _ in {1..60}; do
+            if [[ "$(curl -s --max-time 10 https://dev-app.riftnet.app/revision.txt)" == "$REVISION" ]] &&
+              [[ "$(curl -s --max-time 10 https://dev-api.riftnet.app/health)" == ok ]]; then
+              echo "::notice::https://dev-app.riftnet.app runs $REVISION"
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::The dev server didn't switch to $REVISION. On the VPS: journalctl -u riftnet-dev-update"
+          exit 1

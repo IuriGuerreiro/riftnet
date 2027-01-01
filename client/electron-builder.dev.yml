@@ -1,0 +1,15 @@
+# Riftnet Dev: talks to the dev server and installs next to the normal app.
+extends: electron-builder.yml
+appId: app.riftnet.desktop.dev
+productName: Riftnet Dev
+executableName: riftnet-dev
+extraMetadata:
+  name: riftnet-dev
+  productName: Riftnet Dev
+nsis:
+  artifactName: riftnet-dev-windows-x64-setup.exe
+  menuCategory: Riftnet Dev
+  shortcutName: Riftnet Dev
+  uninstallDisplayName: Riftnet Dev
+appImage:
+  artifactName: riftnet-dev-linux-x86_64.AppImage

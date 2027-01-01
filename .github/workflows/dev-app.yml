@@ -1,0 +1,99 @@
+name: Dev app
+
+# Riftnet Dev, for the dev server. The newest installers replace the old ones on
+# the `dev-app` pre-release. No update feed: new versions are installed by hand.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - client/**
+      - libs/client-shared/**
+      - libs/share-play/**
+      - proto/**
+      - pnpm-lock.yaml
+      - .github/workflows/dev-app.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dev-app-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2025
+            platform: win
+          - runner: ubuntu-24.04
+            platform: linux
+    env:
+      CARGO_TARGET_DIR: ${{ github.workspace }}/target
+      VITE_API_HTTP: https://dev-api.riftnet.app
+      VITE_API_WS: wss://dev-api.riftnet.app/ws
+      VITE_WEB_URL: https://dev-app.riftnet.app
+      VITE_DESKTOP_UPDATES: "0"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: pnpm install --frozen-lockfile
+      - name: Build the app, native addon and main process
+        shell: bash
+        run: |
+          pnpm --filter client build
+          node client/native/build.mjs --release
+          node client/electron/build.mjs
+      - name: Package the installer
+        shell: bash
+        run: pnpm --filter client exec electron-builder --config electron-builder.dev.yml --${{ matrix.platform }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftnet-dev-${{ matrix.platform }}
+          path: |
+            client/release/riftnet-dev-*.exe
+            client/release/riftnet-dev-*.AppImage
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    concurrency:
+      group: dev-app-publish
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: dev-app
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: riftnet-dev-*
+          merge-multiple: true
+      - name: Update the dev pre-release
+        run: |
+          notes="Test build for the dev server, from commit $GITHUB_SHA. Dev accounts are separate from normal Riftnet accounts. It installs next to the normal app and does not update itself."
+          if gh release view "$TAG" > /dev/null 2>&1; then
+            gh api --method PATCH "repos/$GH_REPO/git/refs/tags/$TAG" -f sha="$GITHUB_SHA" -F force=true > /dev/null
+            gh release upload "$TAG" ./*.exe ./*.AppImage --clobber
+            gh release edit "$TAG" --prerelease --notes "$notes"
+          else
+            gh release create "$TAG" ./*.exe ./*.AppImage \
+              --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Riftnet Dev" --notes "$notes"
+          fi

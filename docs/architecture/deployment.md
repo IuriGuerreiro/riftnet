@@ -2,41 +2,41 @@
 
 ## In plain terms
 
-Production runs across two machines plus Cloudflare:
+Production runs on one VPS plus Cloudflare:
 
-- **Main server (at home):** Runs the web app, API, databases (Postgres, ScyllaDB, Redis), NATS, and MinIO inside Docker. It opens no public ports; traffic enters through a Cloudflare Tunnel.
-- **Media VPS:** Runs the Rust voice/screen-share server (`services/media`) with one public UDP port, connected privately to the main server's NATS over Tailscale.
+- **App stack:** The web app, API, databases (Postgres, ScyllaDB, Redis), NATS, and MinIO run inside Docker. It opens no public ports; traffic enters through a Cloudflare Tunnel.
+- **Media server:** The Rust voice/screen-share server (`services/media`) runs on the same VPS with one public UDP port. It is a separate Compose project, so it can move to its own machine later.
 - **Marketing site (`riftnet.app`):** Static site deployed automatically on Cloudflare Workers.
 - **Desktop installers:** Built by GitHub Actions for Windows (NSIS) and Linux (AppImage), signed with an Ed25519 key for auto-updates.
 
 ## Machine layout
 
-Two machines:
+One VPS (2 cores, 4 GB RAM, 4 GB swap), shared with a few unrelated apps:
 
-| Machine | Runs | Compose project |
-|---|---|---|
-| **Server** (main box, at home) | web, api, postgres, scylla, redis, nats, minio, cloudflared | `discord2-prod` |
-| **VPS** | media (voice/video SFU) | `discord2-media` |
+| Compose project | Runs |
+|---|---|
+| `discord2-prod` | web, api, postgres, scylla, redis, nats, minio, cloudflared |
+| `discord2-media` | media (voice/video SFU) |
+
+Each service in `discord2-prod` has a `mem_limit`, so Riftnet cannot starve the other apps. Scylla also needs `--reserve-memory`: by default it keeps 1.5 GB free for the system and refuses to start under the limit.
 
 The Compose projects keep the old `discord2-*` names. Renaming them would start
 a second, empty stack.
 
-- The server opens **no public ports**. Cloudflare Tunnel is the only way in.
-- The VPS opens **one public UDP port** for voice/video, because Cloudflare
+- The app stack opens **no public ports**. Cloudflare Tunnel is the only way in.
+- Media opens **one public UDP port** for voice/video, because Cloudflare
   Tunnel can't carry UDP.
-- The VPS talks to NATS on the server over **Tailscale** (private VPN).
-  NATS is published only on the server's Tailscale IP.
+- Media reaches NATS on the VPS's own **Tailscale** IP (private VPN), the only
+  place NATS is published.
 
 ```mermaid
 flowchart LR
     U[Browser / desktop app] -- HTTPS + WSS --> CF[Cloudflare]
     CF -- tunnel --> CFD[cloudflared]
-    subgraph Server
-      CFD --> WEB[web] & API[api] & MINIO[minio]
-      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
-    end
     subgraph VPS
+      CFD --> WEB[web] & API[api] & MINIO[minio]
       MEDIA[media SFU]
+      API --> PG[(postgres)] & SC[(scylla)] & RD[(redis)] & NATS[nats]
     end
     MEDIA -- Tailscale --> NATS
     U -- UDP --> MEDIA
@@ -100,7 +100,9 @@ docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
 First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
-Nightly backups: cron `infra/prod/backup.sh`.
+Nightly backups: cron `infra/prod/backup.sh`. It saves accounts, messages, files and the signing key into `infra/prod/backups`, and keeps 14 days. Copy that folder to another machine, or a lost VPS takes the backups with it.
+
+Phone notifications need `FCM_SERVICE_ACCOUNT` in `.env`. See [Set up FCM](../features/notifications.md#set-up-fcm).
 
 ## 4. VPS (media)
 
@@ -146,14 +148,16 @@ The installer has no Windows code signing yet, so SmartScreen warns on install.
 
 1. Bump `version` in `client/package.json` for each release. Promote the commit to `prod`.
 2. Run **Release app** from `prod`. The workflow refuses any other branch. Select `create_draft` and enter the release notes to show in the app. Leave `create_draft` clear to only build workflow artifacts.
-3. Check the draft has `riftnet-android-arm64.apk`, `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for both desktop files (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
+3. Check the draft has `riftnet-windows-x64-setup.exe` (+ `.blockmap`), `riftnet-linux-x86_64.AppImage`, a `.sig` file for both desktop files (updates fail without it), `latest.yml` and `latest-linux.yml`. Publish it as the latest stable release.
 4. Installed apps find later releases with **Check for updates**.
+
+Two older builds can't update themselves: v0.0.2 and earlier (the Tauri app), and nightlies from before 15 December 2026 (signed with the old update key). Those users must download and run the new installer once. Say so in the first release notes.
 
 On Linux, the AppImage needs FUSE 2. Ubuntu 22.04+ users install it with `sudo apt install libfuse2t64` (or `libfuse2` on older releases).
 
 ### Android APK
 
-**Release app** also builds the Android app and adds `riftnet-android-arm64.apk` to the draft. The version comes from `client/package.json`, and `mobile/app.config.js` turns it into Android's `versionCode`, so the same version bump covers both apps. It supports 64-bit ARM phones only. There is no in-app updater: users install each new APK by hand.
+The Android app still shows sample messages, servers and calls, so **Release app** leaves it out by default. Select `include_android` to build it, sign it and add `riftnet-android-arm64.apk` to the draft. The version comes from `client/package.json`, and `mobile/app.config.js` turns it into Android's `versionCode`, so the same version bump covers both apps. It supports 64-bit ARM phones only. There is no in-app updater: users install each new APK by hand.
 
 - **Signing:** the `desktop-release` environment holds `ANDROID_KEYSTORE` (base64 PKCS12, key alias `riftnet`) and `ANDROID_KEYSTORE_PASSWORD`. Keep an offline backup of both. Without them, installed apps can never be updated.
 - **Pushes to `prod`:** the **Android** workflow builds the app when mobile code changes and attaches `android-test-apk`. That build uses the public debug key, so uninstall it before installing a release.
@@ -269,23 +273,23 @@ a later release. API images built before this pipeline refuse to start after a n
 migration, so ship no migration in the first automated deploy.
 
 A changed Compose file or `.env` is not deployed by CI. Run the setup script again, then
-`sudo /opt/adept-deploy/deploy.sh apply`. The workflow warns when the installed files are old.
+`sudo /opt/adept-deploy-api/deploy.sh apply`. The workflow warns when the installed files are old.
 
 ### Set up automatic deploys (once)
 
-1. **Server**. Use a checkout of this version and the live `.env`:
+1. **App stack**. Use a checkout of this version and the live `.env`:
 
    ```sh
    sudo infra/prod/setup-deploy.sh api /path/to/live/infra/prod/.env
    sudo infra/prod/setup-deploy.sh web /path/to/live/infra/prod/.env
    ```
 
-   Web installs into `/opt/adept-deploy-web`, so the API setup is untouched.
+   Each service gets its own folder: `/opt/adept-deploy-api`, `/opt/adept-deploy-web`, and `/opt/adept-deploy` for media.
 
    The script also sets `ip_nonlocal_bind`, so NATS can start before Tailscale
    after a reboot. `.env` is used where it is. Keep that folder.
 
-2. **VPS**. From the server checkout, then on the VPS:
+2. **Media**. From a checkout, then on the VPS:
 
    ```sh
    tar c infra/prod/setup-deploy.sh infra/prod/deploy.sh infra/prod/media/compose.yml infra/prod/media/compose.deploy.yml |
@@ -293,8 +297,8 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
    ssh root@<vps> /root/adept-setup/infra/prod/setup-deploy.sh media /opt/discord2/infra/prod/media/.env
    ```
 
-   Each script creates the `adept-deploy` user. Its only sudo right is running
-   `/opt/adept-deploy/deploy.sh` without arguments.
+   Each script creates the `adept-deploy` user. It may only run that
+   service's `deploy.sh` with sudo, without arguments.
 
 3. **Tailscale policy**. Merge these in, keep the existing rules and `tests`:
 
@@ -319,7 +323,7 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
    |---|---|
    | `PROD_TAILSCALE_CLIENT_ID` | from the credential |
    | `PROD_TAILSCALE_AUDIENCE` | from the credential |
-   | `PROD_API_DEPLOY_HOST` | server's Tailscale name |
+   | `PROD_API_DEPLOY_HOST` | VPS's Tailscale name |
    | `PROD_MEDIA_DEPLOY_HOST` | VPS's Tailscale name or IP |
 
 ### Roll back by hand
@@ -327,9 +331,55 @@ A changed Compose file or `.env` is not deployed by CI. Run the setup script aga
 On the machine. The next push to `prod` deploys the new version again.
 
 ```sh
-sudo /opt/adept-deploy/deploy.sh rollback
-sudo cat /opt/adept-deploy/last-deploy.log     # what the last run did
+cd /opt/adept-deploy-api        # or adept-deploy-web, or adept-deploy for media
+sudo ./deploy.sh rollback
+sudo cat last-deploy.log        # what the last run did
 ```
+
+## Dev server
+
+A second copy of the stack for testing. It runs on the VPS next to production, with its own data and passwords. Every container has a low memory cap and low priority, so production comes first.
+
+| Address | What |
+|---|---|
+| `dev-app.<domain>` | web app |
+| `dev-api.<domain>` | API |
+| `dev-files.<domain>` | file downloads |
+
+Calls use UDP port 17110 on the VPS's public address.
+
+It sends no real emails. To read them, run `ssh -N -L 17225:127.0.0.1:17225 root@<VPS>` and open `http://localhost:17225`.
+
+### How it deploys
+
+1. A push to `main` passes **CI**.
+2. The **Dev server** workflow builds the images and publishes them as `riftnet-dev-api`, `-media` and `-web`.
+3. `riftnet-dev-update.timer` on the VPS looks for new images every minute and starts them. If they aren't healthy, it goes back to the last good version. Database changes are not undone.
+4. The workflow waits until `dev-app.<domain>/revision.txt` shows the new commit, so a green run means it is live.
+
+The VPS fetches the images itself, so GitHub has no access to the dev server. The packages must stay public.
+
+To test a branch before it merges, run **Actions → Dev server** on it. An older branch may not start on a newer database.
+
+### Desktop and phone apps
+
+- Desktop: **Dev app** builds **Riftnet Dev** when client code on `main` changes, or by hand. The newest installers are always on the [`dev-app` pre-release](https://github.com/IuriGuerreiro/riftnet/releases/tag/dev-app). It installs next to the normal app, keeps its own login, and doesn't update itself.
+- Phone: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
+
+### On the VPS
+
+Everything is in `/opt/riftnet-dev`. Run as root:
+
+```sh
+/opt/riftnet-dev/update.sh compose ps
+/opt/riftnet-dev/update.sh compose logs -f api
+/opt/riftnet-dev/update.sh compose down -v   # delete all dev data
+journalctl -u riftnet-dev-update             # what each deploy did
+```
+
+After `down -v`, delete `/opt/riftnet-dev/good` and the timer starts it again, empty.
+
+Changes to `infra/dev` or `infra/prod/compose.yml` don't deploy on their own. Copy `infra` to the VPS and run `infra/dev/install.sh`. The first time, also create `.env` from `infra/dev/.env.example` and put the tunnel's `config.yml` and key in `/opt/riftnet-dev/cloudflared`.
 
 ## Troubleshooting
 

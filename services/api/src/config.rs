@@ -1,7 +1,10 @@
 use std::net::SocketAddr;
 use std::path::PathBuf;
 
+use anyhow::Context;
 use axum::http::HeaderName;
+
+use crate::features::push::fcm::ServiceAccount;
 
 pub struct Config {
     pub env: String,
@@ -31,6 +34,7 @@ pub struct Config {
     pub mail_from: String,
     pub api_public_url: String,
     pub google: Option<OAuthClient>,
+    pub fcm: Option<ServiceAccount>,
 }
 
 #[derive(Clone)]
@@ -62,6 +66,12 @@ impl Config {
         );
 
         let env = env_or("APP_ENV", "development");
+        let fcm = std::env::var("FCM_SERVICE_ACCOUNT")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .map(|value| ServiceAccount::from_base64(&value))
+            .transpose()
+            .context("FCM_SERVICE_ACCOUNT must be the base64 of the service account JSON")?;
         let smtp_url = std::env::var("SMTP_URL").ok().filter(|s| !s.is_empty());
 
         Ok(Self {
@@ -69,6 +79,7 @@ impl Config {
             mail_from: env_or("MAIL_FROM", "Riftnet <no-reply@localhost>"),
             api_public_url: env_or("API_PUBLIC_URL", "http://127.0.0.1:7100"),
             google: oauth_client("GOOGLE"),
+            fcm,
             env,
             addr: env_or("API_ADDR", "127.0.0.1:7100").parse()?,
             database_url: env_or("DATABASE_URL", "postgres://app:app@127.0.0.1:55432/app"),

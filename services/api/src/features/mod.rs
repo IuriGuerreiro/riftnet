@@ -9,6 +9,7 @@ pub mod gateway;
 pub mod health;
 pub mod messages;
 pub mod presence;
+pub mod push;
 pub mod safety;
 pub mod servers;
 pub mod settings;

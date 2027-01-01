@@ -92,6 +92,18 @@ pub struct OAuthExchangeRequest {
     pub device: NewDevice,
 }
 
+#[derive(Serialize)]
+pub struct OAuthNonceDto {
+    pub client_id: String,
+    pub nonce: String,
+}
+
+#[derive(Deserialize)]
+pub struct OAuthTokenRequest {
+    pub id_token: String,
+    pub device: NewDevice,
+}
+
 #[derive(Deserialize)]
 pub struct RefreshRequest {
     pub refresh_token: String,

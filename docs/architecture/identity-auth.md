@@ -56,6 +56,8 @@ flowchart LR
 | `DELETE` | `/auth/sessions` | access token | Sign out all other devices |
 | `DELETE` | `/auth/sessions/{id}` | access token | Sign out one device (`404` if not yours) |
 | `GET` | `/auth/oauth/providers` | none | Enabled providers, e.g. `["google"]` |
+| `POST` | `/auth/oauth/google/nonce` | none | Android: one-time nonce and the client ID |
+| `POST` | `/auth/oauth/google/token` | none | Android: swap a Google ID token for a session |
 | `GET` | `/auth/oauth/{provider}/start` | none | `?redirect_uri&code_challenge` -> 302 to the provider |
 | `GET` | `/auth/oauth/{provider}/callback` | none | Provider returns here -> 302 to `redirect_uri?code=` (or `?error=`) |
 | `POST` | `/auth/oauth/exchange` | none | `{code, code_verifier, device}` -> session |
@@ -84,10 +86,11 @@ payload: { sub: user_id, did: device_id, iat, exp (+15 min), iss: "api" }
 3. The api redirects to `redirect_uri?code=<one-time login code>`. The app swaps it at `POST /auth/oauth/exchange` with its verifier.
 
 - **redirect_uri:** `http://127.0.0.1:<port>/callback` for desktop (Electron main listens for one request, RFC 8252, `client/electron/oauth.mjs`), or `<origin>/auth/callback` for an http(s) origin in `CORS_ORIGINS`.
+- **Android** uses the phone's own account picker instead of a browser (`mobile/modules/google-login`). The app gets a one-time nonce and the client ID from `POST /auth/oauth/google/nonce`, asks Android for an ID token, and sends it to `POST /auth/oauth/google/token`. The api checks Google's signature, issuer, audience, expiry and the nonce, which works once. Accounts then follow the same rules as below.
 - States live 10 min, login codes 2 min; both stored hashed, single use. A leaked login code is useless without the app's verifier.
-- **Accounts:** a known `(provider, subject)` logs in. Otherwise Google's email must be verified. A new email creates an account (verified, no password). An existing email links only if our copy is verified too, else `account_exists`: this blocks someone who pre-registered a victim's email.
+- **Accounts:** a known `(provider, subject)` logs in. Otherwise Google's email must be verified. A new email creates an account (verified, no password). An existing email links only if our copy is verified too, else `account_exists`: this blocks someone who pre-registered a victim's email. It must also be a mailbox Google hosts (`@gmail.com` or a Workspace `hd` claim), else `use_password`: for other addresses Google may have checked the owner years ago.
 - Accounts without a password can set one in Settings -> Account, or via forgot password.
-- **Setup:** Google Cloud OAuth client (Web application), redirect URI `<API_PUBLIC_URL>/auth/oauth/google/callback` (prod: `https://api.riftnet.app/auth/oauth/google/callback`). Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; unset hides the button. No JavaScript origins needed.
+- **Setup:** Google Cloud OAuth client (Web application), redirect URI `<API_PUBLIC_URL>/auth/oauth/google/callback` (prod: `https://api.riftnet.app/auth/oauth/google/callback`). Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`; unset hides the button. No JavaScript origins needed. The Android picker also needs an **Android** OAuth client in the same Google Cloud project for each signing key: package `app.riftnet.mobile` plus the SHA-1 of the key (**Release app** prints it when it signs the APK; local builds use the standard Android debug key).
 - GitHub login was dropped on purpose. Apple login is not planned for now.
 
 ### Security rules

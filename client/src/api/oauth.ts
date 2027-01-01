@@ -24,6 +24,7 @@ const ERRORS: Record<string, string> = {
   email_not_verified: "Your email isn't verified with that provider. Verify it there first.",
   account_exists:
     "An account with this email already exists. Log in with your password, verify your email in Settings, then try again.",
+  use_password: "An account with this email already exists. Log in with your password instead.",
   provider_failed: "Couldn't finish logging in with that provider. Try again.",
   server_error: "Something went wrong on our side. Try again.",
 };

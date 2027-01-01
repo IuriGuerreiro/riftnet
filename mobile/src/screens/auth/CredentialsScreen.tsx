@@ -13,6 +13,7 @@ import {
   PasswordRules,
   TextField,
 } from "../../components/form";
+import { GoogleLoginButton } from "../../components/GoogleLoginButton";
 import { AuthScreen } from "./AuthScreen";
 
 export function LoginScreen() {
@@ -77,6 +78,7 @@ function CredentialsScreen({ mode }: { mode: "login" | "register" }) {
           onPress={() => navigation.navigate("ForgotPassword")}
         />
       )}
+      <GoogleLoginButton />
     </AuthScreen>
   );
 }

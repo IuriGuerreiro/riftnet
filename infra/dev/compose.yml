@@ -1,0 +1,90 @@
+# Dev server on the VPS: the production stack with its own data, passwords and
+# addresses. Always loaded on top of infra/prod/compose.yml by update.sh.
+# Everything here is capped, and is killed first when memory runs out, so the
+# dev server can't hurt production.
+name: riftnet-dev
+
+x-yield: &yield
+  cpu_shares: 256
+  oom_score_adj: 700
+
+services:
+  cloudflared:
+    <<: *yield
+    mem_limit: 96m
+    # A tunnel made with the cloudflared CLI, so its routes live in config.yml.
+    command: tunnel --no-autoupdate --config /cf/config.yml run
+    environment: !reset null
+    volumes: ["/opt/riftnet-dev/cloudflared:/cf:ro"]
+
+  web:
+    <<: *yield
+    build: !reset null
+    image: ghcr.io/iuriguerreiro/riftnet-dev-web:${DEV_REVISION:?Set by update.sh}
+
+  api:
+    <<: *yield
+    mem_limit: 384m
+    build: !reset null
+    image: ghcr.io/iuriguerreiro/riftnet-dev-api:${DEV_REVISION}
+    environment:
+      S3_PUBLIC_ENDPOINT: https://dev-files.${DOMAIN}
+      CORS_ORIGINS: https://dev-app.${DOMAIN},http://localhost:7104,app://riftnet
+      API_PUBLIC_URL: https://dev-api.${DOMAIN}
+      SMTP_URL: smtp://mailpit:1025
+    depends_on:
+      redis: { condition: service_started }
+      nats: { condition: service_started }
+      secrets-init: { condition: service_completed_successfully }
+
+  postgres:
+    <<: *yield
+    mem_limit: 256m
+
+  scylla:
+    <<: *yield
+    mem_limit: 800m
+    command: --smp 1 --memory 512M --reserve-memory 150M --overprovisioned 1 --developer-mode 1
+
+  redis:
+    <<: *yield
+    mem_limit: 64m
+
+  nats:
+    <<: *yield
+    mem_limit: 64m
+    ports: !override ["127.0.0.1:17222:4222"]
+
+  minio:
+    <<: *yield
+    mem_limit: 320m
+
+  # Catches every email. Nothing is really sent. Read them through SSH.
+  mailpit:
+    <<: *yield
+    restart: unless-stopped
+    mem_limit: 64m
+    image: axllent/mailpit:v1.27
+    environment: { MP_MAX_MESSAGES: 200 }
+    ports: ["127.0.0.1:17225:8025"]
+    networks: [data, nats]
+
+  media:
+    <<: *yield
+    restart: unless-stopped
+    mem_limit: 256m
+    image: ghcr.io/iuriguerreiro/riftnet-dev-media:${DEV_REVISION}
+    network_mode: host
+    environment:
+      MEDIA_IP: ${MEDIA_IP}
+      MEDIA_PORT: ${MEDIA_PORT:-17110}
+      MEDIA_METRICS_ADDR: 127.0.0.1:17111
+      NATS_URL: nats://app:${NATS_PASSWORD}@127.0.0.1:17222
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "--max-time", "4", "http://127.0.0.1:17111/ready"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    depends_on:
+      nats: { condition: service_started }

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Sets up one machine for CI deploys. Safe to run again. Restarts nothing.
 # Usage: sudo infra/prod/setup-deploy.sh api|web|media /absolute/path/to/live/.env
-# api and web share a machine; each gets its own folder and sudo rule.
+# Services can share a machine: each gets its own folder and sudo rule.
 set -euo pipefail
 umask 022
 
@@ -38,10 +38,10 @@ case "$service" in
   *) fail 'Usage: setup-deploy.sh api|web|media /absolute/path/to/live/.env' ;;
 esac
 
-# api and media keep the original folder name so existing setups still work.
+# media keeps the original folder name so its existing setup still works.
 target=/opt/adept-deploy sudo_rule=/etc/sudoers.d/adept-deploy
-if [[ "$service" == web ]]; then
-  target=/opt/adept-deploy-web sudo_rule=/etc/sudoers.d/adept-deploy-web
+if [[ "$service" != media ]]; then
+  target="/opt/adept-deploy-$service" sudo_rule="/etc/sudoers.d/adept-deploy-$service"
 fi
 
 [[ -n $(docker ps -aq --filter "label=com.docker.compose.project=$project" --filter "label=com.docker.compose.service=$service") ]] \

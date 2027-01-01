@@ -4,8 +4,11 @@ FROM rust:1.96-bookworm AS build
 ARG BIN
 WORKDIR /src
 COPY . .
+# Cargo trusts file dates. After switching to an older branch they would hide
+# changes from the build cache, so our own code is always rebuilt.
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/src/target \
+    find . -path ./target -prune -o -type f -exec touch {} + && \
     cargo build --release --locked -p ${BIN} && cp target/release/${BIN} /app
 
 FROM debian:bookworm-slim

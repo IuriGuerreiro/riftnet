@@ -131,14 +131,14 @@ impl AuthRepo for PgAuthRepo {
     }
 
     async fn revoke_user_device(&self, user_id: i64, device_id: i64) -> Result<bool, RepoError> {
-        let sql = "UPDATE devices SET revoked_at = now() \
+        let sql = "UPDATE devices SET revoked_at = now(), push_token = NULL \
              WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL";
         let done = pg!(&self.pool, exec, "UPDATE devices", sql, device_id, user_id)?;
         Ok(done.rows_affected() == 1)
     }
 
     async fn revoke_other_devices(&self, user_id: i64, keep: i64) -> Result<Vec<i64>, RepoError> {
-        let sql = "UPDATE devices SET revoked_at = now() \
+        let sql = "UPDATE devices SET revoked_at = now(), push_token = NULL \
              WHERE user_id = $1 AND id <> $2 AND revoked_at IS NULL RETURNING id";
         pg!(&self.pool, scalar_all, "UPDATE devices", sql, user_id, keep)
     }
@@ -223,7 +223,7 @@ impl AuthRepo for PgAuthRepo {
         let sql = "UPDATE users SET password_hash = $2, \
                email_verified_at = COALESCE(email_verified_at, now()) WHERE id = $1";
         sql!(&mut *tx, exec, sql, user_id, password_hash)?;
-        let sql = "UPDATE devices SET revoked_at = now() \
+        let sql = "UPDATE devices SET revoked_at = now(), push_token = NULL \
              WHERE user_id = $1 AND revoked_at IS NULL RETURNING id";
         let revoked: Vec<i64> = sql!(&mut *tx, scalar_all, sql, user_id)?;
         tx.commit().await?;
@@ -306,7 +306,7 @@ impl AuthRepo for PgAuthRepo {
     }
 
     async fn revoke_device(&self, device_id: i64) -> Result<(), RepoError> {
-        let sql = "UPDATE devices SET revoked_at = now() WHERE id = $1 AND revoked_at IS NULL";
+        let sql = "UPDATE devices SET revoked_at = now(), push_token = NULL WHERE id = $1 AND revoked_at IS NULL";
         pg!(&self.pool, exec, "UPDATE devices", sql, device_id)?;
         Ok(())
     }
