@@ -3,6 +3,15 @@ name: Dev app
 # Riftnet Dev, for the dev server. Downloads only: no release, no update feed.
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - client/**
+      - libs/client-shared/**
+      - libs/share-play/**
+      - proto/**
+      - pnpm-lock.yaml
+      - .github/workflows/dev-app.yml
 
 permissions:
   contents: read

@@ -1,47 +1,75 @@
-# Dev server: the production stack with its own data, passwords and addresses.
-# Always loaded on top of infra/prod/compose.yml. Use infra/dev/dev.sh.
+# Dev server on the VPS: the production stack with its own data, passwords and
+# addresses. Always loaded on top of infra/prod/compose.yml by update.sh.
+# Everything here is capped, and is killed first when memory runs out, so the
+# dev server can't hurt production.
 name: riftnet-dev
+
+x-yield: &yield
+  cpu_shares: 256
+  oom_score_adj: 700
 
 services:
   cloudflared:
+    <<: *yield
+    mem_limit: 96m
     # A tunnel made with the cloudflared CLI, so its routes live in config.yml.
     command: tunnel --no-autoupdate --config /cf/config.yml run
-    user: "${DEV_UID:?Set by dev.sh}"
     environment: !reset null
-    volumes: ["${DEV_HOME:?Set by dev.sh}/cloudflared:/cf:ro"]
+    volumes: ["/opt/riftnet-dev/cloudflared:/cf:ro"]
 
   web:
-    build:
-      args:
-        VITE_API_HTTP: https://dev-api.${DOMAIN}
-        VITE_API_WS: wss://dev-api.${DOMAIN}/ws
+    <<: *yield
+    build: !reset null
+    image: ghcr.io/iuriguerreiro/riftnet-dev-web:${DEV_REVISION:?Set by update.sh}
 
   api:
+    <<: *yield
+    mem_limit: 384m
+    build: !reset null
+    image: ghcr.io/iuriguerreiro/riftnet-dev-api:${DEV_REVISION}
     environment:
       S3_PUBLIC_ENDPOINT: https://dev-files.${DOMAIN}
       CORS_ORIGINS: https://dev-app.${DOMAIN},http://localhost:7104,app://riftnet
       API_PUBLIC_URL: https://dev-api.${DOMAIN}
       SMTP_URL: smtp://mailpit:1025
 
+  postgres:
+    <<: *yield
+    mem_limit: 256m
+
+  scylla:
+    <<: *yield
+    mem_limit: 800m
+    command: --smp 1 --memory 512M --reserve-memory 150M --overprovisioned 1 --developer-mode 1
+
+  redis:
+    <<: *yield
+    mem_limit: 64m
+
   nats:
+    <<: *yield
+    mem_limit: 64m
     ports: !override ["127.0.0.1:17222:4222"]
 
-  # Catches every email. Nothing is really sent. Inbox: http://localhost:17225
+  minio:
+    <<: *yield
+    mem_limit: 320m
+
+  # Catches every email. Nothing is really sent. Inbox on the tailnet only.
   mailpit:
+    <<: *yield
     restart: unless-stopped
-    mem_limit: 128m
+    mem_limit: 64m
     image: axllent/mailpit:v1.27
-    ports: ["127.0.0.1:17225:8025"]
+    environment: { MP_MAX_MESSAGES: 200 }
+    ports: ["${TAILSCALE_IP}:17225:8025"]
     networks: [data, nats]
 
-  # Voice and video. Works for devices that can reach MEDIA_IP.
   media:
+    <<: *yield
     restart: unless-stopped
-    mem_limit: 512m
-    build:
-      context: ../..
-      dockerfile: infra/prod/rust.Dockerfile
-      args: { BIN: media }
+    mem_limit: 256m
+    image: ghcr.io/iuriguerreiro/riftnet-dev-media:${DEV_REVISION}
     network_mode: host
     environment:
       MEDIA_IP: ${MEDIA_IP}
