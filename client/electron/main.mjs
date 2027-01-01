@@ -219,7 +219,10 @@ if (app.requestSingleInstanceLock()) {
     }
   });
 
-  if (process.platform === "win32") app.setAppUserModelId("app.riftnet.desktop");
+  if (process.platform === "win32")
+    app.setAppUserModelId(
+      app.getName() === "Riftnet Dev" ? "app.riftnet.desktop.dev" : "app.riftnet.desktop",
+    );
 
   void app.whenReady().then(() => {
     if (!DEV_ORIGIN) serveDist();

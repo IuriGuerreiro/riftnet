@@ -5,6 +5,7 @@
 !define RIFTNET_TAURI_KEY "Software\Microsoft\Windows\CurrentVersion\Uninstall\Riftnet"
 
 !macro customInstall
+!if "${PRODUCT_NAME}" != "Riftnet Dev"
   ReadRegStr $R0 HKCU "${RIFTNET_TAURI_KEY}" "UninstallString"
   StrCmp $R0 "" riftnet_tauri_done
   StrCpy $R1 $R0 1
@@ -21,4 +22,5 @@
   riftnet_tauri_key:
   DeleteRegKey HKCU "${RIFTNET_TAURI_KEY}"
   riftnet_tauri_done:
+!endif
 !macroend

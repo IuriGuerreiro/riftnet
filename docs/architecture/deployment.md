@@ -338,27 +338,48 @@ sudo cat last-deploy.log        # what the last run did
 
 ## Dev server
 
-A second copy of the stack for daily use and testing. It runs on the maintainer's PC with its own data and passwords, and never touches production.
+A second copy of the stack for testing. It runs on the VPS next to production, with its own data and passwords. Every container has a low memory cap and low priority, so production comes first.
 
 | Address | What |
 |---|---|
 | `dev-app.<domain>` | web app |
 | `dev-api.<domain>` | API |
 | `dev-files.<domain>` | file downloads |
-| `http://localhost:17225` | every email it would have sent |
 
-`infra/dev/compose.yml` is a small layer on top of the production file, so both run the same way. Settings and the tunnel key live in `~/.config/riftnet/dev/`; see `infra/dev/.env.example`.
+Calls use UDP port 17110 on the VPS's public address.
+
+It sends no real emails. To read them, run `ssh -N -L 17225:127.0.0.1:17225 root@<VPS>` and open `http://localhost:17225`.
+
+### How it deploys
+
+1. A push to `main` passes **CI**.
+2. The **Dev server** workflow builds the images and publishes them as `riftnet-dev-api`, `-media` and `-web`.
+3. `riftnet-dev-update.timer` on the VPS looks for new images every minute and starts them. If they aren't healthy, it goes back to the last good version. Database changes are not undone.
+4. The workflow waits until `dev-app.<domain>/revision.txt` shows the new commit, so a green run means it is live.
+
+The VPS fetches the images itself, so GitHub has no access to the dev server. The packages must stay public.
+
+To test a branch before it merges, run **Actions → Dev server** on it. An older branch may not start on a newer database.
+
+### Desktop and phone apps
+
+- Desktop: **Dev app** builds **Riftnet Dev** when client code on `main` changes, or by hand. Download `riftnet-dev-win` or `riftnet-dev-linux` from the run. It installs next to the normal app, keeps its own login, and doesn't update itself.
+- Phone: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
+
+### On the VPS
+
+Everything is in `/opt/riftnet-dev`. Run as root:
 
 ```sh
-infra/dev/dev.sh up             # build and run the code in this checkout
-infra/dev/dev.sh logs -f api
-infra/dev/dev.sh down           # stop; the data stays
+/opt/riftnet-dev/update.sh compose ps
+/opt/riftnet-dev/update.sh compose logs -f api
+/opt/riftnet-dev/update.sh compose down -v   # delete all dev data
+journalctl -u riftnet-dev-update             # what each deploy did
 ```
 
-- Nothing deploys to it on its own. Run `up` again after changing branch.
-- An older branch may not start on a newer database. To start empty: `infra/dev/dev.sh down -v`.
-- Server calls only work for devices on the same home network, because `MEDIA_IP` is a private address.
-- Phone app: build with `EXPO_PUBLIC_API_HTTP=https://dev-api.<domain>`.
+After `down -v`, delete `/opt/riftnet-dev/good` and the timer starts it again, empty.
+
+Changes to `infra/dev` or `infra/prod/compose.yml` don't deploy on their own. Copy `infra` to the VPS and run `infra/dev/install.sh`. The first time, also create `.env` from `infra/dev/.env.example` and put the tunnel's `config.yml` and key in `/opt/riftnet-dev/cloudflared`.
 
 ## Troubleshooting
 
