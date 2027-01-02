@@ -11,7 +11,7 @@ What is supported today:
 - **Email verification:** Sends a 6-digit code over SMTP (or logs it in local dev if `SMTP_URL` is unset). You can resend codes from **Settings -> Account**. Signing in does not require verifying your email first.
 - **Password change and reset:** Change your password while signed in (signs out other devices), or request a 6-digit reset code if you forgot it (signs out all devices).
 - **Session management:** List active devices and sign out one device or all other devices at once.
-- **Staying signed in:** Sign in again after reloading or closing a web tab, or opening another tab. Closing the page does not revoke the server session. Use **Log out** to end it. The installed desktop app remembers your login when secure storage is available. If you previously used browser storage, sign in once after updating.
+- **Staying signed in:** The browser restores your session after reload or restart while its sign-in cookie remains valid. Private browsing and clearing or blocking cookies can require a new login. Logging out signs out other tabs on the same origin. The installed desktop app remembers your login when secure storage is available. If you previously used browser local storage, sign in once after updating.
 
 Current limits:
 
@@ -26,7 +26,7 @@ Use a fresh test email and a local client connected to the real API.
 
 1. On the login screen, choose **Create an account** and sign up with a fresh test email.
 2. Pick a username and choose **Continue**. Confirm the app opens and shows your account in the sidebar.
-3. Log out and confirm the app returns to the login screen.
+3. On web, reload and restart the browser with the same profile. Confirm the sidebar opens without a login screen. Open a second tab, log out in the first, and confirm both tabs show login even after reload.
 4. Try signing in with the wrong password and confirm an error appears. Sign in with the correct password and confirm the app opens directly without asking for a username again.
 
 ## API smoke check

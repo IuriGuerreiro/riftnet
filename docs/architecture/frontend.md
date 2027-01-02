@@ -63,12 +63,14 @@ client/
 
 ```mermaid
 stateDiagram-v2
-    [*] --> LoggedOut
+    [*] --> Restoring
+    Restoring --> LoggedOut: no session
+    Restoring --> LoggedIn: session restored
     LoggedOut --> LoggedIn: login or register
     LoggedIn --> NeedsUsername: user.username is empty
     NeedsUsername --> Ready: username saved
     LoggedIn --> Ready: username already set
-    Ready --> LoggedOut: logout or refresh failed
+    Ready --> LoggedOut: logout or session rejected
 ```
 
 The router redirects based on auth state: `/login`, `/username`, or `/`.
@@ -76,7 +78,10 @@ The router redirects based on auth state: `/login`, `/username`, or `/`.
 - `src/api/http.ts` attaches the Bearer access token and refreshes automatically before expiry (and retries once on HTTP 401).
 - A refresh rejection (HTTP 401) clears the matching session and redirects to `/login`. Network errors leave the session in memory.
 - Web and desktop remove the legacy `auth` entry from local and session storage at startup when permitted. They never import it. Shared HTTP refresh reads the live store, including after a desktop write failure.
-- Web sessions live in one document. New tabs and reloads require sign-in. Google sign-in keeps only the PKCE verifier in session storage across the redirect and consumes it before exchanging the code. A script running in the app can still read live credentials.
+- Web keeps the access token in memory and relies on a persistent HttpOnly refresh cookie. Login, registration, Google code exchange or token sign-in, refresh and logout POSTs include credentials and `X-RiftNet-Session: cookie`. Browser session responses omit `refresh_token`. Logout also sends the bearer token. Other HTTP requests omit cookies.
+- Before rendering the router, the browser posts `{}` to `/auth/refresh`. A temporary failure shows a retry screen. The Google callback skips restore so it can consume its PKCE verifier from session storage. The UI and API need compatible cookie settings and credentialed CORS. Use the same hostname for both on localhost.
+- Web Locks serialize changes to the cookie where supported. A non-secret change marker in local storage tells other tabs to reload on login or logout, dropping cached account data. If logout cannot reach the API, the signed-out marker suppresses automatic restore on that origin until the next login. It cannot revoke the server session. Blocking local storage prevents that marker from working. An account mismatch during rotation forces a reload before requests can run under the new account.
+- HttpOnly protects the refresh token from JavaScript reads. A script running in the app can still use the live session.
 - The bundled Electron app restores the session before routing. Only its main frame can request a session read, replacement or removal. The main process encrypts the token pair, expiry and user with [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage) in `userData/session.bin`. Synchronous IPC and file operations order saves and logout across reloads, at the cost of potentially blocking the UI during keychain or disk access.
 - The Vite desktop server uses memory only. Unavailable encryption and Linux backends other than libsecret or KWallet cause the saved session to be discarded. A decryption or write error disables persistence for that window and attempts to remove the old file. If the OS prevents both deletion and truncation, encrypted data may remain. Temporary files are never restored.
 - Android keeps its existing Keystore-backed storage (`mobile/src/api/session.ts`).

@@ -10,8 +10,8 @@ import { readWorkspaceSearch } from "./schemas/workspace";
 import { useAuth } from "./stores/auth";
 
 function guard(page: "login" | "username" | "home", invite: string | undefined) {
-  const { refreshToken, user } = useAuth.getState();
-  const want = !refreshToken ? "/login" : !user?.username ? "/username" : "/";
+  const { accessToken, user } = useAuth.getState();
+  const want = !accessToken ? "/login" : !user?.username ? "/username" : "/";
   const here = page === "login" ? "/login" : page === "username" ? "/username" : "/";
   // eslint-disable-next-line @typescript-eslint/only-throw-error
   if (want !== here) throw redirect({ to: want, search: { invite } });
@@ -64,7 +64,7 @@ declare module "@tanstack/react-router" {
 }
 
 useAuth.subscribe((s, prev) => {
-  if (prev.refreshToken && !s.refreshToken) {
+  if (prev.accessToken && !s.accessToken) {
     const { invite } = readWorkspaceSearch(router.state.location.search);
     void router.navigate({ to: "/login", search: { invite } });
   }

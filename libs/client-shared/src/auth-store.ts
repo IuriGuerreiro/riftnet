@@ -1,14 +1,14 @@
 import { createJSONStorage, persist, type StateStorage } from "zustand/middleware";
 import { createStore } from "zustand/vanilla";
 
-import type { Session, User } from "./api-types";
+import type { BrowserSession, Session, User } from "./api-types";
 
 export interface AuthState {
   accessToken: string | null;
   accessExpiresAt: number | null;
   refreshToken: string | null;
   user: User | null;
-  setSession: (s: Session) => void;
+  setSession: (s: Session | BrowserSession) => void;
   setUser: (u: User) => void;
   clear: () => void;
 }
@@ -25,7 +25,7 @@ export function createAuthStore(getStorage: () => StateStorage) {
           set({
             accessToken: s.access_token,
             accessExpiresAt: s.access_expires_at,
-            refreshToken: s.refresh_token,
+            refreshToken: "refresh_token" in s ? s.refresh_token : null,
             user: s.user,
           }),
         setUser: (user) => set({ user }),

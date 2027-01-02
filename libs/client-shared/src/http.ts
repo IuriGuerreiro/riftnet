@@ -23,17 +23,31 @@ export interface HttpOptions {
 export interface HttpConfig {
   baseUrl: string;
   auth: AuthStore;
+  cookieRefresh?: () => Promise<boolean>;
   withLock?: <T>(fn: () => Promise<T>) => Promise<T>;
 }
 
-export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: HttpConfig) {
+export function createHttp({
+  baseUrl,
+  auth: useAuth,
+  cookieRefresh,
+  withLock = (fn) => fn(),
+}: HttpConfig) {
   async function http<T>(path: string, opts: HttpOptions = {}): Promise<T> {
     const { auth = true } = opts;
+    const userId = useAuth.getState().user?.id;
+    function checkAccount() {
+      if (auth && cookieRefresh && userId !== useAuth.getState().user?.id)
+        throw new ApiError(401, "session_changed", "Session changed");
+    }
     if (auth) await refreshIfExpiring();
-
+    checkAccount();
     let res = await send(path, opts, auth);
+    checkAccount();
     if (res.status === 401 && auth && (await refresh())) {
+      checkAccount();
       res = await send(path, opts, auth);
+      checkAccount();
     }
     return parse<T>(res);
   }
@@ -45,7 +59,20 @@ export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: 
     const token = useAuth.getState().accessToken;
     if (auth && token) headers.Authorization = `Bearer ${token}`;
 
+    const cookie =
+      cookieRefresh &&
+      opts.method === "POST" &&
+      [
+        "/auth/login",
+        "/auth/register",
+        "/auth/oauth/exchange",
+        "/auth/oauth/google/token",
+        "/auth/refresh",
+        "/auth/logout",
+      ].includes(path);
+    if (cookie) headers["X-RiftNet-Session"] = "cookie";
     return fetch(baseUrl + path, {
+      ...(cookieRefresh ? { credentials: cookie ? "include" : "omit" } : {}),
       method: opts.method ?? "GET",
       headers,
       signal: opts.signal,
@@ -60,7 +87,11 @@ export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: 
 
   async function refreshIfExpiring() {
     const { accessExpiresAt, refreshToken } = useAuth.getState();
-    if (refreshToken && accessExpiresAt && accessExpiresAt - Date.now() / 1000 < 30) {
+    if (
+      (refreshToken || cookieRefresh) &&
+      accessExpiresAt &&
+      accessExpiresAt - Date.now() / 1000 < 30
+    ) {
       await refresh();
     }
   }
@@ -68,6 +99,7 @@ export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: 
   let inFlight: Promise<boolean> | null = null;
 
   function refresh(): Promise<boolean> {
+    if (cookieRefresh) return cookieRefresh();
     const startedWith = useAuth.getState().refreshToken;
     inFlight ??= withLock(() => doRefresh(startedWith)).finally(() => {
       inFlight = null;

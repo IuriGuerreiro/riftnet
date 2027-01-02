@@ -20,7 +20,7 @@ Code: `services/api/src/features/auth/`.
 | Access token | Ed25519-signed JWT (`EdDSA`), 15 min TTL. Each HTTP request also checks that the device was not signed out |
 | Refresh token | 32-byte opaque token, 30 day TTL, stored as SHA-256 hash, rotated on use |
 | Username | Unique (`3` to `32` chars, `a-z 0-9 _ .`), chosen after first sign-up |
-| Client token storage | Web uses per-document memory. Bundled Electron uses OS-backed encrypted storage when available. Android uses the Keystore. See [client session behavior](frontend.md). |
+| Client token storage | Web keeps access tokens in memory and rotates a persistent HttpOnly refresh cookie. Bundled Electron uses OS-backed encrypted storage when available. Android uses the Keystore. See [client session behavior](frontend.md). |
 
 ### Auth flow
 

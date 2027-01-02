@@ -32,6 +32,7 @@ export const platform: Platform = {
 
 function defaultHttpUrl(): string {
   const { hostname } = window.location;
+  if (!isDesktop && hostname === "localhost") return "http://localhost:7100";
   if (hostname.endsWith(".ts.net")) return `https://${hostname}:7099`;
   return "http://127.0.0.1:7100";
 }

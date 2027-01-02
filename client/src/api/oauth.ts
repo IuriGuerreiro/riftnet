@@ -3,9 +3,8 @@ import { useQuery } from "@tanstack/react-query";
 import { pkcePair } from "../lib/pkce";
 import { platform } from "../platform";
 import { invoke } from "../platform/desktop";
-import { useAuth } from "../stores/auth";
-import { http } from "./http";
-import type { Session } from "./types";
+import { http, login } from "./http";
+import type { BrowserSession } from "./types";
 
 export type OAuthProvider = "google";
 
@@ -41,21 +40,15 @@ export function useOAuthProviders() {
   });
 }
 
-export async function exchangeOAuthCode(code: string, verifier: string): Promise<Session> {
-  const session = await http<Session>("/auth/oauth/exchange", {
-    method: "POST",
-    auth: false,
-    body: {
-      code,
-      code_verifier: verifier,
-      device: { name: platform.deviceName, platform: platform.kind },
-    },
+export async function exchangeOAuthCode(code: string, verifier: string): Promise<BrowserSession> {
+  return login("/auth/oauth/exchange", {
+    code,
+    code_verifier: verifier,
+    device: { name: platform.deviceName, platform: platform.kind },
   });
-  useAuth.getState().setSession(session);
-  return session;
 }
 
-export async function startOAuth(provider: OAuthProvider): Promise<Session | null> {
+export async function startOAuth(provider: OAuthProvider): Promise<BrowserSession | null> {
   const { verifier, challenge } = await pkcePair();
   const start = `${platform.httpUrl}/auth/oauth/${provider}/start?code_challenge=${challenge}`;
   if (platform.kind === "desktop") {
