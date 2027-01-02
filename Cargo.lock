@@ -89,6 +89,7 @@ dependencies = [
  "redis",
  "reqwest",
  "ring",
+ "rustix",
  "scylla",
  "serde",
  "serde_json",

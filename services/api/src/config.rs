@@ -6,6 +6,9 @@ use axum::http::HeaderName;
 
 use crate::features::push::fcm::ServiceAccount;
 
+const PRODUCTION: &str = "production";
+const GIB: i64 = 1 << 30;
+
 pub struct Config {
     pub env: String,
     pub addr: SocketAddr,
@@ -26,6 +29,9 @@ pub struct Config {
     pub s3_access_key: String,
     pub s3_secret_key: String,
     pub attachment_max_bytes: i64,
+    pub attachment_user_max_bytes: i64,
+    pub attachment_total_max_bytes: i64,
+    pub attachment_min_free_bytes: i64,
     pub attachment_ttl_hours: u64,
     pub rate_limits: bool,
     pub client_ip_header: Option<HeaderName>,
@@ -72,6 +78,7 @@ impl Config {
             .map(|value| ServiceAccount::from_base64(&value))
             .transpose()
             .context("FCM_SERVICE_ACCOUNT must be the base64 of the service account JSON")?;
+        let min_free_gib: i64 = if env == PRODUCTION { 15 } else { 0 };
         let smtp_url = std::env::var("SMTP_URL").ok().filter(|s| !s.is_empty());
 
         Ok(Self {
@@ -102,6 +109,9 @@ impl Config {
             s3_access_key: env_or("S3_ACCESS_KEY", "minio"),
             s3_secret_key: env_or("S3_SECRET_KEY", "minio-dev-secret"),
             attachment_max_bytes: env_or("ATTACHMENT_MAX_BYTES", "104857600").parse()?,
+            attachment_user_max_bytes: bytes_or("ATTACHMENT_USER_MAX_BYTES", GIB)?,
+            attachment_total_max_bytes: bytes_or("ATTACHMENT_TOTAL_MAX_BYTES", 40 * GIB)?,
+            attachment_min_free_bytes: bytes_or("ATTACHMENT_MIN_FREE_BYTES", min_free_gib * GIB)?,
             attachment_ttl_hours: env_or("ATTACHMENT_TTL_HOURS", "168").parse()?,
             rate_limits: parse_switch("RATE_LIMITS", &env_or("RATE_LIMITS", "on"))?,
             client_ip_header: std::env::var("CLIENT_IP_HEADER")
@@ -130,12 +140,18 @@ impl Config {
     }
 
     pub fn is_production(&self) -> bool {
-        self.env == "production"
+        self.env == PRODUCTION
     }
 }
 
 fn env_or(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_string())
+}
+
+fn bytes_or(key: &str, default: i64) -> anyhow::Result<i64> {
+    env_or(key, &default.to_string())
+        .parse()
+        .with_context(|| format!("{key} must be a number of bytes"))
 }
 
 fn parse_switch(key: &str, value: &str) -> anyhow::Result<bool> {

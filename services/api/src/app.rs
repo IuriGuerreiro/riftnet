@@ -19,6 +19,7 @@ use crate::common::shutdown::Shutdown;
 use crate::common::storage::{S3Config, S3FileStore};
 use crate::common::user_limits::{SocketSlots, UserLimiter};
 use crate::config::Config;
+use crate::features::attachments::models::StorageCaps;
 use crate::features::attachments::repository::PgAttachmentRepo;
 use crate::features::attachments::service::{AttachmentService, Limits};
 use crate::features::auth::oauth::{Provider, ProviderKind};
@@ -188,6 +189,11 @@ pub async fn build(
         ids.clone(),
         Limits {
             max_bytes: config.attachment_max_bytes,
+            caps: StorageCaps {
+                per_user: config.attachment_user_max_bytes,
+                total: config.attachment_total_max_bytes,
+            },
+            min_free_bytes: config.attachment_min_free_bytes,
             ttl: std::time::Duration::from_secs(config.attachment_ttl_hours * 60 * 60),
         },
     ));

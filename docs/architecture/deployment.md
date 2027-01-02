@@ -100,7 +100,7 @@ docker compose -f infra/prod/compose.yml --env-file infra/prod/.env ps
 ```
 First boot takes a minute or two: Scylla starts, then the api migrates and starts.
 
-Nightly backups: cron `infra/prod/backup.sh`. It saves accounts, messages, files and the signing key into `infra/prod/backups`, and keeps 14 days. Copy that folder to another machine, or a lost VPS takes the backups with it.
+Nightly backups: cron `infra/prod/backup.sh`. It saves accounts, messages, pictures and the signing key into `infra/prod/backups`, and keeps 14 days. Files sent in chats are not saved, because they expire after 7 days anyway. Copy that folder to another machine, or a lost VPS takes the backups with it.
 
 Phone notifications need `FCM_SERVICE_ACCOUNT` in `.env`. See [Set up FCM](../features/notifications.md#set-up-fcm).
 

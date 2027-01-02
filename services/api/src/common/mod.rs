@@ -1,4 +1,5 @@
 pub mod db;
+pub mod disk;
 pub mod error;
 pub mod events;
 pub mod mailer;
