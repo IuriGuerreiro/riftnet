@@ -22,6 +22,7 @@ sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }) => {
 
 contextBridge.exposeInMainWorld("riftnet", {
   windows: process.platform === "win32",
+  linux: process.platform === "linux",
   onTexture: (cb) => {
     onTexture = cb;
   },

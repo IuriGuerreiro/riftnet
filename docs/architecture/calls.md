@@ -137,7 +137,7 @@ The share keeps running during a change. The Windows app resizes its own capture
 
 ### H.264
 
-Screen shares use H.264 on the graphics card when they can. In browsers and the Linux app, a 1080p 60 fps share uses VP8 on the processor otherwise. The Windows app and every higher quality never fall back: without H.264 on the graphics card, the share doesn't start, or stops with an error. The Windows app also needs a graphics card that can decode H.264 to show someone else's screen. `Call.h264` says which H.264 everyone in the call can play:
+Screen shares use H.264 on the graphics card when they can. In browsers and the Linux app, a 1080p 60 fps share falls back to VP8 on the processor. The Windows app and every higher quality never fall back: without H.264 on the graphics card, the share doesn't start, or stops with an error. The Windows app also needs a graphics card that can decode H.264 to show someone else's screen. `Call.h264` says which H.264 everyone in the call can play:
 
 | Value | Who is in the call | Sender may use |
 |---|---|---|
@@ -151,6 +151,9 @@ Screen shares use H.264 on the graphics card when they can. In browsers and the 
 - The media server accepts H.264 up to level 5.2 (4K60). str0m alone refuses anything above 3.1 (720p30).
 - The app (`client/src/call/videoCodec.ts`, `streamTuner.ts`) asks Chrome whether the sender's card can encode the profile at the chosen quality. If not, it sends VP8 where that is allowed.
 - **Chrome on Windows ends up on VP8.** Its default encoder there (D3D12) makes moving 3D pictures blocky and delays them by up to 0.5 s. Its name is only known once a stream runs, so the first stream starts with it and leaves within about half a second. Later streams skip it until the app reloads. The desktop app turns that encoder off and uses Media Foundation instead. Check this again when Electron is updated.
+- **The Linux app encodes on the graphics card through VA-API.** `client/electron/main.mjs` turns on Chromium's encoder, which is off by default on Linux. Without a working VA-API driver (common with NVIDIA), 1080p 60 fps uses VP8 and higher qualities are refused.
+  - Some drivers (seen on AMD Raven Ridge) put a keyframe's picture before its headers. Graphics card decoders on Windows and Linux then show a black screen. `client/src/call/headersFirstWorker.ts` puts the headers first on every video sender. Keep it as long as the encoder is on.
+  - `ForceSoftwareForLowResolutions` is off here too. Streams start small, and Chromium would otherwise start them on the processor, which makes the app give up on the card.
 - **The Windows desktop app captures the screen itself** (`client/native/src/capture.rs`). Chromium's capture leaves Windows' 16 ms capture interval in place, which caps the frame rate. Frames go to the page as shared GPU textures. If it can't start, Chromium's capture is used.
   - A screen bigger than the chosen quality is shrunk on the graphics card before it leaves the capture code. A 4K screen shared at 1080p then moves a quarter of the pixels through every later step. If the card can't do it, the full size is sent on as before.
   - `applyConstraints` always fails on this kind of track. Use `slowCopy` in `nativeCapture.ts` for a copy at a lower frame rate (own preview at 15 FPS, clips at 30 FPS).
