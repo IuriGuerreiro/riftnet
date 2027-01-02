@@ -106,7 +106,7 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
     let key_file = key_dir.join("signing_key");
     let database_url = database_url(&name);
     let config = Config {
-        auth_concurrency: 2,
+        auth_concurrency: 16,
         env: "test".into(),
         addr: "127.0.0.1:0".parse()?,
         database_url: database_url.clone(),

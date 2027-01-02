@@ -3,14 +3,14 @@ use serde_json::{Value, json};
 
 use crate::harness::{ALLOWED_ORIGIN, server};
 
-fn post(path: &str) -> RequestBuilder {
+fn post(ip: &str, path: &str) -> RequestBuilder {
     reqwest::Client::new()
         .post(format!("http://{}/auth/{path}", server().addr))
-        .header("cf-connecting-ip", "192.0.2.91")
+        .header("cf-connecting-ip", ip)
 }
 
-fn browser(path: &str) -> RequestBuilder {
-    post(path)
+fn browser(ip: &str, path: &str) -> RequestBuilder {
+    post(ip, path)
         .header(ORIGIN, ALLOWED_ORIGIN)
         .header("X-RiftNet-Session", "cookie")
 }
@@ -62,23 +62,26 @@ fn cleared(response: Response, status: StatusCode) {
     assert!(cookie.contains("Max-Age=0;"));
 }
 
-fn reload(cookie: &str) -> RequestBuilder {
-    browser("refresh").header(COOKIE, cookie).json(&json!({}))
+fn reload(ip: &str, cookie: &str) -> RequestBuilder {
+    browser(ip, "refresh")
+        .header(COOKIE, cookie)
+        .json(&json!({}))
 }
 
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
 async fn browser_reload_rotates_and_logout_revokes_the_persistent_session() {
+    let ip = "192.0.2.91";
     let credentials = credentials();
-    let (first, session) = issued(browser("register").json(&credentials)).await;
-    let (second, restored) = issued(reload(&first)).await;
+    let (first, session) = issued(browser(ip, "register").json(&credentials)).await;
+    let (second, restored) = issued(reload(ip, &first)).await;
     assert_ne!(first, second);
     assert_eq!(session["user"]["id"], restored["user"]["id"]);
-    let loser = reload(&first).send().await.unwrap();
+    let loser = reload(ip, &first).send().await.unwrap();
     assert_eq!(loser.status(), StatusCode::CONFLICT);
     assert!(!loser.headers().contains_key(SET_COOKIE));
-    let (third, latest) = issued(reload(&second)).await;
-    let logout = || browser("logout").header(COOKIE, &third);
+    let (third, latest) = issued(reload(ip, &second)).await;
+    let logout = || browser(ip, "logout").header(COOKIE, &third);
     assert_eq!(
         logout().send().await.unwrap().status(),
         StatusCode::UNAUTHORIZED
@@ -92,11 +95,11 @@ async fn browser_reload_rotates_and_logout_revokes_the_persistent_session() {
         StatusCode::NO_CONTENT,
     );
     cleared(
-        reload(&third).send().await.unwrap(),
+        reload(ip, &third).send().await.unwrap(),
         StatusCode::UNAUTHORIZED,
     );
     let (new, logged_in) = issued(
-        post("login")
+        post(ip, "login")
             .header(ORIGIN, "http://localhost:7104")
             .header("X-RiftNet-Session", "cookie")
             .json(&credentials),
@@ -109,7 +112,8 @@ async fn browser_reload_rotates_and_logout_revokes_the_persistent_session() {
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
 async fn cookie_mode_requires_a_trusted_web_origin_and_explicit_header() {
-    let (cookie, session) = issued(browser("register").json(&credentials())).await;
+    let ip = "192.0.2.92";
+    let (cookie, session) = issued(browser(ip, "register").json(&credentials())).await;
     for path in [
         "register",
         "login",
@@ -124,7 +128,7 @@ async fn cookie_mode_requires_a_trusted_web_origin_and_explicit_header() {
             Some("app://riftnet"),
             Some("https://app.example.test.invalid"),
         ] {
-            let mut request = post(path)
+            let mut request = post(ip, path)
                 .header("X-RiftNet-Session", "cookie")
                 .header(COOKIE, &cookie)
                 .bearer_auth(session["access_token"].as_str().unwrap())
@@ -143,23 +147,23 @@ async fn cookie_mode_requires_a_trusted_web_origin_and_explicit_header() {
         }
     }
     for request in [
-        post("refresh")
+        post(ip, "refresh")
             .header(ORIGIN, ALLOWED_ORIGIN)
             .header(COOKIE, &cookie)
             .json(&json!({})),
-        browser("refresh")
+        browser(ip, "refresh")
             .header(COOKIE, &cookie)
             .json(&json!({"refresh_token": "ignored"})),
-        reload(&cookie).header(ORIGIN, "https://other.invalid"),
-        reload(&cookie).header("X-RiftNet-Session", "invalid"),
+        reload(ip, &cookie).header(ORIGIN, "https://other.invalid"),
+        reload(ip, &cookie).header("X-RiftNet-Session", "invalid"),
     ] {
         let response = request.send().await.unwrap();
         assert!(response.status().is_client_error());
         assert!(!response.headers().contains_key(SET_COOKIE));
     }
-    issued(reload(&cookie)).await;
+    issued(reload(ip, &cookie)).await;
     cleared(
-        reload("__Host-riftnet-refresh=invalid")
+        reload(ip, "__Host-riftnet-refresh=invalid")
             .send()
             .await
             .unwrap(),
@@ -170,14 +174,19 @@ async fn cookie_mode_requires_a_trusted_web_origin_and_explicit_header() {
 #[tokio::test]
 #[ignore = "needs infra: docker compose up"]
 async fn native_json_refresh_still_works_without_cookie_mode() {
-    let response = post("register").json(&credentials()).send().await.unwrap();
+    let ip = "192.0.2.93";
+    let response = post(ip, "register")
+        .json(&credentials())
+        .send()
+        .await
+        .unwrap();
     assert_eq!(response.status(), StatusCode::OK);
     assert!(!response.headers().contains_key(SET_COOKIE));
     let token = response.json::<Value>().await.unwrap()["refresh_token"]
         .as_str()
         .unwrap()
         .to_owned();
-    let response = post("refresh")
+    let response = post(ip, "refresh")
         .json(&json!({"refresh_token": token}))
         .send()
         .await
