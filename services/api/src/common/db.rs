@@ -81,6 +81,25 @@ pub(crate) mod tests {
     use sqlx::PgPool;
 
     pub async fn with_database(check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>) {
+        with_migrator(sqlx::migrate!("./migrations"), check).await;
+    }
+
+    pub async fn with_database_through(
+        version: i64,
+        check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>,
+    ) {
+        let mut migrator = sqlx::migrate!("./migrations");
+        migrator
+            .migrations
+            .to_mut()
+            .retain(|m| m.version <= version);
+        with_migrator(migrator, check).await;
+    }
+
+    async fn with_migrator(
+        migrator: sqlx::migrate::Migrator,
+        check: impl AsyncFn(PgPool, &str) -> anyhow::Result<()>,
+    ) {
         let admin_url = std::env::var("IT_DATABASE_URL")
             .unwrap_or_else(|_| "postgres://app:app@127.0.0.1:55432/app".into());
         let admin = PgPool::connect(&admin_url).await.unwrap();
@@ -94,7 +113,7 @@ pub(crate) mod tests {
             .await
             .unwrap();
         let result: anyhow::Result<()> = async {
-            sqlx::migrate!("./migrations").run(&pool).await?;
+            migrator.run(&pool).await?;
             check(pool.clone(), &database).await
         }
         .await;
