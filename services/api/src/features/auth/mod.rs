@@ -9,6 +9,7 @@ pub mod oauth_service;
 pub mod passwords;
 pub mod repository;
 pub mod service;
+pub(crate) mod session;
 pub mod tokens;
 
 use axum::Router;

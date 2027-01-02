@@ -117,7 +117,11 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         scylla_replication: 1,
         signing_key_file: key_file.clone(),
         machine_id: 1000,
-        cors_origins: vec![ALLOWED_ORIGIN.into()],
+        cors_origins: vec![
+            ALLOWED_ORIGIN.into(),
+            "http://localhost:7104".into(),
+            "app://riftnet".into(),
+        ],
         s3_endpoint: env_or("S3_ENDPOINT", "http://127.0.0.1:7106"),
         s3_public_endpoint: None,
         s3_region: "auto".into(),

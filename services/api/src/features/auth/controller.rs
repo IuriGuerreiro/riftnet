@@ -1,7 +1,7 @@
 use std::time::Duration;
 
 use axum::Json;
-use axum::extract::{Path, Query, State};
+use axum::extract::{FromRequest, Path, Query, Request, State};
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
@@ -11,7 +11,7 @@ use super::dto::{
     RefreshRequest, ResetPasswordRequest, RevokedSessions, SessionDto, VerifyEmailRequest,
 };
 use super::models::Account;
-use super::service::Session;
+use super::session::{SessionMode, refresh_cookie};
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
@@ -26,23 +26,25 @@ fn rate_key_email(email: &str) -> String {
 }
 
 pub async fn register(
+    mode: SessionMode,
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<Session>, ApiError> {
+) -> Result<Response, ApiError> {
     state.limiter.check_for("register:ip", ip, 5, MINUTE)?;
     let session = state
         .auth
         .register(&req.email, &req.password, req.device)
         .await?;
-    Ok(Json(session))
+    Ok(mode.issue(session))
 }
 
 pub async fn login(
+    mode: SessionMode,
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Json(req): Json<CredentialsRequest>,
-) -> Result<Json<Session>, ApiError> {
+) -> Result<Response, ApiError> {
     let email = rate_key_email(&req.email);
 
     state.limiter.check_for("login:ip", ip, 10, MINUTE)?;
@@ -60,7 +62,7 @@ pub async fn login(
         .login(&req.email, &req.password, req.device)
         .await
     {
-        Ok(session) => Ok(Json(session)),
+        Ok(session) => Ok(mode.issue(session)),
         Err(err) => {
             if matches!(err, ApiError::Unauthorized("invalid_credentials")) {
                 state.limiter.record(&failures_key, FIFTEEN_MINUTES);
@@ -71,17 +73,47 @@ pub async fn login(
 }
 
 pub async fn refresh(
+    mode: SessionMode,
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
-    Json(req): Json<RefreshRequest>,
-) -> Result<Json<Session>, ApiError> {
+    request: Request,
+) -> Result<Response, ApiError> {
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+
+    let token = match mode {
+        SessionMode::Native => match Json::<RefreshRequest>::from_request(request, &state).await {
+            Ok(Json(req)) => req.refresh_token,
+            Err(err) => return Ok(err.into_response()),
+        },
+        SessionMode::Cookie => {
+            let token = refresh_cookie(request.headers()).map(str::to_owned);
+            if let Err(err) = Json::<Empty>::from_request(request, &state).await {
+                return Ok(err.into_response());
+            }
+            let Some(token) = token else {
+                return Ok(mode.clear(ApiError::Unauthorized("invalid_refresh_token")));
+            };
+            token
+        }
+    };
     state.limiter.check_for("refresh:ip", ip, 30, MINUTE)?;
-    Ok(Json(state.auth.refresh(&req.refresh_token).await?))
+    match state.auth.refresh(&token).await {
+        Ok(session) => Ok(mode.issue(session)),
+        // INVARIANT: A concurrent refresh that lost rotation must not clear the winning cookie.
+        Err(err @ ApiError::Unauthorized(_)) => Ok(mode.clear(err)),
+        Err(err) => Err(err),
+    }
 }
 
-pub async fn logout(auth: AuthUser, State(state): State<AppState>) -> Result<StatusCode, ApiError> {
+pub async fn logout(
+    mode: SessionMode,
+    auth: AuthUser,
+    State(state): State<AppState>,
+) -> Result<Response, ApiError> {
     state.auth.logout(auth.device_id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Ok(mode.clear(StatusCode::NO_CONTENT))
 }
 
 pub async fn change_password(
@@ -283,10 +315,11 @@ pub async fn oauth_callback(
 }
 
 pub async fn oauth_exchange(
+    mode: SessionMode,
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Json(req): Json<OAuthExchangeRequest>,
-) -> Result<Json<Session>, ApiError> {
+) -> Result<Response, ApiError> {
     state
         .limiter
         .check(&format!("oauth-exchange:ip:{}", ip), 20, MINUTE)?;
@@ -294,7 +327,7 @@ pub async fn oauth_exchange(
         .oauth
         .exchange(&req.code, &req.code_verifier, req.device)
         .await?;
-    Ok(Json(session))
+    Ok(mode.issue(session))
 }
 
 pub async fn oauth_nonce(
@@ -309,11 +342,12 @@ pub async fn oauth_nonce(
 }
 
 pub async fn oauth_token(
+    mode: SessionMode,
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
     Path(provider): Path<String>,
     Json(req): Json<OAuthTokenRequest>,
-) -> Result<Json<Session>, ApiError> {
+) -> Result<Response, ApiError> {
     state
         .limiter
         .check(&format!("oauth-exchange:ip:{}", ip), 20, MINUTE)?;
@@ -321,5 +355,5 @@ pub async fn oauth_token(
         .oauth
         .token(&provider, &req.id_token, req.device)
         .await?;
-    Ok(Json(session))
+    Ok(mode.issue(session))
 }

@@ -35,7 +35,12 @@ async fn cors_only_exposes_bearer_responses_to_configured_origins() {
             .unwrap();
         assert_eq!(response.status(), StatusCode::OK);
         let headers = response.headers();
-        assert!(!headers.contains_key(ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assert_eq!(
+            headers
+                .get(ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .map(|v| v.as_bytes()),
+            (origin == ALLOWED_ORIGIN).then_some("true".as_bytes())
+        );
         if origin == ALLOWED_ORIGIN {
             assert_eq!(headers[ACCESS_CONTROL_ALLOW_ORIGIN], origin);
         } else {
@@ -55,14 +60,19 @@ async fn cors_preflight_allows_only_configured_origins_methods_and_headers() {
             .header(ACCESS_CONTROL_REQUEST_METHOD, "PATCH")
             .header(
                 ACCESS_CONTROL_REQUEST_HEADERS,
-                "authorization, content-type",
+                "authorization, content-type, x-riftnet-session",
             )
             .send()
             .await
             .unwrap();
         assert!(response.status().is_success());
         let headers = response.headers();
-        assert!(!headers.contains_key(ACCESS_CONTROL_ALLOW_CREDENTIALS));
+        assert_eq!(
+            headers
+                .get(ACCESS_CONTROL_ALLOW_CREDENTIALS)
+                .map(|v| v.as_bytes()),
+            (origin == ALLOWED_ORIGIN).then_some("true".as_bytes())
+        );
         if origin == UNTRUSTED {
             assert!(!headers.contains_key(ACCESS_CONTROL_ALLOW_ORIGIN));
             continue;
@@ -75,7 +85,12 @@ async fn cors_preflight_allows_only_configured_origins_methods_and_headers() {
             ),
             (
                 ACCESS_CONTROL_ALLOW_HEADERS,
-                vec!["authorization", "content-type", "x-chunk-blake3"],
+                vec![
+                    "authorization",
+                    "content-type",
+                    "x-chunk-blake3",
+                    "x-riftnet-session",
+                ],
             ),
         ] {
             let mut values: Vec<_> = headers[name]
