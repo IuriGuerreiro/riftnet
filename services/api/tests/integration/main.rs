@@ -1,5 +1,6 @@
 mod abuse;
 mod bots;
+mod browser_sessions;
 mod friends;
 mod groups;
 mod harness;
@@ -13,3 +14,4 @@ mod server_layout;
 mod server_roles;
 mod servers;
 mod settings;
+mod transport;

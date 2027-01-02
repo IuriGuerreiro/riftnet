@@ -160,5 +160,5 @@ function patchSnapshots(u: ProtoUser, profile: Profile) {
 }
 
 useAuth.subscribe((s, prev) => {
-  if (prev.refreshToken && !s.refreshToken) useProfiles.setState({ byId: {} });
+  if (prev.accessToken && !s.accessToken) useProfiles.setState({ byId: {} });
 });

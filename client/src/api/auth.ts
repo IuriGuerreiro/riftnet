@@ -3,29 +3,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { platform } from "../platform";
 import type { Credentials } from "../schemas/auth";
 import { useAuth } from "../stores/auth";
-import { http } from "./http";
-import type { Session, User } from "./types";
+import { http, login, logout } from "./http";
+import type { User } from "./types";
 
 const device = () => ({ name: platform.deviceName, platform: platform.kind });
 
 export function useCredentials(mode: "login" | "register") {
   return useMutation({
-    mutationFn: (c: Credentials) =>
-      http<Session>(`/auth/${mode}`, {
-        method: "POST",
-        auth: false,
-        body: { ...c, device: device() },
-      }),
-    onSuccess: (s) => useAuth.getState().setSession(s),
+    mutationFn: (c: Credentials) => login(`/auth/${mode}`, { ...c, device: device() }),
   });
 }
 
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => http<undefined>("/auth/logout", { method: "POST" }),
+    mutationFn: logout,
     onSettled: () => {
-      useAuth.getState().clear();
       qc.clear();
     },
   });

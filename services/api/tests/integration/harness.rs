@@ -17,6 +17,7 @@ use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+pub const ALLOWED_ORIGIN: &str = "https://app.example.test";
 const PREFIX: &str = "api_it_";
 const STALE_AFTER_SECS: i64 = 60 * 60;
 const WAIT: Duration = Duration::from_secs(5);
@@ -105,7 +106,7 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
     let key_file = key_dir.join("signing_key");
     let database_url = database_url(&name);
     let config = Config {
-        auth_concurrency: 2,
+        auth_concurrency: 16,
         env: "test".into(),
         addr: "127.0.0.1:0".parse()?,
         database_url: database_url.clone(),
@@ -116,7 +117,11 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         scylla_replication: 1,
         signing_key_file: key_file.clone(),
         machine_id: 1000,
-        cors_origins: vec![],
+        cors_origins: vec![
+            ALLOWED_ORIGIN.into(),
+            "http://localhost:7104".into(),
+            "app://riftnet".into(),
+        ],
         s3_endpoint: env_or("S3_ENDPOINT", "http://127.0.0.1:7106"),
         s3_public_endpoint: None,
         s3_region: "auto".into(),

@@ -36,7 +36,7 @@ This page logs the major technical and product choices behind Riftnet so contrib
 - [ ] Peer-to-peer call transport (trusted direct mode + TURN fallback)
 - [ ] Higher frame rate screen sharing and user-selectable resolution/FPS controls
 - [ ] Server voice channels
-- [ ] OS keychain storage for desktop auth tokens (currently `localStorage`)
+- [x] Desktop sessions use OS-backed Electron safeStorage when available. See [frontend](architecture/frontend.md).
 - [ ] Production observability backend (self-hosted SigNoz vs Grafana stack) and trace sampling
 - [ ] Standalone / self-hosted community nodes and hub-to-node trust
 - [ ] Custom profile/CSS security if themes are added

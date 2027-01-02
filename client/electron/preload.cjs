@@ -21,6 +21,15 @@ sharedTexture?.setSharedTextureReceiver(async ({ importedSharedTexture }) => {
 });
 
 contextBridge.exposeInMainWorld("riftnet", {
+  session:
+    process.isMainFrame &&
+    globalThis.location.protocol === "app:" &&
+    globalThis.location.host === "riftnet"
+      ? {
+          load: () => ipcRenderer.sendSync("riftnet:session", "load"),
+          save: (value) => ipcRenderer.sendSync("riftnet:session", "save", value),
+        }
+      : undefined,
   windows: process.platform === "win32",
   linux: process.platform === "linux",
   onTexture: (cb) => {

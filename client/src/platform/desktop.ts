@@ -1,8 +1,11 @@
+import type { Session } from "../api/types";
+
 export interface SharedTexture {
   getVideoFrame(): VideoFrame;
 }
 
 interface RiftnetBridge {
+  session?: { load(): Session | null; save(value: Session | null): boolean | null };
   windows?: boolean;
   linux?: boolean;
   onTexture?(cb: (texture: SharedTexture) => void): void;

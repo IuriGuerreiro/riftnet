@@ -14,6 +14,8 @@ export interface User {
   links?: string[];
 }
 
+export type BrowserSession = Omit<Session, "refresh_token">;
+
 export interface Session {
   access_token: string;
   access_expires_at: number;

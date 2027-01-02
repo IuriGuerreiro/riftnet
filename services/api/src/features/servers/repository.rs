@@ -300,7 +300,7 @@ impl PgServerRepo {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::db::tests::with_database;
+    use crate::common::db::tests::{with_database, with_database_through};
     use crate::features::servers::service::ServerService;
     use common::snowflake::Snowflake;
     use std::sync::Arc;
@@ -461,26 +461,47 @@ mod tests {
         ));
         Ok(())
     }
+
+    #[tokio::test]
+    #[ignore = "requires local Postgres"]
+    async fn server_names_round_trip_as_bound_sql_parameters() {
+        with_database(verify_server_name_binding).await;
+    }
+
+    async fn verify_server_name_binding(pool: PgPool, _: &str) -> anyhow::Result<()> {
+        sqlx::query("INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner')")
+            .execute(&pool)
+            .await?;
+        let repo = PgServerRepo::new(pool);
+        let name = r#"O'Brien's "Studio" • $1; 100%_live \ archive"#;
+        repo.create(1, 10, 11, 12, "Original").await?;
+        repo.create(1, 20, 21, 22, name).await?;
+
+        let memberships = repo.list(1).await?;
+        let servers: Vec<_> = memberships
+            .iter()
+            .map(|m| (m.server.id, m.server.name.as_str()))
+            .collect();
+        assert_eq!(servers, [(10, "Original"), (20, name)]);
+        Ok(())
+    }
+
     #[tokio::test]
     #[ignore = "requires local Postgres"]
     async fn existing_servers_gain_roles_and_stay_open() {
-        with_database(verify_role_migration).await;
+        with_database_through(18, verify_role_migration).await;
     }
 
     async fn verify_role_migration(pool: PgPool, _: &str) -> anyhow::Result<()> {
-        let roles = include_str!("../../../migrations/0019_server_roles.sql");
         sqlx::raw_sql(
-            "DROP VIEW server_channel_grants, server_member_grants;
-             DROP TABLE server_channel_access, server_member_roles, server_roles;
-             ALTER TABLE server_channels DROP CONSTRAINT server_channels_server_id_id_key;
-             INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member');
+            "INSERT INTO users (id, legacy_identity_id) VALUES (1, 'owner'), (2, 'member');
              INSERT INTO servers VALUES (10, 'First'), (20, 'Second'), (30, 'No channels');
              INSERT INTO server_members VALUES (10, 1, 'owner'), (10, 2, 'member'), (20, 2, 'owner'), (30, 1, 'owner');
              INSERT INTO server_channels VALUES (11, 10, 'general'), (12, 10, 'games'), (21, 20, 'general')",
         )
         .execute(&pool)
         .await?;
-        sqlx::raw_sql(roles).execute(&pool).await?;
+        sqlx::migrate!("./migrations").run(&pool).await?;
         let repo = PgServerRepo::new(pool);
         for server_id in [10, 20, 30] {
             let names: Vec<_> = repo.roles(server_id).await?;

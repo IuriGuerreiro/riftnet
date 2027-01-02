@@ -9,7 +9,7 @@ use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware;
 use common::snowflake::Snowflake;
 use metrics_exporter_prometheus::PrometheusHandle;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowCredentials, CorsLayer};
 
 use crate::common::events::{EventBus, NatsEventBus};
 use crate::common::mailer::{LogMailer, Mailer, SmtpMailer};
@@ -86,6 +86,7 @@ pub struct AppState {
     pub typing: Arc<TypingService>,
     pub tokens: Arc<TokenService>,
     pub limiter: Arc<RateLimiter>,
+    pub web_origins: Arc<[HeaderValue]>,
     pub client_ip_header: Option<HeaderName>,
     pub user_limits: UserLimiter,
     pub socket_slots: SocketSlots,
@@ -247,7 +248,19 @@ pub async fn build(
         mailer,
     ));
     let images = Arc::new(ImageStore::new(file_store));
+    let web_origins: Arc<[HeaderValue]> = config
+        .cors_origins
+        .iter()
+        .filter(|origin| {
+            url::Url::parse(origin).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.origin().ascii_serialization() == **origin
+            })
+        })
+        .filter_map(|origin| origin.parse().ok())
+        .collect();
     let state = AppState {
+        web_origins: web_origins.clone(),
         images: images.clone(),
         push,
         client_ip_header: config.client_ip_header.clone(),
@@ -358,6 +371,9 @@ pub async fn build(
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(origins)
+        .allow_credentials(AllowCredentials::predicate(move |origin, _| {
+            web_origins.contains(origin)
+        }))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -368,6 +384,7 @@ pub async fn build(
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            HeaderName::from_static(auth::session::SESSION_HEADER),
             header::HeaderName::from_static(attachments::CHUNK_HASH_HEADER),
         ]);
 
