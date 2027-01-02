@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { AVATAR_TYPES, avatarFileProblem } from "@/schemas/profile";
 
-export function useImagePick() {
+export function useImagePick(label: string) {
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<{ file: File; url: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -16,6 +16,7 @@ export function useImagePick() {
 
   const fileInput = (
     <input
+      aria-label={label}
       ref={input}
       type="file"
       accept={AVATAR_TYPES.join(",")}

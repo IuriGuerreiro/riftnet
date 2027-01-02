@@ -10,7 +10,7 @@ import { AvatarCropper } from "@/features/settings/AvatarCropper";
 import { useImagePick } from "@/features/settings/useImagePick";
 
 function useImageDraft(server: ServerSummary, kind: ServerImage) {
-  const pick = useImagePick();
+  const pick = useImagePick(`Choose server ${kind} image`);
   const hash = kind === "icon" ? server.icon_hash : server.banner_hash;
   const [crop, setCrop] = useState<{ file: Blob; url: string }>();
   useEffect(

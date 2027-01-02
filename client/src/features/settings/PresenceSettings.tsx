@@ -1,4 +1,5 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown } from "lucide-react";
 import { useEffect } from "react";
 
 import { http } from "@/api/http";
@@ -10,6 +11,13 @@ import {
 } from "@/api/presence-settings";
 import { usePresenceSettings } from "@/api/presence-settings-query";
 import { ErrorText } from "@/components/form";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/stores/auth";
 
@@ -19,7 +27,7 @@ const OPTIONS = [
   {
     value: "do_not_disturb",
     label: "Do not disturb",
-    hint: "Shown as busy.",
+    hint: "Silence notifications and appear busy.",
     dot: "bg-destructive",
   },
   {
@@ -49,33 +57,39 @@ export function PresenceSettings() {
   });
 
   const value = query.data?.presence ?? "online";
+  const selected = OPTIONS.find((o) => o.value === value);
   return (
-    <div role="radiogroup" aria-label="Status" className="grid gap-1.5">
-      {OPTIONS.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          role="radio"
-          aria-checked={value === o.value}
+    <div>
+      <DropdownMenu>
+        <DropdownMenuTrigger
           disabled={!query.data || update.isPending}
-          onClick={() => {
-            const result = presenceSettings.safeParse({ presence: o.value });
-            if (result.success) update.mutate(result.data);
-          }}
-          className={cn(
-            "flex items-center gap-3 rounded-lg px-3 py-2.5 text-left text-sm transition-colors disabled:opacity-60",
-            value === o.value
-              ? "bg-brand/15 ring-1 ring-brand/30 ring-inset"
-              : "hover:bg-white/[0.04]",
-          )}
+          className="flex h-9 w-full items-center gap-2 rounded-lg border border-input bg-surface-1 px-3 text-sm disabled:opacity-60"
+          aria-label={`Status, ${selected?.label}`}
         >
-          <span className={cn("size-2.5 shrink-0 rounded-full", o.dot)} />
-          <span className="flex-1">
-            <span className="block font-medium">{o.label}</span>
-            <span className="block text-xs text-muted-foreground">{o.hint}</span>
-          </span>
-        </button>
-      ))}
+          <span className={cn("size-2.5 rounded-full", selected?.dot)} />
+          {selected?.label}
+          <ChevronDown className="ml-auto size-4 text-muted-foreground" />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start" className="w-64">
+          <DropdownMenuRadioGroup
+            value={value}
+            onValueChange={(presence) => {
+              const result = presenceSettings.safeParse({ presence });
+              if (result.success) update.mutate(result.data);
+            }}
+          >
+            {OPTIONS.map((o) => (
+              <DropdownMenuRadioItem key={o.value} value={o.value} className="gap-3 py-2">
+                <span className={cn("size-2.5 shrink-0 rounded-full", o.dot)} />
+                <span>
+                  {o.label}
+                  <span className="block text-xs text-muted-foreground">{o.hint}</span>
+                </span>
+              </DropdownMenuRadioItem>
+            ))}
+          </DropdownMenuRadioGroup>
+        </DropdownMenuContent>
+      </DropdownMenu>
       <ErrorText error={query.error ?? update.error} />
     </div>
   );
