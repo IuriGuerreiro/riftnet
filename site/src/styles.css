@@ -758,6 +758,48 @@ footer .brand {
   font-size: 24px;
 }
 
+.policy {
+  max-width: 760px;
+  padding-block: calc(var(--header) + 40px) 96px;
+}
+.policy h1 {
+  font-size: clamp(38px, 6vw, 64px);
+  transform: none;
+  white-space: normal;
+}
+.policy h2 {
+  margin-top: 52px;
+  font-size: 25px;
+  font-weight: 750;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  text-transform: none;
+}
+.policy p,
+.policy ul {
+  margin-top: 16px;
+  color: #e3e0f0;
+}
+.policy ul {
+  padding-left: 1.2em;
+  list-style: disc;
+}
+.policy li + li {
+  margin-top: 10px;
+}
+.policy strong {
+  color: white;
+}
+.policy a {
+  color: var(--lavender);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.policy .updated {
+  color: var(--muted);
+  font-size: 16px;
+}
+
 .menu {
   background: #ffffff12;
   border-radius: 100px;
