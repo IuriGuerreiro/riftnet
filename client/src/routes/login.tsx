@@ -52,7 +52,7 @@ export function LoginPage() {
         mode === "login"
           ? isDesktop
             ? "Log in to your Riftnet account."
-            : "You�ll need to sign in again if you reload or close this tab."
+            : "You'll need to sign in again if you reload or close this tab."
           : "It takes a minute. You'll pick a username next."
       }
       footer={
