@@ -44,12 +44,13 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+function features(key, names) {
+  const current = app.commandLine.getSwitchValue(key);
+  app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
+}
+
 if (process.platform === "win32") {
   applyGraphicsPreference();
-  const features = (key, names) => {
-    const current = app.commandLine.getSwitchValue(key);
-    app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
-  };
   features("enable-features", [
     "AllowWgcScreenCapturer",
     "MediaFoundationVideoEncodeAccelerator",
@@ -64,7 +65,8 @@ if (process.platform === "win32") {
 }
 
 if (process.platform === "linux") {
-  app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+  features("enable-features", ["WebRTCPipeWireCapturer", "AcceleratedVideoEncoder"]);
+  features("disable-features", ["ForceSoftwareForLowResolutions"]);
 }
 
 // WARN: URL.origin is "null" for custom schemes like app://, so build it from protocol + host.

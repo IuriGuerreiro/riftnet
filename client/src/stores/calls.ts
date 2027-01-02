@@ -13,6 +13,7 @@ import { DirectLink, type DirectState } from "../call/directLink";
 import { type Slot, SLOTS, stunServer } from "../call/directSdp";
 import { attachLaser, detachLaser } from "../call/laser";
 import { LASER } from "../call/laserWire";
+import { sendHeadersFirst } from "../call/linuxEncoder";
 import { startVoiceActivation } from "../call/micActivation";
 import {
   setCaptureQuality,
@@ -23,6 +24,7 @@ import {
   usesNativeCapture,
 } from "../call/nativeCapture";
 import type { NetworkTestState } from "../call/networkTest";
+import { shareFailure } from "../call/shareFailure";
 import {
   decodeTagged,
   encodeInput,
@@ -346,6 +348,7 @@ export const useCalls = create<CallsState>((set, get) => {
     else mic.setVolume(latest.inputVolume);
     const video = pc.addTransceiver("video", { direction: "sendrecv" });
     videoSender = video.sender;
+    sendHeadersFirst(videoSender);
     inputCh = pc.createDataChannel(RELIABLE, { ordered: true });
     moveCh = pc.createDataChannel(LATEST, { ordered: false, maxRetransmits: 0 });
     for (const ch of [inputCh, moveCh]) {
@@ -764,7 +767,10 @@ export const useCalls = create<CallsState>((set, get) => {
           video: captureConstraints(requested),
           audio: Boolean(screenAudioSender && useAudioSettings.getState().shareAudio),
         });
-      } catch {
+      } catch (e) {
+        const failure = await desktop<string>("display_media_failure").catch(() => null);
+        const audioError = shareFailure(e, failure);
+        if (audioError && videoSender === sender) set({ audioError });
         return;
       } finally {
         picking = false;
