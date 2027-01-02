@@ -93,6 +93,7 @@ export function createHttp({ baseUrl, auth: useAuth, withLock = (fn) => fn() }: 
       useAuth.getState().setSession(session);
       return true;
     } catch (err) {
+      if (useAuth.getState().refreshToken !== refreshToken) return false;
       if (err instanceof ApiError && err.code === "refresh_superseded") {
         await useAuth.persist.rehydrate();
         return useAuth.getState().refreshToken !== refreshToken;

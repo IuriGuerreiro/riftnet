@@ -1,13 +1,14 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 
 import { firewallCommands } from "./firewall.mjs";
 import { applyGraphicsPreference, graphicsCommands } from "./graphics.mjs";
 import { notificationCommands } from "./notifications.mjs";
 import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
+import { sessionHandler } from "./session.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
@@ -161,6 +162,16 @@ function createWindow() {
       sandbox: true,
     },
   });
+
+  if (!DEV_ORIGIN) {
+    const handler = sessionHandler(
+      win.webContents,
+      path.join(app.getPath("userData"), "session.bin"),
+      safeStorage,
+    );
+    ipcMain.on("riftnet:session", handler);
+    win.once("closed", () => ipcMain.off("riftnet:session", handler));
+  }
 
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);

@@ -13,6 +13,7 @@ import { PasswordInput } from "@/components/form/PasswordInput";
 import { PasswordRules } from "@/components/form/PasswordRules";
 import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { SubmitButton } from "@/components/form/SubmitButton";
+import { isDesktop } from "@/platform/desktop";
 import { type Credentials, loginSchema, registerSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
 
@@ -49,7 +50,9 @@ export function LoginPage() {
       title={mode === "login" ? "Welcome back" : "Create your account"}
       subtitle={
         mode === "login"
-          ? "Log in to your Riftnet account."
+          ? isDesktop
+            ? "Log in to your Riftnet account."
+            : "You�ll need to sign in again if you reload or close this tab."
           : "It takes a minute. You'll pick a username next."
       }
       footer={

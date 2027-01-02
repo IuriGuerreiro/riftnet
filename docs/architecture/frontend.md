@@ -74,5 +74,9 @@ stateDiagram-v2
 The router redirects based on auth state: `/login`, `/username`, or `/`.
 
 - `src/api/http.ts` attaches the Bearer access token and refreshes automatically before expiry (and retries once on HTTP 401).
-- If refresh fails, the auth store clears and redirects to `/login`.
-- Access and refresh tokens are currently persisted in `localStorage` via Zustand (`src/stores/auth.ts`). The Android app keeps them encrypted with the Android Keystore (`mobile/src/api/session.ts`). Moving desktop tokens into the OS keychain is still open work.
+- A refresh rejection (HTTP 401) clears the matching session and redirects to `/login`. Network errors leave the session in memory.
+- Web and desktop remove the legacy `auth` entry from local and session storage at startup when permitted. They never import it. Shared HTTP refresh reads the live store, including after a desktop write failure.
+- Web sessions live in one document. New tabs and reloads require sign-in. Google sign-in keeps only the PKCE verifier in session storage across the redirect and consumes it before exchanging the code. A script running in the app can still read live credentials.
+- The bundled Electron app restores the session before routing. Only its main frame can request a session read, replacement or removal. The main process encrypts the token pair, expiry and user with [Electron safeStorage](https://www.electronjs.org/docs/latest/api/safe-storage) in `userData/session.bin`. Synchronous IPC and file operations order saves and logout across reloads, at the cost of potentially blocking the UI during keychain or disk access.
+- The Vite desktop server uses memory only. Unavailable encryption and Linux backends other than libsecret or KWallet cause the saved session to be discarded. A decryption or write error disables persistence for that window and attempts to remove the old file. If the OS prevents both deletion and truncation, encrypted data may remain. Temporary files are never restored.
+- Android keeps its existing Keystore-backed storage (`mobile/src/api/session.ts`).

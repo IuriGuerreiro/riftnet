@@ -11,6 +11,7 @@ What is supported today:
 - **Email verification:** Sends a 6-digit code over SMTP (or logs it in local dev if `SMTP_URL` is unset). You can resend codes from **Settings -> Account**. Signing in does not require verifying your email first.
 - **Password change and reset:** Change your password while signed in (signs out other devices), or request a 6-digit reset code if you forgot it (signs out all devices).
 - **Session management:** List active devices and sign out one device or all other devices at once.
+- **Staying signed in:** Sign in again after reloading or closing a web tab, or opening another tab. Closing the page does not revoke the server session. Use **Log out** to end it. The installed desktop app remembers your login when secure storage is available. If you previously used browser storage, sign in once after updating.
 
 Current limits:
 
