@@ -2,13 +2,13 @@ use async_trait::async_trait;
 use chrono::{DateTime, Utc};
 use sqlx::PgPool;
 
-use super::models::Attachment;
+use super::models::{Attachment, Reserved, StorageCaps};
 use crate::common::error::RepoError;
 use crate::{pg, sql};
 
 #[async_trait]
 pub trait AttachmentRepo: Send + Sync {
-    async fn insert(&self, a: &Attachment) -> Result<(), RepoError>;
+    async fn insert(&self, a: &Attachment, caps: StorageCaps) -> Result<Reserved, RepoError>;
     async fn get(&self, id: i64) -> Result<Option<Attachment>, RepoError>;
     async fn put_chunk(
         &self,
@@ -46,6 +46,8 @@ pub trait AttachmentRepo: Send + Sync {
     async fn delete(&self, id: i64) -> Result<(), RepoError>;
 }
 
+const STORAGE_LOCK: i64 = 0x5249_4654_4649_4c45;
+
 #[derive(derive_more::Constructor)]
 pub struct PgAttachmentRepo {
     pool: PgPool,
@@ -53,14 +55,32 @@ pub struct PgAttachmentRepo {
 
 #[async_trait]
 impl AttachmentRepo for PgAttachmentRepo {
-    async fn insert(&self, a: &Attachment) -> Result<(), RepoError> {
+    #[tracing::instrument(name = "db INSERT attachments", skip_all, err(Display), fields(otel.kind = "client", db.system = "postgresql", db.operation = "INSERT", db.collection.name = "attachments"))]
+    async fn insert(&self, a: &Attachment, caps: StorageCaps) -> Result<Reserved, RepoError> {
+        let mut tx = self.pool.begin().await?;
+        // INVARIANT: one reservation at a time, or parallel uploads could pass the caps together.
+        sql!(
+            &mut *tx,
+            exec,
+            "SELECT pg_advisory_xact_lock($1)",
+            STORAGE_LOCK
+        )?;
+        let sql = "SELECT COALESCE(SUM(size) FILTER (WHERE uploader_id = $1 \
+               AND status <> 'deleting' AND expires_at > now()), 0)::BIGINT, \
+             COALESCE(SUM(size), 0)::BIGINT FROM attachments";
+        let (mine, total): (i64, i64) = sql!(&mut *tx, one, sql, a.uploader_id)?;
+        if mine.saturating_add(a.size) > caps.per_user {
+            return Ok(Reserved::UserFull);
+        }
+        if total.saturating_add(a.size) > caps.total {
+            return Ok(Reserved::StorageFull);
+        }
         let sql = "INSERT INTO attachments (id, conversation_id, uploader_id, message_id, filename, content_type, \
              size, chunk_size, chunk_count, object_key, upload_id, blake3, status, created_at, expires_at) \
              VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)";
-        pg!(
-            &self.pool,
+        sql!(
+            &mut *tx,
             exec,
-            "INSERT attachments",
             sql,
             a.id,
             a.conversation_id,
@@ -78,7 +98,8 @@ impl AttachmentRepo for PgAttachmentRepo {
             a.created_at,
             a.expires_at
         )?;
-        Ok(())
+        tx.commit().await?;
+        Ok(Reserved::Saved)
     }
 
     async fn get(&self, id: i64) -> Result<Option<Attachment>, RepoError> {

@@ -7,9 +7,11 @@ use chrono::{DateTime, Utc};
 use common::snowflake::Snowflake;
 
 use super::models::{
-    Attachment, CHUNK_SIZE, MAX_CONTENT_TYPE_LEN, MAX_FILENAME_CHARS, Status, chunk_count,
+    Attachment, CHUNK_SIZE, MAX_CONTENT_TYPE_LEN, MAX_FILENAME_CHARS, Reserved, Status,
+    StorageCaps, chunk_count,
 };
 use super::repository::AttachmentRepo;
+use crate::common::disk;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
 use crate::common::upload::{UploadSlot, UploadSlots};
@@ -43,6 +45,8 @@ const CHUNKS_PER_USER: usize = 4;
 
 pub struct Limits {
     pub max_bytes: i64,
+    pub caps: StorageCaps,
+    pub min_free_bytes: i64,
     pub ttl: Duration,
 }
 
@@ -63,6 +67,7 @@ pub struct AttachmentService {
     ids: Arc<Snowflake>,
     limits: Limits,
     chunk_slots: UploadSlots,
+    free_bytes: fn() -> anyhow::Result<i64>,
 }
 
 impl AttachmentService {
@@ -84,6 +89,7 @@ impl AttachmentService {
             ids,
             limits,
             chunk_slots: UploadSlots::new(CHUNKS_IN_FLIGHT, CHUNKS_PER_USER),
+            free_bytes: disk::free_bytes,
         }
     }
 
@@ -99,6 +105,7 @@ impl AttachmentService {
         let content_type = clean_content_type(new.content_type);
         let blake3 = parse_hash(new.blake3_hex)?;
         self.check_can_send(me, new.conversation_id).await?;
+        self.check_disk(new.size)?;
 
         let id = self.ids.next_id() as i64;
         let object_key = object_key(new.conversation_id, id);
@@ -122,12 +129,18 @@ impl AttachmentService {
             created_at: now,
             expires_at: now + self.limits.ttl,
         };
-        if let Err(err) = self.repo.insert(&attachment).await {
+        let refused = match self.repo.insert(&attachment, self.limits.caps).await {
+            Ok(Reserved::Saved) => None,
+            Ok(Reserved::UserFull) => Some(user_storage_full(self.limits.caps.per_user)),
+            Ok(Reserved::StorageFull) => Some(storage_full()),
+            Err(err) => Some(err.into()),
+        };
+        if let Some(err) = refused {
             let _ = self
                 .store
                 .abort_upload(&attachment.object_key, &upload_id_for_abort)
                 .await;
-            return Err(err.into());
+            return Err(err);
         }
         Ok(attachment)
     }
@@ -182,6 +195,7 @@ impl AttachmentService {
             ));
         }
 
+        self.check_disk(data.len() as i64)?;
         let etag = self
             .store
             .put_part(&a.object_key, &a.upload_id, idx as u32, data)
@@ -315,6 +329,15 @@ impl AttachmentService {
         Ok(())
     }
 
+    fn check_disk(&self, incoming: i64) -> Result<(), ApiError> {
+        let free = (self.free_bytes)()?;
+        if free.saturating_sub(incoming) < self.limits.min_free_bytes {
+            tracing::warn!(free, "disk nearly full: upload refused");
+            return Err(storage_full());
+        }
+        Ok(())
+    }
+
     async fn check_can_send(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
         match self
             .conversations
@@ -355,6 +378,24 @@ impl AttachmentService {
         }
         Ok(a)
     }
+}
+
+fn storage_full() -> ApiError {
+    ApiError::conflict(
+        "storage_full",
+        "File storage is full right now. Try again later.",
+    )
+}
+
+fn user_storage_full(cap: i64) -> ApiError {
+    let gb = cap as f64 / f64::from(1 << 30);
+    ApiError::conflict(
+        "user_storage_full",
+        format!(
+            "This file would put you over your {gb:.0} GB file limit. \
+             Delete messages with files, or wait for old files to expire."
+        ),
+    )
 }
 
 fn object_key(conversation_id: i64, id: i64) -> String {
@@ -523,9 +564,22 @@ mod tests {
     }
     #[async_trait]
     impl AttachmentRepo for FakeRepo {
-        async fn insert(&self, a: &Attachment) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().insert(a.id, a.clone());
-            Ok(())
+        async fn insert(&self, a: &Attachment, caps: StorageCaps) -> Result<Reserved, RepoError> {
+            let mut rows = self.rows.lock().unwrap();
+            let used = |who: Option<i64>| -> i64 {
+                rows.values()
+                    .filter(|r| who.is_none_or(|id| r.uploader_id == id))
+                    .map(|r| r.size)
+                    .sum()
+            };
+            if used(Some(a.uploader_id)) + a.size > caps.per_user {
+                return Ok(Reserved::UserFull);
+            }
+            if used(None) + a.size > caps.total {
+                return Ok(Reserved::StorageFull);
+            }
+            rows.insert(a.id, a.clone());
+            Ok(Reserved::Saved)
         }
         async fn get(&self, id: i64) -> Result<Option<Attachment>, RepoError> {
             Ok(self.rows.lock().unwrap().get(&id).cloned())
@@ -736,6 +790,11 @@ mod tests {
             Arc::new(Snowflake::new(1)),
             Limits {
                 max_bytes,
+                caps: StorageCaps {
+                    per_user: 1 << 30,
+                    total: 1 << 32,
+                },
+                min_free_bytes: 0,
                 ttl: Duration::from_secs(7 * 24 * 60 * 60),
             },
         );
@@ -865,6 +924,41 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn full_storage_refuses_the_upload_and_drops_its_parts() {
+        let (mut svc, repo, store) = service(100);
+        svc.limits.caps = StorageCaps {
+            per_user: 10,
+            total: 15,
+        };
+        let h = blake3::hash(b"x").to_hex();
+        svc.start(ALICE, upload(10, &h)).await.unwrap();
+        let err = svc.start(ALICE, upload(1, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "user_storage_full");
+        let err = svc.start(BOB, upload(6, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+        svc.start(BOB, upload(5, &h)).await.unwrap();
+        assert_eq!(repo.rows.lock().unwrap().len(), 2);
+        assert_eq!(store.pending.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_nearly_full_disk_stops_new_and_running_uploads() {
+        let (mut svc, _, store) = service(100);
+        svc.limits.min_free_bytes = 1000;
+        svc.free_bytes = || Ok(1005);
+        let data = Bytes::from_static(b"hello");
+        let h = blake3::hash(&data).to_hex();
+        let a = svc.start(ALICE, upload(5, &h)).await.unwrap();
+        let err = svc.start(ALICE, upload(6, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+
+        svc.free_bytes = || Ok(1004);
+        let err = svc.put_chunk(ALICE, a.id, 0, &h, data).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+        assert!(store.parts.lock().unwrap().is_empty());
     }
 
     #[tokio::test]

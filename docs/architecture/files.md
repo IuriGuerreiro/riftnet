@@ -13,6 +13,10 @@ Code: `services/api/src/features/attachments/`. Storage: S3-compatible bucket vi
 ### Limits and retention
 
 - **Default max file size:** 100 MiB (`ATTACHMENT_MAX_BYTES = 104857600`).
+- **Storage per user:** 1 GiB of unexpired files (`ATTACHMENT_USER_MAX_BYTES`). Deleting a message frees its files right away.
+- **Storage for all chat files:** 40 GiB (`ATTACHMENT_TOTAL_MAX_BYTES`). Expired files count until the hourly cleanup removes them.
+- **Free disk space:** production refuses uploads that would leave less than 15 GiB free (`ATTACHMENT_MIN_FREE_BYTES`, 0 in development). This also stops uploads that are already running.
+- **When storage is full:** the API answers 409 with `user_storage_full` or `storage_full`. An upload counts from the moment it starts, and an unfinished one counts for up to 24 hours.
 - **Chunk size:** 8 MiB (`CHUNK_SIZE`), each chunk verified with a BLAKE3 hash header.
 - **Attachments per message:** Up to 10.
 - **Retention:** 7 days by default (`ATTACHMENT_TTL_HOURS = 168`). A background cleanup task runs every hour to remove expired attachments from Postgres and object storage.

@@ -1,3 +1,5 @@
+use api::features::attachments::models::{Attachment, Reserved, StorageCaps};
+use api::features::attachments::repository::{AttachmentRepo, PgAttachmentRepo};
 use protocol::v1::{self, envelope::Payload};
 use reqwest::StatusCode;
 use serde_json::{Value, json};
@@ -291,6 +293,51 @@ async fn channel_access_covers_every_message_action() {
     )
     .await;
     expect_status(start(&c.outsider).json(&file), StatusCode::NOT_FOUND).await;
+}
+
+#[tokio::test]
+#[ignore = "needs infra: docker compose up"]
+async fn parallel_uploads_cannot_pass_the_storage_caps() {
+    let c = Community::new().await;
+    let mut file = new_file(c.channel, "a.bin", "text/plain");
+    file["size"] = json!(300_000);
+    let start = || async {
+        let request = c.http.post(&c.owner, "/attachments").json(&file);
+        let response = request.send().await.unwrap();
+        (
+            response.status(),
+            response.json::<Value>().await.unwrap()["code"].clone(),
+        )
+    };
+    let replies = futures::future::join_all((0..8).map(|_| start())).await;
+    let (saved, refused): (Vec<_>, Vec<_>) = replies
+        .into_iter()
+        .partition(|(status, _)| *status == StatusCode::CREATED);
+    assert_eq!((saved.len(), refused.len()), (3, 5));
+    let full = (StatusCode::CONFLICT, json!("user_storage_full"));
+    assert!(refused.iter().all(|reply| *reply == full));
+
+    let pool = sqlx::PgPool::connect(&server().database_url).await.unwrap();
+    let sql = "SELECT * FROM attachments WHERE uploader_id = $1 LIMIT 1";
+    let row: Attachment = sqlx::query_as(sql)
+        .bind(c.owner.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    let caps = StorageCaps {
+        per_user: i64::MAX,
+        total: 900_000,
+    };
+    let repo = PgAttachmentRepo::new(pool.clone());
+    let refused = repo.insert(&row, caps).await.unwrap();
+    assert_eq!(refused, Reserved::StorageFull);
+
+    sqlx::query("UPDATE attachments SET expires_at = now() WHERE id = $1")
+        .bind(row.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(start().await.0, StatusCode::CREATED);
 }
 
 #[tokio::test]
