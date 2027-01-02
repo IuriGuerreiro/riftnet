@@ -17,6 +17,9 @@ Backend: `services/api/src/features/users/`. Contract: `proto/v1/users.proto`.
 | `bio` | Up to 190 chars, newlines allowed, no other control chars |
 | `pronouns` | Up to 40 chars after trim, no control chars (`""` clears) |
 | `accent_color` | `"#rrggbb"` (stored as integer; `""` clears) |
+| `name_color` | `"#rrggbb"` color of the name in chat, member lists, and cards (`""` clears). Clients lighten it when it is too dark to read |
+| `status_emoji` | One emoji, up to 16 chars, shown before the custom status (`""` clears) |
+| `links` | Up to 5 `https://` URLs of 200 chars each, no credentials; normalized and deduplicated (`[]` clears) |
 | `avatar_hash` | Hex ID (`BLAKE3(image + nonce)`) or null |
 | `banner_hash` | Hex ID (`BLAKE3(image + nonce)`) or null |
 
@@ -26,7 +29,7 @@ All routes require Bearer authentication. Profiles and avatars are readable by a
 
 | Method and path | Behavior |
 | --- | --- |
-| `PATCH /me` | Atomic update of `{ display_name?, bio?, custom_status?, pronouns?, accent_color? }` (missing = keep, `""` = clear) |
+| `PATCH /me` | Atomic update of `{ display_name?, bio?, custom_status?, pronouns?, accent_color?, name_color?, status_emoji?, links? }` (missing = keep, `""` = clear) |
 | `PUT /me/avatar` / `DELETE /me/avatar` | Upload (raw body, max 8 MB) or remove avatar |
 | `PUT /me/banner` / `DELETE /me/banner` | Upload (raw body, max 8 MB) or remove banner |
 | `GET /users/{id}` | Fetch user profile |
@@ -34,6 +37,12 @@ All routes require Bearer authentication. Profiles and avatars are readable by a
 | `GET /users/{id}/banner/{hash}` | Returns 5-minute signed WebP URL (`960x384`) |
 
 Avatar and banner uploads share a rate limit of 10 uploads per hour per user.
+
+### Server nicknames
+
+`PUT /servers/{id}/members/me/nickname` takes `{ nickname }` (same rules as `display_name`, `""` clears, 20 per minute) and returns `204`. It is stored in `server_members.nickname`, so leaving a server removes it.
+
+In a server, a member's name is the nickname, then the display name, then the username. The member list (`name`, `nickname`, `name_color`) and channel message `author_name` follow this order. A change pushes `ServerUpdated` to every member, and clients refetch the member list. A colored role wins over `name_color` in the member list.
 
 ### Image pipeline (`services/api/src/features/users/image.rs`)
 

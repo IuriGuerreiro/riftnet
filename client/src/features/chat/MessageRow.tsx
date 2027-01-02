@@ -40,7 +40,7 @@ import type { ChatMessage } from "@/stores/chat";
 import { messageDomId } from "./jumpTo";
 import type { MessageActions } from "./messageActions";
 import { MessageEditor } from "./MessageEditor";
-import { MessageFrame, MessageText } from "./MessageFrame";
+import { type MemberLook, MessageFrame, MessageText } from "./MessageFrame";
 
 const QUICK = ["👍", "😂", "🔥"];
 
@@ -88,6 +88,7 @@ export function MessageRow({
   writable,
   nameFor,
   badge,
+  member,
   quote,
   actions,
   onDelete,
@@ -100,6 +101,7 @@ export function MessageRow({
   writable: boolean;
   nameFor: (id: bigint) => string;
   badge?: ReactNode;
+  member?: MemberLook;
   quote?: ReactNode;
   actions: MessageActions;
   onDelete: (m: ChatMessage) => void;
@@ -193,6 +195,7 @@ export function MessageRow({
           active={picker !== null || editing || menuOpen}
           quote={quote}
           badge={badge}
+          member={member}
         >
           {editing ? (
             <MessageEditor

@@ -4,15 +4,18 @@ import { type ReactNode, useState } from "react";
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
 import { ActivityLine } from "@/features/profile/ActivityLine";
 import { ProfileTrigger } from "@/features/profile/ProfileTrigger";
+import { readableNameColor } from "@/lib/color";
 import { cn } from "@/lib/utils";
 import { PresenceStatus, usePresence } from "@/stores/presence";
-import { useProfile } from "@/stores/profiles";
+import { statusOf, useProfile } from "@/stores/profiles";
 
 export interface Person {
   id: string;
   name: string;
   owner?: boolean;
   color?: string;
+  nameColor?: string;
+  nickname?: string;
   role?: { name: string; position: number };
 }
 
@@ -25,12 +28,15 @@ function Label({ children }: { children: ReactNode }) {
 }
 
 function Row({ p, online, extra }: { p: Person; online: boolean; extra?: ReactNode }) {
-  const status = useProfile(p.id)?.customStatus;
+  const profile = useProfile(p.id);
+  const status = statusOf(profile);
+  const nameColor = profile ? profile.nameColor : p.nameColor;
   return (
     <div className="group/person flex items-center gap-1 rounded-lg pr-1 hover:bg-accent/60">
       <ProfileTrigger
         userId={p.id}
         label={p.name}
+        nickname={p.nickname}
         className={cn(
           "flex min-w-0 flex-1 items-center gap-2.5 px-2 py-1.5 text-left",
           !online && "opacity-70",
@@ -39,7 +45,10 @@ function Row({ p, online, extra }: { p: Person; online: boolean; extra?: ReactNo
         <AvatarWithStatus userId={p.id} ringClass="border-surface-1" />
         <span className="min-w-0 flex-1">
           <span className="flex items-center gap-1">
-            <span className="truncate text-[13px] font-medium" style={{ color: p.color }}>
+            <span
+              className="truncate text-[13px] font-medium"
+              style={{ color: p.color ?? readableNameColor(nameColor) }}
+            >
               {p.name}
             </span>
             {p.owner && <Crown aria-label="Owner" className="size-3 shrink-0 text-warning/80" />}

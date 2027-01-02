@@ -13,6 +13,9 @@ pub struct ProfileUpdate<'a> {
     pub custom_status: Option<Option<&'a str>>,
     pub pronouns: Option<Option<&'a str>>,
     pub accent_color: Option<Option<i32>>,
+    pub name_color: Option<Option<i32>>,
+    pub status_emoji: Option<Option<&'a str>>,
+    pub links: Option<&'a [String]>,
 }
 
 #[async_trait]
@@ -98,7 +101,10 @@ impl UserRepo for PgUserRepo {
                bio = CASE WHEN $4 THEN $5 ELSE bio END, \
                custom_status = CASE WHEN $6 THEN $7 ELSE custom_status END, \
                pronouns = CASE WHEN $8 THEN $9 ELSE pronouns END, \
-               accent_color = CASE WHEN $10 THEN $11 ELSE accent_color END \
+               accent_color = CASE WHEN $10 THEN $11 ELSE accent_color END, \
+               name_color = CASE WHEN $12 THEN $13 ELSE name_color END, \
+               status_emoji = CASE WHEN $14 THEN $15 ELSE status_emoji END, \
+               links = COALESCE($16, links) \
              WHERE id = $1 RETURNING *";
         pg!(
             &self.pool,
@@ -116,6 +122,11 @@ impl UserRepo for PgUserRepo {
             u.pronouns.flatten(),
             u.accent_color.is_some(),
             u.accent_color.flatten(),
+            u.name_color.is_some(),
+            u.name_color.flatten(),
+            u.status_emoji.is_some(),
+            u.status_emoji.flatten(),
+            u.links,
         )
     }
 
@@ -173,6 +184,9 @@ pub(crate) mod tests {
                         banner_hash: None,
                         accent_color: None,
                         pronouns: None,
+                        name_color: None,
+                        status_emoji: None,
+                        links: Vec::new(),
                     },
                 );
             }
@@ -235,6 +249,15 @@ pub(crate) mod tests {
                 }
                 if let Some(v) = up.accent_color {
                     u.accent_color = v;
+                }
+                if let Some(v) = up.name_color {
+                    u.name_color = v;
+                }
+                if let Some(v) = up.status_emoji {
+                    u.status_emoji = v.map(String::from);
+                }
+                if let Some(v) = up.links {
+                    u.links = v.to_vec();
                 }
                 u.clone()
             }))

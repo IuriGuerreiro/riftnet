@@ -5,10 +5,11 @@ import { Avatar } from "@/components/Avatar";
 import { StatusDot } from "@/components/StatusDot";
 import { useActivityOf } from "@/features/profile/helpers";
 import { bannerStyle } from "@/features/profile/helpers";
-import { ProfileActions } from "@/features/profile/ProfileCard";
+import { ProfileActions, ProfileLinks } from "@/features/profile/ProfileCard";
+import { readableNameColor } from "@/lib/color";
 import { useCalls } from "@/stores/calls";
 import { useConnection } from "@/stores/connection";
-import { nameOf, useProfile } from "@/stores/profiles";
+import { nameOf, statusOf, useProfile } from "@/stores/profiles";
 import { useIsBlocked } from "@/stores/safety";
 import { useUi } from "@/stores/ui";
 
@@ -23,6 +24,7 @@ export function DmProfilePanel({
   useLoadProfile(userId);
   const { data: banner } = useBannerUrl(userId, profile?.bannerHash ?? null);
   const activity = useActivityOf(userId);
+  const status = statusOf(profile);
   const ws = useConnection((s) => s.ws);
   const inCall = useCalls((s) => s.current !== null);
   const setCallView = useUi((s) => s.setCallView);
@@ -46,7 +48,10 @@ export function DmProfilePanel({
             className="absolute right-0.5 bottom-0.5 size-5! border-4 border-surface-1"
           />
         </span>
-        <h3 className="mt-2.5 text-[17px] leading-tight font-semibold tracking-[-0.01em] break-words">
+        <h3
+          className="mt-2.5 text-[17px] leading-tight font-semibold tracking-[-0.01em] break-words"
+          style={{ color: readableNameColor(profile?.nameColor) }}
+        >
           {nameOf(profile)}
         </h3>
         <p className="mt-0.5 text-xs text-muted-foreground">
@@ -54,9 +59,9 @@ export function DmProfilePanel({
           {profile?.username && profile.pronouns && <span aria-hidden> · </span>}
           {profile?.pronouns && <span>{profile.pronouns}</span>}
         </p>
-        {profile?.customStatus && (
+        {status && (
           <p className="mt-2.5 inline-block max-w-full truncate rounded-md border border-white/[0.06] bg-surface-2 px-2 py-1 text-xs text-foreground/90">
-            {profile.customStatus}
+            {status}
           </p>
         )}
         {profile?.bio && (
@@ -64,6 +69,7 @@ export function DmProfilePanel({
             {profile.bio}
           </p>
         )}
+        <ProfileLinks links={profile?.links ?? []} />
         <div className="mt-3 flex gap-1.5">
           {!blocked && (
             <button

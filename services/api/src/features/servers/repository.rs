@@ -83,7 +83,7 @@ impl PgServerRepo {
     ) -> Result<Vec<ServerMember>, RepoError> {
         let sql =
             "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
-             false AS is_owner, '{}'::bigint[] AS role_ids
+             NULL AS nickname, NULL::integer AS name_color, false AS is_owner, '{}'::bigint[] AS role_ids
              FROM server_bans b JOIN users u ON u.id = b.user_id
              WHERE b.server_id = $1 AND b.user_id > $2 ORDER BY b.user_id LIMIT 101";
         sql!(&self.pool, all, sql, server_id, after_id)
@@ -119,7 +119,8 @@ impl PgServerRepo {
             return Ok(None);
         }
         let sql =
-            "SELECT u.id, COALESCE(NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
+            "SELECT u.id, COALESCE(m.nickname, NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name,
+             m.nickname, u.name_color,
              m.role = 'owner' AS is_owner,
              ARRAY(SELECT r.role_id FROM server_member_roles r WHERE r.server_id = m.server_id
                    AND r.user_id = m.user_id ORDER BY r.role_id) AS role_ids
@@ -128,6 +129,17 @@ impl PgServerRepo {
         let rows = sql!(&mut *tx, all, sql, server_id, after_id)?;
         tx.commit().await?;
         Ok(Some(rows))
+    }
+
+    pub async fn set_nickname(
+        &self,
+        server_id: i64,
+        user_id: i64,
+        nickname: Option<&str>,
+    ) -> Result<bool, RepoError> {
+        let sql = "UPDATE server_members SET nickname = $3 WHERE server_id = $1 AND user_id = $2";
+        let done = sql!(&self.pool, exec, sql, server_id, user_id, nickname)?;
+        Ok(done.rows_affected() > 0)
     }
 
     pub async fn create(
@@ -177,17 +189,18 @@ impl PgServerRepo {
             name: String,
             icon_hash: Option<String>,
             banner_hash: Option<String>,
+            nickname: Option<String>,
             owner: bool,
             permissions: Permissions,
             rank: i32,
         }
         let sql = "SELECT s.id, s.name, encode(s.icon_hash, 'hex') AS icon_hash,
-                 encode(s.banner_hash, 'hex') AS banner_hash, m.role = 'owner' AS owner,
+                 encode(s.banner_hash, 'hex') AS banner_hash, m.nickname, m.role = 'owner' AS owner,
                  COALESCE(bit_or(r.permissions), 0) AS permissions, COALESCE(max(r.position), 0) AS rank
              FROM server_members m JOIN servers s ON s.id = m.server_id
              LEFT JOIN server_member_grants g ON g.server_id = m.server_id AND g.user_id = m.user_id
              LEFT JOIN server_roles r ON r.server_id = g.server_id AND r.id = g.role_id
-             WHERE m.user_id = $1 GROUP BY s.id, m.role ORDER BY s.id";
+             WHERE m.user_id = $1 GROUP BY s.id, m.role, m.nickname ORDER BY s.id";
         let rows: Vec<MembershipRow> = sql!(&self.pool, all, sql, user_id)?;
         Ok(rows
             .into_iter()
@@ -200,6 +213,7 @@ impl PgServerRepo {
                     },
                     icon_hash: row.icon_hash,
                     banner_hash: row.banner_hash,
+                    nickname: row.nickname,
                     is_owner: standing.is_owner,
                     permissions: standing.permissions,
                     rank: standing.rank,
@@ -261,13 +275,19 @@ impl PgServerRepo {
         }))
     }
 
-    pub async fn authors(&self, ids: &[i64]) -> Result<HashMap<i64, Author>, RepoError> {
+    pub async fn authors(
+        &self,
+        server_id: i64,
+        ids: &[i64],
+    ) -> Result<HashMap<i64, Author>, RepoError> {
         if ids.is_empty() {
             return Ok(HashMap::new());
         }
-        let sql = "SELECT id, COALESCE(display_name, username, 'Unknown user') AS name, is_bot
-             FROM users WHERE id = ANY($1)";
-        let authors: Vec<Author> = sql!(&self.pool, all, sql, ids)?;
+        let sql = "SELECT u.id, u.is_bot,
+                 COALESCE(m.nickname, NULLIF(u.display_name, ''), u.username, 'Unknown user') AS name
+             FROM users u LEFT JOIN server_members m ON m.user_id = u.id AND m.server_id = $1
+             WHERE u.id = ANY($2)";
+        let authors: Vec<Author> = sql!(&self.pool, all, sql, server_id, ids)?;
         Ok(authors.into_iter().map(|a| (a.id, a)).collect())
     }
 

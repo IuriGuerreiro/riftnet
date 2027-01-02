@@ -11,6 +11,7 @@ import { MessageTimeline } from "../chat/MessageTimeline";
 import { Composer } from "../composer/Composer";
 import { useAttachmentUpload } from "../composer/useAttachmentUpload";
 import { useNameFor } from "../session/useRealtime";
+import { memberLook } from "./permissions";
 import { useChannelMessages } from "./useChannelMessages";
 
 export function ChannelChat({
@@ -38,10 +39,9 @@ export function ChannelChat({
   const [replyingTo, setReplyingTo] = useState<bigint | null>(null);
   const attempt = useRef({ content: "", nonce: "" });
   const reply = messages.find((m) => m.id === replyingTo);
+  const memberOf = (userId: bigint) => members?.find((m) => m.id === userId.toString());
   const nameFor = (userId: bigint) =>
-    authors.get(userId)?.name ??
-    members?.find((m) => m.id === userId.toString())?.name ??
-    profileName(userId);
+    memberOf(userId)?.name ?? authors.get(userId)?.name ?? profileName(userId);
 
   const unavailable = isServerUnavailable(history.error) || isServerUnavailable(error);
   useEffect(() => {
@@ -117,6 +117,7 @@ export function ChannelChat({
         status={status}
         nameFor={nameFor}
         badgeFor={(userId) => authors.get(userId)?.isBot && <BotBadge />}
+        memberFor={(userId) => memberLook(memberOf(userId))}
         actions={{ ...chat, reply: setReplyingTo }}
       />
       {error && (
