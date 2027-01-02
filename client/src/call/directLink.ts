@@ -1,4 +1,5 @@
 import { gathered, type Slot, slotKind, SLOTS, tuneAudio } from "./directSdp";
+import { sendHeadersFirst } from "./linuxEncoder";
 import { NetworkTest, type NetworkTestState } from "./networkTest";
 
 export type DirectState = "off" | "connecting" | "live" | "failed";
@@ -167,6 +168,7 @@ export class DirectLink {
     for (const [index, slot] of SLOTS.entries()) {
       const t = transceivers[index];
       if (t?.receiver.track.kind !== slotKind(slot)) throw new Error("unexpected media layout");
+      if (slot === "video") sendHeadersFirst(t.sender);
       this.senders[slot] = t.sender;
       this.on.track(slot, t.receiver.track);
     }

@@ -4,6 +4,7 @@ export interface SharedTexture {
 
 interface RiftnetBridge {
   windows?: boolean;
+  linux?: boolean;
   onTexture?(cb: (texture: SharedTexture) => void): void;
   invoke(cmd: string, args?: Record<string, unknown>): Promise<unknown>;
   on(event: string, cb: (payload: unknown) => void): () => void;
@@ -20,6 +21,7 @@ function bridge(): RiftnetBridge | undefined {
 }
 
 export const windowsDesktop = bridge()?.windows === true;
+export const linuxDesktop = bridge()?.linux === true;
 export const isDesktop = bridge() !== undefined;
 export const onTexture = windowsDesktop ? bridge()?.onTexture?.bind(bridge()) : undefined;
 

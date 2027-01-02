@@ -18,6 +18,7 @@ function portalPicks() {
 }
 
 const SOURCES_TIMEOUT_MS = 5_000;
+const NO_PICKER_MS = 500;
 
 function withTimeout(promise) {
   let timer;
@@ -53,6 +54,7 @@ export function screenPicker() {
   let nextId = 0;
   let generation = 0;
   let chosen = null;
+  let failure = null;
 
   async function sendThumbnails(frame, requestId) {
     const kinds = [
@@ -99,10 +101,13 @@ export function screenPicker() {
       }
       cb(loopback ? { video, audio: "loopback" } : { video });
     };
+    failure = null;
+    const usePortal = portalPicks();
+    const askedAt = performance.now();
     try {
       const gen = generation;
       const stale = () => gen !== generation || !request.frame || request.frame.isDestroyed?.();
-      const portal = portalPicks()
+      const portal = usePortal
         ? await desktopCapturer.getSources({
             types: ["screen", "window"],
             thumbnailSize: { width: 0, height: 0 },
@@ -118,6 +123,7 @@ export function screenPicker() {
           types: ["screen", "window"],
           thumbnailSize: { width: 0, height: 0 },
         }));
+      if (sources.length === 0) failure = "capture";
       if (stale() || sources.length === 0) {
         done(null);
         return;
@@ -144,6 +150,8 @@ export function screenPicker() {
       chosen = p ?? null;
       done(chosen);
     } catch {
+      if (!usePortal) failure = "capture";
+      else if (performance.now() - askedAt < NO_PICKER_MS) failure = "portal";
       cb();
     }
   }
@@ -176,6 +184,7 @@ export function screenPicker() {
         }
         return true;
       },
+      display_media_failure: () => failure,
       display_media_capture: (wanted, frame) => startCapture(chosen, wanted, frame),
       display_media_capture_rate: (wanted) => {
         setCaptureRate(wanted);
