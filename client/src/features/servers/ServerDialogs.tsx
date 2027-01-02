@@ -20,8 +20,10 @@ import {
   leaveServer,
   revokeServerInvite,
   type ServerSummary,
+  setServerNickname,
 } from "../../api/servers";
 import { platform } from "../../platform";
+import { MAX_DISPLAY_NAME } from "../../schemas/profile";
 import { useAuth } from "../../stores/auth";
 import { can, PERMISSIONS } from "./permissions";
 
@@ -55,6 +57,32 @@ export function CreateServerDialog({ onClose }: { onClose: () => void }) {
       submitLabel="Create"
       mutation={create}
       onSubmit={(name) => create.mutate(name)}
+      onClose={onClose}
+    />
+  );
+}
+
+export function NicknameDialog({
+  server,
+  onClose,
+}: {
+  server: ServerSummary;
+  onClose: () => void;
+}) {
+  const save = useServerMutation(server.id, (nickname: string) =>
+    setServerNickname(server.id, nickname),
+  );
+  return (
+    <PromptDialog
+      title="Change nickname"
+      label="Nickname"
+      hint={`Only shown in ${server.name}. Leave it empty to use your display name.`}
+      initial={server.nickname ?? ""}
+      maxLength={MAX_DISPLAY_NAME}
+      allowEmpty
+      submitLabel="Save"
+      mutation={save}
+      onSubmit={(nickname) => save.mutate(nickname, { onSuccess: onClose })}
       onClose={onClose}
     />
   );

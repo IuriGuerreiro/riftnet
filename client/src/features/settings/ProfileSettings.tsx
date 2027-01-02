@@ -13,7 +13,15 @@ import {
 } from "@/api/profile";
 import { Button, ErrorText, Input, Textarea } from "@/components/form";
 import { ProfileCardBody } from "@/features/profile/ProfileCard";
-import { MAX_BIO, MAX_PRONOUNS, type ProfileForm, profileSchema } from "@/schemas/profile";
+import { ColorField, EmojiPicker, LinksEditor } from "@/features/profile/ProfileFields";
+import { validColor } from "@/lib/color";
+import {
+  isHttpsUrl,
+  MAX_BIO,
+  MAX_PRONOUNS,
+  type ProfileForm,
+  profileSchema,
+} from "@/schemas/profile";
 import { useProfile } from "@/stores/profiles";
 
 import { AvatarCropper } from "./AvatarCropper";
@@ -120,11 +128,12 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
       custom_status: me?.customStatus ?? "",
       pronouns: me?.pronouns ?? "",
       accent_color: me?.accentColor ?? "",
+      name_color: me?.nameColor ?? "",
+      status_emoji: me?.statusEmoji ?? "",
+      links: me?.links.map((url) => ({ url })) ?? [],
     },
   });
   const draft = useWatch({ control: form.control });
-  const accent = draft.accent_color?.trim().toLowerCase() ?? "";
-  const accentValid = /^#[0-9a-f]{6}$/.test(accent);
 
   const { dirtyFields, isDirty, isSubmitting } = form.formState;
   const saving =
@@ -140,7 +149,8 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
       if (saving) return "saving";
       const defaults = form.formState.defaultValues;
       const edited = Object.entries(form.getValues()).some(
-        ([key, value]) => defaults?.[key as keyof ProfileForm] !== value,
+        ([key, value]) =>
+          JSON.stringify(defaults?.[key as keyof ProfileForm]) !== JSON.stringify(value),
       );
       return edited || avatar.changed || banner.changed ? "dirty" : "clean";
     },
@@ -156,8 +166,9 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
 
   const onSave = form.handleSubmit(async (values) => {
     setFailure(null);
+    const links = values.links?.map((link) => link.url);
     const changed = Object.fromEntries(
-      Object.entries(values).filter(([k]) => dirtyFields[k as keyof ProfileForm]),
+      Object.entries({ ...values, links }).filter(([k]) => dirtyFields[k as keyof ProfileForm]),
     ) as ProfileUpdate;
     let part = "profile";
     try {
@@ -189,7 +200,11 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
     bio: orNull(draft.bio),
     customStatus: orNull(draft.custom_status),
     pronouns: orNull(draft.pronouns),
-    accentColor: accentValid ? accent : null,
+    accentColor: validColor(draft.accent_color),
+    nameColor: validColor(draft.name_color),
+    statusEmoji: orNull(draft.status_emoji),
+    links:
+      draft.links?.flatMap(({ url = "" }) => (isHttpsUrl(url.trim()) ? [url.trim()] : [])) ?? [],
   };
 
   return (
@@ -224,6 +239,7 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
               {...form.register("custom_status")}
               error={form.formState.errors.custom_status?.message}
             />
+            <EmojiPicker form={form} />
             <Textarea
               label="Bio"
               rows={3}
@@ -233,6 +249,7 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
               error={form.formState.errors.bio?.message}
               hint={`${draft.bio?.length ?? 0}/${MAX_BIO}`}
             />
+            <LinksEditor form={form} />
           </section>
         </fieldset>
         <fieldset
@@ -267,40 +284,13 @@ export function ProfileSettings({ myId, ref }: { myId: string; ref: Ref<ProfileE
               </div>
             )}
             <p className="text-xs text-muted-foreground">PNG, JPEG, WebP or GIF up to 8 MB each.</p>
-            <div className="flex items-end gap-2">
-              <input
-                type="color"
-                aria-label="Pick accent color"
-                value={accentValid ? accent : DEFAULT_ACCENT}
-                onChange={(e) =>
-                  form.setValue("accent_color", e.target.value, {
-                    shouldDirty: true,
-                    shouldValidate: true,
-                  })
-                }
-                className="mb-0.5 size-10 shrink-0 cursor-pointer rounded-lg border border-border bg-transparent"
-              />
-              <div className="flex-1">
-                <Input
-                  label="Accent color"
-                  placeholder="#rrggbb"
-                  {...form.register("accent_color")}
-                  error={form.formState.errors.accent_color?.message}
-                />
-              </div>
-              {draft.accent_color && (
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  className="mb-1"
-                  onClick={() =>
-                    form.setValue("accent_color", "", { shouldDirty: true, shouldValidate: true })
-                  }
-                >
-                  Clear
-                </Button>
-              )}
-            </div>
+            <ColorField form={form} name="name_color" label="Name color" fallback="#ecedf1" />
+            <ColorField
+              form={form}
+              name="accent_color"
+              label="Accent color"
+              fallback={DEFAULT_ACCENT}
+            />
           </section>
         </fieldset>
       </div>

@@ -1,4 +1,4 @@
-use super::dto::{ChannelInput, MembersPage, MembersQuery, NameInput, ServerInvite};
+use super::dto::{ChannelInput, MembersPage, MembersQuery, NameInput, NicknameInput, ServerInvite};
 use super::models::{Channel, CreatedServer, Server, ServerMembership};
 use crate::{
     app::AppState,
@@ -176,6 +176,22 @@ pub async fn list_members(
             .await?
             .into(),
     ))
+}
+
+pub async fn set_nickname(
+    auth: AuthUser,
+    State(state): State<AppState>,
+    Path(server_id): Path<i64>,
+    Json(body): Json<NicknameInput>,
+) -> Result<StatusCode, ApiError> {
+    state
+        .limiter
+        .per_minute("server_nickname:user", auth.user_id, 20)?;
+    state
+        .servers
+        .set_nickname(auth.user_id, server_id, &body.nickname)
+        .await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn ban_member(

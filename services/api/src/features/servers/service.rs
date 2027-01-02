@@ -12,6 +12,7 @@ use super::permissions::{Permission, Standing};
 use super::repository::PgServerRepo;
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
+use crate::features::users::service::{MAX_DISPLAY_NAME_CHARS, clean_text};
 use crate::notify;
 use protocol::v1::{ServerRemoved, ServerUpdated, envelope::Payload};
 
@@ -297,6 +298,24 @@ impl ServerService {
             }
             LeaveOutcome::NotFound => return Err(ApiError::NotFound),
         }
+        Ok(())
+    }
+
+    pub async fn set_nickname(
+        &self,
+        user_id: i64,
+        server_id: i64,
+        raw: &str,
+    ) -> Result<(), ApiError> {
+        let nickname = clean_text(Some(raw), MAX_DISPLAY_NAME_CHARS, false, "invalid_nickname")?;
+        if !self
+            .repo
+            .set_nickname(server_id, user_id, nickname.flatten())
+            .await?
+        {
+            return Err(ApiError::NotFound);
+        }
+        self.notify_updated(server_id).await;
         Ok(())
     }
 

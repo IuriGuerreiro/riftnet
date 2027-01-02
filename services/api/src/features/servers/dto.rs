@@ -8,6 +8,11 @@ pub struct NameInput {
 }
 
 #[derive(Deserialize)]
+pub struct NicknameInput {
+    pub nickname: String,
+}
+
+#[derive(Deserialize)]
 pub struct ChannelInput {
     pub category_id: Option<String>,
     pub name: String,
@@ -100,6 +105,7 @@ mod tests {
             },
             icon_hash: None,
             banner_hash: None,
+            nickname: None,
             is_owner: true,
             permissions: Permissions::ALL,
             rank: 7,
@@ -120,6 +126,8 @@ mod tests {
                 .map(|id| ServerMember {
                     id,
                     name: "member".into(),
+                    nickname: None,
+                    name_color: None,
                     is_owner: false,
                     role_ids: vec![],
                 })

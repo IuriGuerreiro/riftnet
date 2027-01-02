@@ -50,6 +50,8 @@ export function PromptDialog({
   initial = "",
   placeholder,
   maxLength,
+  hint,
+  allowEmpty = false,
   submitLabel,
   mutation: { isPending: pending, error } = idle,
   onSubmit,
@@ -59,11 +61,14 @@ export function PromptDialog({
   initial?: string;
   placeholder?: string;
   maxLength?: number;
+  hint?: string;
+  allowEmpty?: boolean;
   submitLabel: string;
   onSubmit: (value: string) => void;
 }) {
   const [value, setValue] = useState(initial);
   const formId = useId();
+  const ready = !pending && (allowEmpty || !!value.trim());
   return (
     <Modal
       open
@@ -73,7 +78,7 @@ export function PromptDialog({
           <Button variant="ghost" disabled={pending} onClick={dialog.onClose}>
             Cancel
           </Button>
-          <Button type="submit" form={formId} disabled={pending || !value.trim()}>
+          <Button type="submit" form={formId} disabled={!ready}>
             {pending ? "Saving…" : submitLabel}
           </Button>
         </>
@@ -84,7 +89,7 @@ export function PromptDialog({
         className="space-y-3"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!pending && value.trim()) onSubmit(value.trim());
+          if (ready) onSubmit(value.trim());
         }}
       >
         <Input
@@ -94,6 +99,7 @@ export function PromptDialog({
           value={value}
           placeholder={placeholder}
           maxLength={maxLength}
+          hint={hint}
           onChange={(e) => setValue(e.target.value)}
         />
         <ErrorText error={error} />

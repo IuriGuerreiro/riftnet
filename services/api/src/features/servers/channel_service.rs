@@ -33,7 +33,7 @@ impl ChannelMessageService {
         user_id: i64,
         req: v1::GetChannelHistory,
     ) -> Result<v1::ChannelHistory, ApiError> {
-        let (channel_id, _) = self.visible(user_id, req.channel_id).await?;
+        let (channel_id, grant) = self.visible(user_id, req.channel_id).await?;
         let before_id = match req.before_id {
             0 => None,
             id => Some(
@@ -71,7 +71,7 @@ impl ChannelMessageService {
             .iter()
             .map(|message| message.author_id)
             .collect::<Vec<_>>();
-        let authors = self.servers.authors(&author_ids).await?;
+        let authors = self.servers.authors(grant.server_id, &author_ids).await?;
         Ok(v1::ChannelHistory {
             next_before_id,
             messages: rows
@@ -86,7 +86,7 @@ impl ChannelMessageService {
         user_id: i64,
         req: v1::SendChannelMessage,
     ) -> Result<v1::ChannelMessage, ApiError> {
-        let channel_id = self.writable(user_id, req.channel_id).await?;
+        let (channel_id, server_id) = self.writable(user_id, req.channel_id).await?;
         let text = check_text(&req.text, !req.attachment_ids.is_empty())?;
         if req.nonce.is_empty() || req.nonce.len() > MAX_NONCE_LEN {
             return Err(ApiError::bad_request(
@@ -101,7 +101,7 @@ impl ChannelMessageService {
             .await?;
         if !first {
             if let Some(existing) = self.repo.get(channel_id, id).await? {
-                return self.signed(existing).await;
+                return self.signed(server_id, existing).await;
             }
             if self.repo.was_deleted(channel_id, id).await? {
                 return Err(message_not_found());
@@ -135,13 +135,13 @@ impl ChannelMessageService {
                     "channel message missing after concurrent insert"
                 ))
             })?;
-            return self.signed(existing).await;
+            return self.signed(server_id, existing).await;
         }
 
         self.servers
             .record_activity(channel_id, id, user_id, text)
             .await;
-        let message = self.signed(message).await?;
+        let message = self.signed(server_id, message).await?;
         self.publish(channel_id, Payload::ChannelMessage(message.clone()))
             .await;
         Ok(message)
@@ -152,7 +152,7 @@ impl ChannelMessageService {
         user_id: i64,
         req: v1::EditChannelMessage,
     ) -> Result<v1::ChannelMessageUpdated, ApiError> {
-        let channel_id = self.writable(user_id, req.channel_id).await?;
+        let (channel_id, server_id) = self.writable(user_id, req.channel_id).await?;
         let mut message = self
             .repo
             .get(channel_id, req.message_id as i64)
@@ -172,7 +172,7 @@ impl ChannelMessageService {
             .record_activity(channel_id, message.id, user_id, text)
             .await;
         let updated = v1::ChannelMessageUpdated {
-            message: Some(self.signed(message).await?),
+            message: Some(self.signed(server_id, message).await?),
         };
         self.publish(channel_id, Payload::ChannelMessageUpdated(updated.clone()))
             .await;
@@ -264,10 +264,10 @@ impl ChannelMessageService {
         Ok((id, grant.ok_or_else(channel_not_found)?))
     }
 
-    async fn writable(&self, user_id: i64, channel_id: u64) -> Result<i64, ApiError> {
+    async fn writable(&self, user_id: i64, channel_id: u64) -> Result<(i64, i64), ApiError> {
         let (id, grant) = self.visible(user_id, channel_id).await?;
         require_post(&grant)?;
-        Ok(id)
+        Ok((id, grant.server_id))
     }
 
     // INVARIANT: channel messages use their id as seq, so changes take a fresh id from the same clock.
@@ -275,9 +275,16 @@ impl ChannelMessageService {
         self.ids.next_id() as i64
     }
 
-    async fn signed(&self, mut message: Message) -> Result<v1::ChannelMessage, ApiError> {
+    async fn signed(
+        &self,
+        server_id: i64,
+        mut message: Message,
+    ) -> Result<v1::ChannelMessage, ApiError> {
         ops::sign_previews(&*self.attachments, std::slice::from_mut(&mut message)).await;
-        let authors = self.servers.authors(&[message.author_id]).await?;
+        let authors = self
+            .servers
+            .authors(server_id, &[message.author_id])
+            .await?;
         Ok(to_channel_message(&message, &authors))
     }
 

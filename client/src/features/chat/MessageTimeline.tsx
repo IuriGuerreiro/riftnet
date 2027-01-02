@@ -9,7 +9,7 @@ import { DeleteDialog } from "./DeleteDialog";
 import { groupMessages } from "./groupMessages";
 import { messageDomId } from "./jumpTo";
 import type { MessageActions } from "./messageActions";
-import { DayDivider } from "./MessageFrame";
+import { DayDivider, type MemberLook } from "./MessageFrame";
 import { MessageRow } from "./MessageRow";
 import { isNearBottom } from "./nearBottom";
 import { ReplyQuote } from "./ReplyQuote";
@@ -31,6 +31,7 @@ export function MessageTimeline({
   status,
   nameFor,
   badgeFor,
+  memberFor,
   actions,
 }: {
   label?: string;
@@ -46,6 +47,7 @@ export function MessageTimeline({
   status?: ReactNode;
   nameFor: (id: bigint) => string;
   badgeFor?: (id: bigint) => ReactNode;
+  memberFor?: (id: bigint) => MemberLook;
   actions: MessageActions;
 }) {
   const rows = useMemo(() => groupMessages(messages), [messages]);
@@ -117,6 +119,7 @@ export function MessageTimeline({
                 writable={writable}
                 nameFor={nameFor}
                 badge={badgeFor?.(m.authorId)}
+                member={memberFor?.(m.authorId)}
                 quote={
                   m.replyTo !== undefined && (
                     <ReplyQuote

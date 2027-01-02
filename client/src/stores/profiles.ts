@@ -21,6 +21,9 @@ export function fromJson(u: JsonUser) {
     bannerHash: u.banner_hash ?? null,
     accentColor: u.accent_color ?? null,
     pronouns: u.pronouns ?? null,
+    nameColor: u.name_color ?? null,
+    statusEmoji: u.status_emoji ?? null,
+    links: u.links ?? [],
   };
 }
 
@@ -35,6 +38,9 @@ export function fromProto(u: ProtoUser): Profile {
     bannerHash: u.bannerHash || null,
     accentColor: u.accentColor || null,
     pronouns: u.pronouns || null,
+    nameColor: u.nameColor || null,
+    statusEmoji: u.statusEmoji || null,
+    links: u.links,
   };
 }
 
@@ -49,12 +55,23 @@ export function fromBot(id: bigint, name: string): Profile {
     bannerHash: null,
     accentColor: null,
     pronouns: null,
+    nameColor: null,
+    statusEmoji: null,
+    links: [],
   };
 }
 
 export function nameOf(p: Pick<Profile, "displayName" | "username" | "id"> | undefined): string {
   if (!p) return "Someone";
   return p.displayName ?? (p.username ? `@${p.username}` : p.id);
+}
+
+export function statusOf(p: Profile | undefined): string {
+  return [p?.statusEmoji, p?.customStatus].filter(Boolean).join(" ");
+}
+
+function same(a: Profile | undefined, b: Profile): boolean {
+  return !!a && shallow(a.links, b.links) && shallow({ ...a, links: b.links }, b);
 }
 
 interface ProfilesStore {
@@ -71,7 +88,7 @@ export const useProfiles = create<ProfilesStore>()((set, get) => ({
 
   put: (profiles) => {
     const byId = get().byId;
-    const changed = profiles.filter((p) => !shallow(byId[p.id], p));
+    const changed = profiles.filter((p) => !same(byId[p.id], p));
     if (changed.length === 0) return;
     const next = { ...byId };
     for (const p of changed) next[p.id] = p;
@@ -123,6 +140,9 @@ function patchSnapshots(u: ProtoUser, profile: Profile) {
     banner_hash: profile.bannerHash,
     accent_color: profile.accentColor,
     pronouns: profile.pronouns,
+    name_color: profile.nameColor,
+    status_emoji: profile.statusEmoji,
+    links: profile.links,
   };
   const patch = (rows: typeof list.friends) =>
     rows.map((f) => (f.user.id === id ? { ...f, user: json } : f));

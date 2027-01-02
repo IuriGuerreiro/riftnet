@@ -43,6 +43,10 @@ pub fn routes() -> Router<AppState> {
         )
         .route("/servers/{server_id}", patch(controller::rename))
         .route(
+            "/servers/{server_id}/members/me/nickname",
+            put(controller::set_nickname),
+        )
+        .route(
             "/servers/{server_id}/members/{user_id}",
             delete(controller::kick_member),
         )

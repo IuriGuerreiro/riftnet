@@ -50,8 +50,20 @@ export function canGive(server: ServerSummary | undefined, role: ServerRole) {
   );
 }
 
+export function hexColor(color: number) {
+  return `#${color.toString(16).padStart(6, "0")}`;
+}
+
+export function memberLook(member: Pick<ServerMember, "nickname" | "name_color"> | undefined) {
+  const color = member?.name_color ?? undefined;
+  return {
+    nickname: member?.nickname ?? undefined,
+    nameColor: color === undefined ? undefined : hexColor(color),
+  };
+}
+
 export function roleColor(role: Pick<ServerRole, "color"> | undefined) {
-  return role?.color ? `#${role.color.toString(16).padStart(6, "0")}` : undefined;
+  return role?.color ? hexColor(role.color) : undefined;
 }
 
 export function memberColor(member: ServerMember, roles: ServerRole[]) {

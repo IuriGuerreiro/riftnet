@@ -23,6 +23,7 @@ const serverSummary = namedResource
     is_owner: z.boolean(),
     icon_hash: z.string().nullish(),
     banner_hash: z.string().nullish(),
+    nickname: z.string().nullish(),
     permissions: permissionList.optional(),
     rank: z.number().optional(),
   })
@@ -124,6 +125,8 @@ export async function renameServer(serverId: string, name: string) {
 const serverMember = namedResource.extend({
   is_owner: z.boolean(),
   role_ids: z.array(z.string()).default([]),
+  nickname: z.string().nullish(),
+  name_color: z.number().nullish(),
 });
 export type ServerMember = z.infer<typeof serverMember>;
 
@@ -159,6 +162,13 @@ export function kickServerMember(serverId: string, userId: string) {
 
 export function leaveServer(serverId: string) {
   return http<undefined>(`/servers/${serverId}/leave`, { method: "POST" });
+}
+
+export function setServerNickname(serverId: string, nickname: string) {
+  return http<undefined>(`/servers/${serverId}/members/me/nickname`, {
+    method: "PUT",
+    body: { nickname },
+  });
 }
 
 export function unbanServerMember(serverId: string, userId: string) {

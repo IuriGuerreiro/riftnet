@@ -1,5 +1,5 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { ChevronDown, FolderPlus, LogOut, Plus, Settings, UserPlus } from "lucide-react";
+import { ChevronDown, FolderPlus, LogOut, Plus, Settings, UserPen, UserPlus } from "lucide-react";
 import { useState } from "react";
 
 import { useServerImage } from "@/api/server-images";
@@ -17,7 +17,7 @@ import { useAuth } from "../../stores/auth";
 import { ChannelDialog } from "./ChannelDialog";
 import { CategoryDialog, ChannelList } from "./ChannelList";
 import { can } from "./permissions";
-import { InviteDialog, LeaveServerDialog } from "./ServerDialogs";
+import { InviteDialog, LeaveServerDialog, NicknameDialog } from "./ServerDialogs";
 import { ServerSettings } from "./ServerSettings";
 import { settingsTabs } from "./settingsTabs";
 import { useMyServers, useServerChannels } from "./useMyServers";
@@ -26,6 +26,7 @@ type Dialog =
   | { kind: "invite" }
   | { kind: "settings" }
   | { kind: "leave" }
+  | { kind: "nickname" }
   | { kind: "category" }
   | { kind: "channel"; channel?: ServerChannel; category?: string };
 
@@ -91,6 +92,9 @@ export function ServerSidebar({
               Create category
             </DropdownMenuItem>
           )}
+          <DropdownMenuItem onSelect={() => setDialog({ kind: "nickname" })}>
+            <UserPen /> Change nickname
+          </DropdownMenuItem>
           {settingsTabs(server).length > 0 && (
             <DropdownMenuItem onSelect={() => setDialog({ kind: "settings" })}>
               <Settings /> Server settings
@@ -136,6 +140,7 @@ export function ServerSidebar({
         <CategoryDialog serverId={serverId} action={{ kind: "create" }} close={close} />
       )}
       {dialog?.kind === "invite" && server && <InviteDialog server={server} onClose={close} />}
+      {dialog?.kind === "nickname" && server && <NicknameDialog server={server} onClose={close} />}
       {dialog?.kind === "settings" && server && <ServerSettings server={server} onClose={close} />}
       {dialog?.kind === "channel" && (
         <ChannelDialog

@@ -17,6 +17,8 @@ pub struct ServerMembership {
     pub icon_hash: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub banner_hash: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nickname: Option<String>,
     pub is_owner: bool,
     pub permissions: Permissions,
     pub rank: i32,
@@ -79,6 +81,8 @@ pub struct ServerMember {
     #[serde(serialize_with = "crate::common::serialize_id")]
     pub id: i64,
     pub name: String,
+    pub nickname: Option<String>,
+    pub name_color: Option<i32>,
     pub is_owner: bool,
     #[serde(serialize_with = "crate::common::serialize_ids")]
     pub role_ids: Vec<i64>,

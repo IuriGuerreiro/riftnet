@@ -28,7 +28,7 @@ import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { PeoplePanel } from "../people/PeoplePanel";
 import { ChannelChat } from "./ChannelChat";
-import { can, heldRoles, memberColor, outranks } from "./permissions";
+import { can, heldRoles, memberColor, memberLook, outranks } from "./permissions";
 import { RemoveMemberDialog } from "./ServerDialogs";
 import { sidebarPrefs } from "./sidebarPrefs";
 import { useMyServers, useServerChannels } from "./useMyServers";
@@ -242,6 +242,7 @@ function ServerMemberList({
             ? { name: "Owner", position: Number.MAX_SAFE_INTEGER }
             : (heldRoles(m, roles ?? [])[0] ?? { name: "Members", position: 0 }),
           color: memberColor(m, roles ?? []),
+          ...memberLook(m),
         }))}
         rowExtra={(p) => {
           const member = members.data.find((m) => m.id === p.id);
