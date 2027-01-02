@@ -1,4 +1,7 @@
-import { desktopCapturer } from "electron";
+import { app, desktopCapturer } from "electron";
+
+import { loadNative } from "./native.mjs";
+import { setCaptureRate, startCapture, stopCapture } from "./nativeCapture.mjs";
 
 export const PICK_EVENT = "display-media://pick";
 export const THUMBS_EVENT = "display-media://thumbnails";
@@ -15,6 +18,7 @@ function portalPicks() {
 }
 
 const SOURCES_TIMEOUT_MS = 5_000;
+const NO_PICKER_MS = 500;
 
 function withTimeout(promise) {
   let timer;
@@ -49,6 +53,8 @@ export function screenPicker() {
   const pending = new Map();
   let nextId = 0;
   let generation = 0;
+  let chosen = null;
+  let failure = null;
 
   async function sendThumbnails(frame, requestId) {
     const kinds = [
@@ -89,13 +95,19 @@ export function screenPicker() {
     }
     const loopback = request.audioRequested && process.platform === "win32";
     const done = (video) => {
-      if (!video) cb();
-      else cb(loopback ? { video, audio: "loopback" } : { video });
+      if (!video) {
+        cb();
+        return;
+      }
+      cb(loopback ? { video, audio: "loopback" } : { video });
     };
+    failure = null;
+    const usePortal = portalPicks();
+    const askedAt = performance.now();
     try {
       const gen = generation;
       const stale = () => gen !== generation || !request.frame || request.frame.isDestroyed?.();
-      const portal = portalPicks()
+      const portal = usePortal
         ? await desktopCapturer.getSources({
             types: ["screen", "window"],
             thumbnailSize: { width: 0, height: 0 },
@@ -111,6 +123,7 @@ export function screenPicker() {
           types: ["screen", "window"],
           thumbnailSize: { width: 0, height: 0 },
         }));
+      if (sources.length === 0) failure = "capture";
       if (stale() || sources.length === 0) {
         done(null);
         return;
@@ -134,8 +147,11 @@ export function screenPicker() {
       void sendThumbnails(request.frame, requestId);
       const sourceId = await choice;
       const p = sources.find((s) => s.id === sourceId);
-      done(p ?? null);
+      chosen = p ?? null;
+      done(chosen);
     } catch {
+      if (!usePortal) failure = "capture";
+      else if (performance.now() - askedAt < NO_PICKER_MS) failure = "portal";
       cb();
     }
   }
@@ -143,10 +159,41 @@ export function screenPicker() {
   return {
     handle,
     cancelAll() {
+      if (process.platform === "win32") loadNative()?.setCaptureTiming(false);
       generation++;
+      chosen = null;
+      stopCapture();
       for (const id of [...pending.keys()]) finish(id, null);
     },
     commands: {
+      display_media_timing: ({ active }) => {
+        if (process.platform !== "win32") return false;
+        const native = loadNative();
+        if (!native) return false;
+        if (active) {
+          const gpu = app.getGPUFeatureStatus();
+          if (
+            !native.windowsCaptureSupported() ||
+            gpu.gpu_compositing !== "enabled" ||
+            gpu.video_encode !== "enabled"
+          )
+            return false;
+        }
+        if (!native.setCaptureTiming(Boolean(active))) {
+          console.warn("Windows may slow screen capture while Riftnet is hidden");
+        }
+        return true;
+      },
+      display_media_failure: () => failure,
+      display_media_capture: (wanted, frame) => startCapture(chosen, wanted, frame),
+      display_media_capture_rate: (wanted) => {
+        setCaptureRate(wanted);
+        return null;
+      },
+      display_media_capture_stop: () => {
+        stopCapture();
+        return null;
+      },
       display_media_choose: ({ requestId, sourceId }) => {
         const p = pending.get(String(requestId));
         if (!p) return null;

@@ -23,7 +23,6 @@ export function sharePlayArm(
   controllerId: string,
   requestId: string,
 ): Promise<void>;
-export function sharePlayRevoke(): void;
 export function sharePlayInput(
   sender: string,
   grantId: string,
@@ -34,4 +33,28 @@ export function voiceShortcutSet(
   key: string | null,
   onKey: (err: Error | null, event: [key: string, pressed: boolean]) => void,
 ): void;
-export function corePing(): Buffer;
+export function windowsCaptureSupported(): boolean;
+export function setCaptureTiming(active: boolean): boolean;
+export interface CaptureFrame {
+  ended: boolean;
+  slot: number;
+  handle: Buffer;
+  width: number;
+  height: number;
+  timestamp: number;
+}
+export function captureStart(
+  target: {
+    window?: string;
+    monitor?: NativeRect;
+    vendorId: number;
+    deviceId: number;
+    fps: number;
+    maxPixels: number;
+  },
+  onFrame: (err: Error | null, frame: CaptureFrame) => void,
+): { width: number; height: number };
+export function captureRate(fps: number): void;
+export function captureRelease(slot: number): void;
+export function captureStop(): void;
+export function graphicsCards(): string[];

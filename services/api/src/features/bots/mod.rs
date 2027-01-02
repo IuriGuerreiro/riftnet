@@ -1,11 +1,10 @@
 mod controller;
-pub mod dto;
 pub mod models;
 pub mod repository;
 pub mod service;
 
 use axum::Router;
-use axum::routing::{delete, get};
+use axum::routing::{delete, get, put};
 
 use crate::app::AppState;
 
@@ -23,5 +22,15 @@ pub fn routes() -> Router<AppState> {
             "/bots/{bot_id}/keys/{key_id}",
             delete(controller::revoke_key),
         )
+        .route("/bots/{bot_id}/servers", get(controller::list_bot_servers))
+        .route(
+            "/bots/{bot_id}/servers/{server_id}",
+            put(controller::add_to_server).delete(controller::remove_from_server),
+        )
         .route("/bot/me", get(controller::bot_me))
+        .route("/bot/servers", get(controller::my_servers))
+        .route(
+            "/bot/servers/{server_id}/channels",
+            get(controller::my_channels),
+        )
 }

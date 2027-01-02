@@ -3,41 +3,22 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { platform } from "../platform";
 import type { Credentials } from "../schemas/auth";
 import { useAuth } from "../stores/auth";
-import { http } from "./http";
-import type { Session, User } from "./types";
+import { http, login, logout } from "./http";
+import type { User } from "./types";
 
 const device = () => ({ name: platform.deviceName, platform: platform.kind });
 
-export function useLogin() {
+export function useCredentials(mode: "login" | "register") {
   return useMutation({
-    mutationFn: (c: Credentials) =>
-      http<Session>("/auth/login", {
-        method: "POST",
-        auth: false,
-        body: { ...c, device: device() },
-      }),
-    onSuccess: (s) => useAuth.getState().setSession(s),
-  });
-}
-
-export function useRegister() {
-  return useMutation({
-    mutationFn: (c: Credentials) =>
-      http<Session>("/auth/register", {
-        method: "POST",
-        auth: false,
-        body: { ...c, device: device() },
-      }),
-    onSuccess: (s) => useAuth.getState().setSession(s),
+    mutationFn: (c: Credentials) => login(`/auth/${mode}`, { ...c, device: device() }),
   });
 }
 
 export function useLogout() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => http<undefined>("/auth/logout", { method: "POST" }),
+    mutationFn: logout,
     onSettled: () => {
-      useAuth.getState().clear();
       qc.clear();
     },
   });
@@ -59,6 +40,7 @@ export interface Account {
   email: string | null;
   email_verified: boolean;
   has_password: boolean;
+  providers?: string[];
 }
 
 export function useAccount() {
@@ -129,7 +111,10 @@ export function useChangePassword() {
         method: "POST",
         body: { current_password: v.current, new_password: v.next },
       }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: sessionsKey }),
+    onSuccess: async () => {
+      await qc.invalidateQueries({ queryKey: sessionsKey });
+      await qc.invalidateQueries({ queryKey: accountKey });
+    },
   });
 }
 

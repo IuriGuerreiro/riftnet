@@ -1,9 +1,14 @@
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { app, BrowserWindow, ipcMain, net, protocol, session, shell } from "electron";
+import { app, BrowserWindow, ipcMain, net, protocol, safeStorage, session, shell } from "electron";
 
+import { firewallCommands } from "./firewall.mjs";
+import { applyGraphicsPreference, graphicsCommands } from "./graphics.mjs";
+import { notificationCommands } from "./notifications.mjs";
+import { oauthCommands } from "./oauth.mjs";
 import { screenPicker } from "./screenPicker.mjs";
+import { sessionHandler } from "./session.mjs";
 import { REVOKE_EVENT, sharePlayCommands } from "./sharePlay.mjs";
 import { updaterCommands } from "./updater.mjs";
 import { voiceShortcutCommands } from "./voiceShortcut.mjs";
@@ -40,8 +45,29 @@ protocol.registerSchemesAsPrivileged([
   },
 ]);
 
+function features(key, names) {
+  const current = app.commandLine.getSwitchValue(key);
+  app.commandLine.appendSwitch(key, [current, ...names].filter(Boolean).join(","));
+}
+
+if (process.platform === "win32") {
+  applyGraphicsPreference();
+  features("enable-features", [
+    "AllowWgcScreenCapturer",
+    "MediaFoundationVideoEncodeAccelerator",
+    "MediaFoundationD3DVideoProcessing",
+    "MediaFoundationSharedImageEncode",
+  ]);
+  features("disable-features", [
+    "D3D12VideoEncodeAccelerator",
+    "D3D12VideoDecoder",
+    "ForceSoftwareForLowResolutions",
+  ]);
+}
+
 if (process.platform === "linux") {
-  app.commandLine.appendSwitch("enable-features", "WebRTCPipeWireCapturer");
+  features("enable-features", ["WebRTCPipeWireCapturer", "AcceleratedVideoEncoder"]);
+  features("disable-features", ["ForceSoftwareForLowResolutions"]);
 }
 
 // WARN: URL.origin is "null" for custom schemes like app://, so build it from protocol + host.
@@ -66,6 +92,8 @@ function emit(event, payload) {
 let commands = {};
 let sharePlay = null;
 let voiceShortcut = null;
+let notifications = null;
+let oauth = null;
 const picker = screenPicker();
 
 function registerCommands() {
@@ -73,10 +101,16 @@ function registerCommands() {
     emit(REVOKE_EVENT, why);
   });
   voiceShortcut = voiceShortcutCommands(emit);
+  notifications = notificationCommands(emit);
+  oauth = oauthCommands((url) => shell.openExternal(url));
   commands = {
+    ...notifications.commands,
+    ...oauth.commands,
     ...sharePlay.commands,
     ...voiceShortcut.commands,
     ...updaterCommands(emit),
+    ...firewallCommands(),
+    ...graphicsCommands(),
     ...picker.commands,
   };
 }
@@ -85,7 +119,7 @@ ipcMain.handle("riftnet:invoke", (event, cmd, args) => {
   if (!isAppUrl(event.senderFrame?.url)) throw new Error("Untrusted sender");
   const fn = Object.hasOwn(commands, cmd) ? commands[cmd] : undefined;
   if (!fn) throw new Error(`Unknown command: ${String(cmd)}`);
-  return fn(args ?? {});
+  return fn(args ?? {}, event.senderFrame);
 });
 
 function setupMedia() {
@@ -129,6 +163,16 @@ function createWindow() {
     },
   });
 
+  if (!DEV_ORIGIN) {
+    const handler = sessionHandler(
+      win.webContents,
+      path.join(app.getPath("userData"), "session.bin"),
+      safeStorage,
+    );
+    ipcMain.on("riftnet:session", handler);
+    win.once("closed", () => ipcMain.off("riftnet:session", handler));
+  }
+
   win.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:/.test(url)) void shell.openExternal(url);
     return { action: "deny" };
@@ -143,6 +187,8 @@ function createWindow() {
   const release = () => {
     sharePlay?.release();
     voiceShortcut?.release();
+    notifications?.release();
+    oauth?.release();
     picker.cancelAll();
   };
   win.webContents.on("did-start-navigation", (details) => {
@@ -186,6 +232,11 @@ if (app.requestSingleInstanceLock()) {
     }
   });
 
+  if (process.platform === "win32")
+    app.setAppUserModelId(
+      app.getName() === "Riftnet Dev" ? "app.riftnet.desktop.dev" : "app.riftnet.desktop",
+    );
+
   void app.whenReady().then(() => {
     if (!DEV_ORIGIN) serveDist();
     registerCommands();
@@ -197,7 +248,7 @@ if (app.requestSingleInstanceLock()) {
   });
 
   app.on("will-quit", () => {
-    sharePlay?.stop();
+    sharePlay?.release();
     voiceShortcut?.release();
   });
 

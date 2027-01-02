@@ -1,52 +1,54 @@
 use std::sync::Arc;
-use std::time::Duration;
 
 use bytes::Bytes;
-use protocol::Message as _;
-use protocol::v1::{Envelope, UserUpdated, envelope::Payload};
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use protocol::v1::{UserUpdated, envelope::Payload};
+use unicode_segmentation::UnicodeSegmentation;
 
-use super::image::{self, IMAGE_CONTENT_TYPE, ProfileImage};
-use super::models::{User, hex};
+use super::image::ProfileImage;
+use super::image_store::{ImageOwner, ImageStore};
+use super::models::User;
 use super::repository::{ProfileUpdate, UserRepo};
 use crate::common::error::{ApiError, RepoError};
 use crate::common::events::EventBus;
-use crate::common::storage::FileStore;
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::friends::audience::audience;
 use crate::features::friends::repository::FriendRepo;
 use crate::features::safety::repository::BlockRepo;
+use crate::notify;
 
 pub const MAX_DISPLAY_NAME_CHARS: usize = 32;
 pub const MAX_BIO_CHARS: usize = 190;
 pub const MAX_CUSTOM_STATUS_CHARS: usize = 128;
 pub const MAX_PRONOUNS_CHARS: usize = 40;
-const IMAGE_URL_TTL: Duration = Duration::from_secs(5 * 60);
-const IMAGES_IN_FLIGHT: usize = 2;
+pub const MAX_LINKS: usize = 5;
+pub const MAX_LINK_CHARS: usize = 200;
+const MAX_EMOJI_CHARS: usize = 16;
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Deserialize)]
 pub struct ProfileChanges {
     pub display_name: Option<String>,
     pub bio: Option<String>,
     pub custom_status: Option<String>,
     pub pronouns: Option<String>,
     pub accent_color: Option<String>,
+    pub name_color: Option<String>,
+    pub status_emoji: Option<String>,
+    pub links: Option<Vec<String>>,
 }
 
 pub struct UserService {
     repo: Arc<dyn UserRepo>,
-    store: Arc<dyn FileStore>,
+    images: Arc<ImageStore>,
     friends: Arc<dyn FriendRepo>,
     conversations: Arc<dyn ConversationRepo>,
     blocks: Arc<dyn BlockRepo>,
     events: Arc<dyn EventBus>,
-    image_slots: Arc<Semaphore>,
 }
 
 impl UserService {
     pub fn new(
         repo: Arc<dyn UserRepo>,
-        store: Arc<dyn FileStore>,
+        images: Arc<ImageStore>,
         friends: Arc<dyn FriendRepo>,
         conversations: Arc<dyn ConversationRepo>,
         blocks: Arc<dyn BlockRepo>,
@@ -54,12 +56,11 @@ impl UserService {
     ) -> Self {
         Self {
             repo,
-            store,
+            images,
             friends,
             conversations,
             blocks,
             events,
-            image_slots: Arc::new(Semaphore::new(IMAGES_IN_FLIGHT)),
         }
     }
 
@@ -88,38 +89,43 @@ impl UserService {
 
     #[tracing::instrument(name = "users.update_profile", skip_all, fields(user.id = me))]
     pub async fn update_profile(&self, me: i64, changes: ProfileChanges) -> Result<User, ApiError> {
-        let display_name = changes
-            .display_name
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_DISPLAY_NAME_CHARS, false, "invalid_display_name"))
-            .transpose()?;
-        let bio = changes
-            .bio
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_BIO_CHARS, true, "invalid_bio"))
-            .transpose()?;
-
-        let custom_status = changes
-            .custom_status
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_CUSTOM_STATUS_CHARS, false, "invalid_custom_status"))
-            .transpose()?;
-        let pronouns = changes
-            .pronouns
-            .as_deref()
-            .map(|raw| clean_text(raw, MAX_PRONOUNS_CHARS, false, "invalid_pronouns"))
-            .transpose()?;
-        let accent_color = changes
-            .accent_color
-            .as_deref()
-            .map(parse_accent_color)
-            .transpose()?;
+        let links = changes.links.as_deref().map(parse_links).transpose()?;
         let update = ProfileUpdate {
-            display_name: display_name.as_ref().map(Option::as_deref),
-            bio: bio.as_ref().map(Option::as_deref),
-            custom_status: custom_status.as_ref().map(Option::as_deref),
-            pronouns: pronouns.as_ref().map(Option::as_deref),
-            accent_color,
+            display_name: clean_text(
+                changes.display_name.as_deref(),
+                MAX_DISPLAY_NAME_CHARS,
+                false,
+                "invalid_display_name",
+            )?,
+            bio: clean_text(changes.bio.as_deref(), MAX_BIO_CHARS, true, "invalid_bio")?,
+            custom_status: clean_text(
+                changes.custom_status.as_deref(),
+                MAX_CUSTOM_STATUS_CHARS,
+                false,
+                "invalid_custom_status",
+            )?,
+            pronouns: clean_text(
+                changes.pronouns.as_deref(),
+                MAX_PRONOUNS_CHARS,
+                false,
+                "invalid_pronouns",
+            )?,
+            accent_color: changes
+                .accent_color
+                .as_deref()
+                .map(|raw| parse_color(raw, "invalid_accent_color"))
+                .transpose()?,
+            name_color: changes
+                .name_color
+                .as_deref()
+                .map(|raw| parse_color(raw, "invalid_name_color"))
+                .transpose()?,
+            status_emoji: changes
+                .status_emoji
+                .as_deref()
+                .map(parse_status_emoji)
+                .transpose()?,
+            links: links.as_deref(),
         };
         let user = self
             .repo
@@ -130,57 +136,34 @@ impl UserService {
         Ok(user)
     }
 
-    // INVARIANT: take a slot before reading the upload body, so waiting uploads never pile up in memory.
-    pub fn image_slot(&self) -> Result<OwnedSemaphorePermit, ApiError> {
-        self.image_slots
-            .clone()
-            .try_acquire_owned()
-            .map_err(|_| ApiError::TooManyRequests)
-    }
-
     #[tracing::instrument(name = "users.set_image", skip_all, fields(user.id = me, kind = kind.name(), bytes = data.len()))]
     pub async fn set_image(
         &self,
         me: i64,
         kind: ProfileImage,
         data: Bytes,
-        slot: OwnedSemaphorePermit,
     ) -> Result<User, ApiError> {
-        let processed = tokio::task::spawn_blocking(move || {
-            let _slot = slot;
-            image::process(kind, &data)
-        })
-        .await
-        .map_err(anyhow::Error::from)??;
-
-        // INVARIANT: every upload gets its own id, so cleanup of an old image can't hit the live one, even when the same image is uploaded twice.
-        let hash = upload_id(&processed.hash);
-        let hash_hex = hex(&hash);
-        for (width, bytes) in processed.files {
-            if let Err(err) = self
-                .store
-                .put_object(&kind.key(me, &hash_hex, width), IMAGE_CONTENT_TYPE, bytes)
-                .await
-            {
-                self.delete_files(me, kind, &hash).await;
-                return Err(err.into());
-            }
-        }
-
+        let hash = self.images.upload(ImageOwner::User(me), kind, data).await?;
         let (user, old) = match self.repo.set_image(me, kind, Some(&hash)).await {
             Ok(Some(swap)) => swap,
             Ok(None) => {
-                self.delete_files(me, kind, &hash).await;
+                self.images
+                    .delete_files(ImageOwner::User(me), kind, &hash)
+                    .await;
                 return Err(ApiError::NotFound);
             }
             Err(err) => {
-                self.delete_files(me, kind, &hash).await;
+                self.images
+                    .delete_files(ImageOwner::User(me), kind, &hash)
+                    .await;
                 return Err(err.into());
             }
         };
         self.announce(&user).await;
         if let Some(old) = old {
-            self.delete_files(me, kind, &old).await;
+            self.images
+                .delete_files(ImageOwner::User(me), kind, &old)
+                .await;
         }
         Ok(user)
     }
@@ -194,7 +177,9 @@ impl UserService {
             .ok_or(ApiError::NotFound)?;
         if let Some(old) = old {
             self.announce(&user).await;
-            self.delete_files(me, kind, &old).await;
+            self.images
+                .delete_files(ImageOwner::User(me), kind, &old)
+                .await;
         }
         Ok(user)
     }
@@ -225,23 +210,9 @@ impl UserService {
         if current.as_deref() != Some(hash_hex) {
             return Err(ApiError::NotFound);
         }
-        Ok(self
-            .store
-            .view_url(&kind.key(user_id, hash_hex, width), IMAGE_URL_TTL)
-            .await?)
-    }
-
-    async fn delete_files(&self, user_id: i64, kind: ProfileImage, hash: &[u8]) {
-        let hash_hex = hex(hash);
-        for width in kind.widths() {
-            if let Err(err) = self
-                .store
-                .delete(&kind.key(user_id, &hash_hex, width))
-                .await
-            {
-                tracing::warn!(error = %err, kind = kind.name(), "old image delete failed");
-            }
-        }
+        self.images
+            .url(ImageOwner::User(user_id), kind, hash_hex, width)
+            .await
     }
 
     async fn announce(&self, user: &User) {
@@ -254,19 +225,10 @@ impl UserService {
                 }
             };
         receivers.push(user.id);
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::UserUpdated(UserUpdated {
-                user: Some(user.into()),
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&receivers, envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "profile push failed");
-        }
+        let payload = Payload::UserUpdated(UserUpdated {
+            user: Some(user.into()),
+        });
+        notify!(self.events, &receivers, payload, "profile push failed");
     }
 
     #[tracing::instrument(name = "users.search", skip_all, fields(user.id = me))]
@@ -299,13 +261,16 @@ fn search_limit(requested: Option<u32>) -> i64 {
         .into()
 }
 
+fn valid_username(name: &str, min_len: usize) -> bool {
+    (min_len..=32).contains(&name.len())
+        && name
+            .bytes()
+            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, b'_' | b'.'))
+}
+
 fn normalize_search_query(raw: &str) -> Result<String, ApiError> {
     let query = raw.trim().to_lowercase();
-    let len_ok = (1..=32).contains(&query.chars().count());
-    let chars_ok = query
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&query, 1) {
         return Err(ApiError::bad_request(
             "invalid_query",
             "1–32 characters: letters, numbers, _ and .",
@@ -322,20 +287,12 @@ fn prefix_upper_bound(prefix: &str) -> String {
     String::from_utf8(bytes).expect("ascii stays ascii")
 }
 
-fn upload_id(content_hash: &[u8; 32]) -> [u8; 32] {
-    let nonce: [u8; 16] = rand::random();
-    let mut h = blake3::Hasher::new();
-    h.update(content_hash);
-    h.update(&nonce);
-    *h.finalize().as_bytes()
-}
-
-fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
+fn parse_color(raw: &str, code: &'static str) -> Result<Option<i32>, ApiError> {
     let text = raw.trim();
     if text.is_empty() {
         return Ok(None);
     }
-    let bad = || ApiError::bad_request("invalid_accent_color", "use a #rrggbb color");
+    let bad = || ApiError::bad_request(code, "use a #rrggbb color");
     let digits = text.strip_prefix('#').ok_or_else(bad)?;
     if digits.len() != 6 || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(bad());
@@ -343,12 +300,71 @@ fn parse_accent_color(raw: &str) -> Result<Option<i32>, ApiError> {
     i32::from_str_radix(digits, 16).map(Some).map_err(|_| bad())
 }
 
-fn clean_text(
-    raw: &str,
+fn parse_status_emoji(raw: &str) -> Result<Option<&str>, ApiError> {
+    let text = raw.trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    let one_grapheme = text.graphemes(true).count() == 1;
+    let short = text.chars().count() <= MAX_EMOJI_CHARS;
+    if !one_grapheme || !short || !text.chars().any(is_emoji_char) {
+        return Err(ApiError::bad_request(
+            "invalid_status_emoji",
+            "use a single emoji",
+        ));
+    }
+    Ok(Some(text))
+}
+
+fn is_emoji_char(c: char) -> bool {
+    matches!(
+        c as u32,
+        0xFE0F | 0x20E3 | 0x2300..=0x23FF | 0x2600..=0x27BF | 0x2B00..=0x2BFF | 0x1F000..=0x1FAFF
+    )
+}
+
+fn parse_links(raw: &[String]) -> Result<Vec<String>, ApiError> {
+    if raw.len() > MAX_LINKS {
+        return Err(ApiError::bad_request(
+            "invalid_links",
+            format!("at most {MAX_LINKS} links"),
+        ));
+    }
+    let mut links: Vec<String> = Vec::with_capacity(raw.len());
+    for item in raw {
+        let text = item.trim();
+        let bad = || {
+            ApiError::bad_request(
+                "invalid_links",
+                format!("each link must be an https:// URL up to {MAX_LINK_CHARS} characters"),
+            )
+        };
+        if text.is_empty() || text.chars().count() > MAX_LINK_CHARS {
+            return Err(bad());
+        }
+        let url = url::Url::parse(text).map_err(|_| bad())?;
+        let plain = url.username().is_empty() && url.password().is_none();
+        if url.scheme() != "https" || url.host_str().is_none() || !plain {
+            return Err(bad());
+        }
+        let link = url.to_string();
+        if link.chars().count() > MAX_LINK_CHARS {
+            return Err(bad());
+        }
+        if !links.contains(&link) {
+            links.push(link);
+        }
+    }
+    Ok(links)
+}
+
+pub(crate) fn clean_text<'a>(
+    raw: Option<&'a str>,
     max: usize,
     multiline: bool,
     code: &'static str,
-) -> Result<Option<String>, ApiError> {
+) -> Result<Option<Option<&'a str>>, ApiError> {
+    let Some(raw) = raw else { return Ok(None) };
     let text = raw.trim();
     if text.chars().count() > max {
         return Err(ApiError::bad_request(
@@ -362,16 +378,21 @@ fn clean_text(
     {
         return Err(ApiError::bad_request(code, "no control characters"));
     }
-    Ok((!text.is_empty()).then(|| text.to_string()))
+    Ok(Some((!text.is_empty()).then_some(text)))
 }
 
-pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
+pub async fn find_user(users: &dyn UserRepo, username: &str) -> Result<User, ApiError> {
+    let not_found = || ApiError::bad_request("user_not_found", "no user with that username");
+    let username = normalize_username(username).map_err(|_| not_found())?;
+    users
+        .find_by_username(&username)
+        .await?
+        .ok_or_else(not_found)
+}
+
+fn normalize_username(raw: &str) -> Result<String, ApiError> {
     let username = raw.trim().to_lowercase();
-    let len_ok = (3..=32).contains(&username.chars().count());
-    let chars_ok = username
-        .chars()
-        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_' || c == '.');
-    if !len_ok || !chars_ok {
+    if !valid_username(&username, 3) {
         return Err(ApiError::bad_request(
             "invalid_username",
             "3–32 characters: letters, numbers, _ and .",
@@ -382,94 +403,27 @@ pub fn normalize_username(raw: &str) -> Result<String, ApiError> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::image;
+    use crate::common::storage::FileStore;
+    use protocol::Message as _;
+    use protocol::v1::Envelope;
     use std::collections::HashMap;
     use std::sync::Mutex;
+    use std::time::Duration;
 
     use async_trait::async_trait;
-    use chrono::Utc;
     use futures::stream::BoxStream;
 
     use super::*;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
-    use crate::features::friends::models::{Friendship, FriendshipStatus, ordered_pair};
+    use crate::features::conversations::tests::FakeConversations;
+    use crate::features::friends::models::FriendshipStatus;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
+    use crate::features::users::repository::tests::FakeUsers;
 
     const ANA: i64 = 10;
     const BOB: i64 = 20;
     const CAT: i64 = 30;
     const DAN: i64 = 40;
-
-    #[derive(Default)]
-    struct FakeUsers(Mutex<HashMap<i64, User>>);
-
-    #[async_trait]
-    impl UserRepo for FakeUsers {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.0.lock().unwrap().get(&id).cloned())
-        }
-        async fn find_by_ids(&self, _: &[i64]) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn find_by_username(&self, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, id: i64, name: &str) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                u.username = Some(name.into());
-                u.clone()
-            }))
-        }
-        async fn set_profile(
-            &self,
-            id: i64,
-            up: ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                if let Some(v) = up.display_name {
-                    u.display_name = v.map(String::from);
-                }
-                if let Some(v) = up.bio {
-                    u.bio = v.map(String::from);
-                }
-                if let Some(v) = up.custom_status {
-                    u.custom_status = v.map(String::from);
-                }
-                if let Some(v) = up.pronouns {
-                    u.pronouns = v.map(String::from);
-                }
-                if let Some(v) = up.accent_color {
-                    u.accent_color = v;
-                }
-                u.clone()
-            }))
-        }
-        async fn set_image(
-            &self,
-            id: i64,
-            kind: ProfileImage,
-            hash: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            let mut users = self.0.lock().unwrap();
-            Ok(users.get_mut(&id).map(|u| {
-                let field = match kind {
-                    ProfileImage::Avatar => &mut u.avatar_hash,
-                    ProfileImage::Banner => &mut u.banner_hash,
-                };
-                let old = std::mem::replace(field, hash.map(<[u8]>::to_vec));
-                (u.clone(), old)
-            }))
-        }
-    }
 
     #[derive(Default)]
     struct FakeStore(Mutex<HashMap<String, Bytes>>);
@@ -521,80 +475,6 @@ mod tests {
         }
     }
 
-    struct FakeFriends(Vec<Friendship>);
-
-    #[async_trait]
-    impl FriendRepo for FakeFriends {
-        async fn find(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_request(&self, _: i64, _: i64) -> Result<Friendship, RepoError> {
-            unimplemented!()
-        }
-        async fn accept(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-        async fn delete(&self, _: i64, _: i64) -> Result<Option<Friendship>, RepoError> {
-            unimplemented!()
-        }
-    }
-
-    struct FakeConversations(Vec<ConversationRecord>);
-
-    #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            Ok(self
-                .0
-                .iter()
-                .filter(|c| c.member_ids.contains(&user_id))
-                .cloned()
-                .collect())
-        }
-        async fn get(&self, _: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-    }
-
     #[derive(Default)]
     struct FakeEvents(Mutex<Vec<(Vec<i64>, protocol::v1::User)>>);
 
@@ -613,33 +493,6 @@ mod tests {
         }
     }
 
-    fn user(id: i64) -> User {
-        User {
-            id,
-            username: Some(format!("u{id}")),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
-    fn friendship(a: i64, b: i64, status: FriendshipStatus) -> Friendship {
-        let (user_low, user_high) = ordered_pair(a, b);
-        Friendship {
-            user_low,
-            user_high,
-            requester_id: a,
-            status,
-            created_at: Utc::now(),
-            accepted_at: None,
-        }
-    }
-
     struct Setup {
         svc: UserService,
         store: Arc<FakeStore>,
@@ -653,27 +506,18 @@ mod tests {
     }
 
     fn setup() -> Setup {
-        let users = FakeUsers::default();
-        for id in [ANA, BOB, CAT, DAN] {
-            users.0.lock().unwrap().insert(id, user(id));
-        }
+        let users = FakeUsers::new(&[(ANA, "u10"), (BOB, "u20"), (CAT, "u30"), (DAN, "u40")]);
         let store = Arc::new(FakeStore::default());
         let events = Arc::new(FakeEvents::default());
         let svc = UserService::new(
             Arc::new(users),
-            store.clone(),
-            Arc::new(FakeFriends(vec![
-                friendship(ANA, BOB, FriendshipStatus::Accepted),
-                friendship(DAN, ANA, FriendshipStatus::Pending),
-            ])),
-            Arc::new(FakeConversations(vec![ConversationRecord {
-                id: 1,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: vec![ANA, CAT],
-                last_message_at: 0,
-            }])),
+            Arc::new(ImageStore::new(store.clone())),
+            Arc::new(
+                FakeFriendRepo::default()
+                    .with(ANA, BOB, FriendshipStatus::Accepted)
+                    .with(DAN, ANA, FriendshipStatus::Pending),
+            ),
+            Arc::new(FakeConversations::dm(1, vec![ANA, CAT])),
             Arc::new(crate::features::safety::repository::MemoryBlockRepo::default()),
             events.clone(),
         );
@@ -682,28 +526,8 @@ mod tests {
 
     impl UserService {
         async fn set_avatar_t(&self, me: i64, data: Bytes) -> Result<User, ApiError> {
-            self.set_image_t(me, ProfileImage::Avatar, data).await
+            self.set_image(me, ProfileImage::Avatar, data).await
         }
-        async fn set_image_t(
-            &self,
-            me: i64,
-            kind: ProfileImage,
-            data: Bytes,
-        ) -> Result<User, ApiError> {
-            let slot = self.image_slot()?;
-            self.set_image(me, kind, data, slot).await
-        }
-    }
-
-    #[tokio::test]
-    async fn busy_image_slots_turn_uploads_away() {
-        let t = setup();
-        let held: Vec<_> = (0..IMAGES_IN_FLIGHT)
-            .map(|_| t.svc.image_slot().unwrap())
-            .collect();
-        assert!(matches!(t.svc.image_slot(), Err(ApiError::TooManyRequests)));
-        drop(held);
-        assert!(t.svc.image_slot().is_ok());
     }
 
     #[tokio::test]
@@ -729,7 +553,7 @@ mod tests {
     }
 
     fn png(w: u32, h: u32) -> Bytes {
-        super::image::tests::png(w, h).into()
+        image::tests::png(w, h).into()
     }
 
     #[tokio::test]
@@ -985,7 +809,7 @@ mod tests {
 
         let first = t
             .svc
-            .set_image_t(ANA, ProfileImage::Banner, png(100, 40))
+            .set_image(ANA, ProfileImage::Banner, png(100, 40))
             .await
             .unwrap();
         let b1 = first.banner_hex().unwrap();
@@ -1003,7 +827,7 @@ mod tests {
 
         let second = t
             .svc
-            .set_image_t(ANA, ProfileImage::Banner, png(50, 50))
+            .set_image(ANA, ProfileImage::Banner, png(50, 50))
             .await
             .unwrap();
         let b2 = second.banner_hex().unwrap();
@@ -1050,10 +874,98 @@ mod tests {
     }
 
     #[test]
-    fn accent_color_parse() {
-        assert_eq!(parse_accent_color("#000000").unwrap(), Some(0));
-        assert_eq!(parse_accent_color("#FFFFFF").unwrap(), Some(0xffffff));
-        assert_eq!(parse_accent_color("  ").unwrap(), None);
+    fn color_parse() {
+        assert_eq!(parse_color("#000000", "c").unwrap(), Some(0));
+        assert_eq!(parse_color("#FFFFFF", "c").unwrap(), Some(0xffffff));
+        assert_eq!(parse_color("  ", "c").unwrap(), None);
+    }
+
+    #[test]
+    fn status_emoji_rules() {
+        for ok in [
+            "😀",
+            "👍🏽",
+            "👨‍👩‍👧",
+            "🏳️‍🌈",
+            "❤️",
+            "#️⃣",
+            "1️⃣",
+            "⭐",
+            "☕",
+            "⌚",
+            "™️",
+        ] {
+            assert_eq!(parse_status_emoji(ok).unwrap(), Some(ok), "{ok}");
+        }
+        assert_eq!(parse_status_emoji(" ").unwrap(), None);
+        for bad in ["a", "é", "あ", "™", "😀😀", "hi 😀", "1", "\u{7}"] {
+            assert!(parse_status_emoji(bad).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn link_rules() {
+        let v = |xs: &[&str]| xs.iter().map(|x| x.to_string()).collect::<Vec<_>>();
+        assert_eq!(
+            parse_links(&v(&[" https://github.com/ana ", "https://GitHub.com/ana"])).unwrap(),
+            v(&["https://github.com/ana"]),
+            "trimmed, normalized and deduplicated"
+        );
+        assert!(parse_links(&[]).unwrap().is_empty());
+        for bad in [
+            "http://example.com",
+            "javascript:alert(1)",
+            "https://user:pw@example.com",
+            "example.com",
+            "",
+        ] {
+            assert!(parse_links(&v(&[bad])).is_err(), "{bad}");
+        }
+        let long = format!("https://example.com/{}", "a".repeat(200));
+        assert!(parse_links(&v(&[&long])).is_err());
+        assert!(parse_links(&v(&["https://a.com"; 6])).is_err());
+    }
+
+    #[tokio::test]
+    async fn name_color_emoji_and_links_saved_and_pushed() {
+        let t = setup();
+        let u = t
+            .svc
+            .update_profile(
+                ANA,
+                ProfileChanges {
+                    name_color: Some("#FF8800".into()),
+                    status_emoji: Some("🎮".into()),
+                    links: Some(vec!["https://ana.dev".into()]),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert_eq!(u.name_color, Some(0xff8800));
+        assert_eq!(u.links, vec!["https://ana.dev/".to_string()]);
+        let pushed = &t.pushes()[0].1;
+        assert_eq!(pushed.name_color, "#ff8800");
+        assert_eq!(pushed.status_emoji, "🎮");
+        assert_eq!(pushed.links, vec!["https://ana.dev/".to_string()]);
+
+        let u = t
+            .svc
+            .update_profile(
+                ANA,
+                ProfileChanges {
+                    links: Some(vec![]),
+                    ..Default::default()
+                },
+            )
+            .await
+            .unwrap();
+        assert!(u.links.is_empty());
+        assert_eq!(
+            u.status_emoji.as_deref(),
+            Some("🎮"),
+            "untouched field kept"
+        );
     }
 
     #[test]

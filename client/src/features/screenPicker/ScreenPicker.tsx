@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button, Modal } from "@/components/form";
 import { cn } from "@/lib/utils";
 
+import { StreamQualityButton } from "../../call/StreamQualityMenu";
 import { invoke, isDesktop, listen } from "../../platform/desktop";
 import { type PickRequest, type ThumbnailUpdate, withThumbnails } from "./pickerState";
 
@@ -78,9 +79,12 @@ export function ScreenPicker() {
       }}
       footer={
         <>
-          {request.audio && (
-            <span className="mr-auto text-sm text-muted-foreground">System audio is included.</span>
-          )}
+          <div className="mr-auto flex flex-wrap items-center gap-3">
+            <StreamQualityButton />
+            {request.audio && (
+              <span className="text-sm text-muted-foreground">System audio is included.</span>
+            )}
+          </div>
           <Button
             variant="ghost"
             onClick={() => {

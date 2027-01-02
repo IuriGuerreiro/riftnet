@@ -15,17 +15,6 @@ fn block_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<bool> {
     }
 }
 
-fn friend_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<FriendState> {
-    let other_id = other.id as u64;
-    move |p| match p {
-        Payload::FriendUpdated(v1::FriendUpdated {
-            user: Some(u),
-            state,
-        }) if u.id == other_id => FriendState::try_from(*state).ok(),
-        _ => None,
-    }
-}
-
 fn send(conversation_id: u64, nonce: &str) -> Payload {
     Payload::SendMessage(v1::SendMessage {
         conversation_id,
@@ -58,12 +47,7 @@ async fn block_ends_friendship_and_stops_dms_both_ways() {
     alice.push(friend_update(&b)).await;
     bob.push(friend_update(&a)).await;
 
-    let res = http
-        .put(&b, &format!("/blocks/{}", a.id))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::OK);
+    expect_status(http.put(&b, &format!("/blocks/{}", a.id)), StatusCode::OK).await;
     assert!(bob.push(block_update(&a)).await);
     assert_eq!(alice.push(friend_update(&b)).await, FriendState::None);
     alice.no_push(block_update(&b)).await;
@@ -106,12 +90,11 @@ async fn block_ends_friendship_and_stops_dms_both_ways() {
         .expect("json");
     assert_eq!(theirs, json!([]));
 
-    let res = http
-        .delete(&b, &format!("/blocks/{}", a.id))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    expect_status(
+        http.delete(&b, &format!("/blocks/{}", a.id)),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
     assert!(!bob.push(block_update(&a)).await);
     let reply = alice.request(send(dm.id, "a2")).await;
     assert!(matches!(reply, Payload::MessageAck(_)), "{reply:?}");
@@ -151,8 +134,7 @@ async fn report_checks_the_message_and_can_also_block() {
         .expect("http");
     assert_eq!(code_of(res).await, "bad_reason");
 
-    let res = report(&b, &a, true).send().await.expect("http");
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    expect_status(report(&b, &a, true), StatusCode::NO_CONTENT).await;
     assert!(bob.push(block_update(&a)).await);
     let reply = alice.request(send(dm.id, "after-report")).await;
     assert_eq!(error_code(&reply), "cannot_message");

@@ -2,13 +2,14 @@ import { ArrowUp, CornerUpLeft, Plus, Smile, X } from "lucide-react";
 import { type ReactNode, useEffect, useId, useMemo, useRef, useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
+import { IconButton } from "@/components/ui/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { searchEmoji, useEmojiIndex } from "@/features/emoji/data";
 import { Emoji } from "@/features/emoji/Emoji";
 import { EmojiPicker } from "@/features/emoji/EmojiPicker";
 import { cn } from "@/lib/utils";
 
-import { getDraft, saveDraft } from "./drafts";
+import { getDraft, restoreDraft, saveDraft } from "./drafts";
 import { StagedTray } from "./StagedTray";
 import type { useAttachmentUpload } from "./useAttachmentUpload";
 
@@ -170,16 +171,22 @@ export function Composer({
   const send = async () => {
     if (!canSend) return;
     setSending(true);
+    // INVARIANT: clear before the first await. Anything typed after this belongs to the next message.
+    updateText("");
+    setCaret(0);
+    setDismissed(null);
+    let sent = false;
     try {
       const ids = uploads ? await uploads.uploadAll() : [];
       if (!ids) return;
-      const ok = await onSend(text.trim(), ids);
-      if (ok === false) return;
-      updateText("");
-      setCaret(0);
-      setDismissed(null);
-      uploads?.clear();
+      sent = (await onSend(text.trim(), ids)) !== false;
+      if (sent) uploads?.remove(files);
     } finally {
+      if (!sent) {
+        const restored = restoreDraft(draftKey, text);
+        setText(restored);
+        setCaret(restored.length);
+      }
       setSending(false);
     }
   };
@@ -276,16 +283,14 @@ export function Composer({
                   e.target.value = "";
                 }}
               />
-              <button
-                type="button"
-                aria-label="Attach files"
-                title="Attach files"
+              <IconButton
+                label="Attach files"
                 disabled={disabled || busy}
                 onClick={() => fileInput.current?.click()}
                 className="grid size-9 shrink-0 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground disabled:opacity-50"
               >
                 <Plus className="size-5" />
-              </button>
+              </IconButton>
             </>
           )}
           <textarea

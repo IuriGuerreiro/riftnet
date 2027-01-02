@@ -1,11 +1,9 @@
 use std::collections::HashMap;
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use async_trait::async_trait;
 
-use super::models::{Change, Conn, Snapshot, Status, status_of};
+use super::models::{Change, Snapshot, Status};
 use super::repository::SavedPreference;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -147,14 +145,6 @@ fn from_code(code: i64) -> Status {
     }
 }
 
-fn parse_conn(value: &str) -> Option<Conn> {
-    let (expires, idle) = value.split_once(':')?;
-    Some(Conn {
-        expires_at: expires.parse().ok()?,
-        idle: idle == "1",
-    })
-}
-
 #[async_trait]
 impl PresenceStore for RedisPresenceStore {
     #[tracing::instrument(name = "redis presence apply", skip_all, err(Display), fields(otel.kind = "client", db.system = "redis", op = ?op))]
@@ -209,10 +199,11 @@ return 1
         Ok(labels
             .into_iter()
             .filter_map(|(id, label)| {
-                let conn = parse_conn(connections.get(&id)?)?;
-                (conn.expires_at > now)
-                    .then(|| id.parse().ok().map(|id| (id, label)))
-                    .flatten()
+                let (expires, _) = connections.get(&id)?.split_once(':')?;
+                if expires.parse::<i64>().ok()? <= now {
+                    return None;
+                }
+                Some((id.parse().ok()?, label))
             })
             .collect())
     }
@@ -251,135 +242,121 @@ return 1
     }
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
-pub struct MemoryPresenceStore {
-    users: Mutex<HashMap<i64, HashMap<u64, Conn>>>,
-    labels: Mutex<HashMap<(i64, u64), String>>,
-    ttl_ms: i64,
-    clock: AtomicI64,
-}
+#[cfg(test)]
+pub(super) mod memory {
+    use super::*;
+    use crate::features::presence::models::{Conn, status_of};
+    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicI64, Ordering};
 
-#[cfg_attr(not(test), allow(dead_code))]
-impl MemoryPresenceStore {
-    pub fn new(ttl: Duration) -> Self {
-        Self {
-            users: Mutex::default(),
-            labels: Mutex::default(),
-            ttl_ms: ttl.as_millis() as i64,
-            clock: AtomicI64::new(0),
-        }
+    struct Session {
+        conn: Conn,
+        label: String,
     }
 
-    #[cfg(test)]
-    pub fn set_clock(&self, now_ms: i64) {
-        self.clock.store(now_ms, Ordering::SeqCst);
+    pub struct MemoryPresenceStore {
+        users: Mutex<HashMap<i64, HashMap<u64, Session>>>,
+        ttl_ms: i64,
+        clock: AtomicI64,
     }
 
-    fn now(&self) -> i64 {
-        match self.clock.load(Ordering::SeqCst) {
-            0 => now_ms(),
-            fake => fake,
-        }
-    }
-}
-
-#[async_trait]
-impl PresenceStore for MemoryPresenceStore {
-    async fn apply(&self, user_id: i64, connection_id: u64, op: Op) -> anyhow::Result<Change> {
-        let now = self.now();
-        let mut users = self.users.lock().unwrap();
-        let conns = users.entry(user_id).or_default();
-        let before = status_of(conns.values().copied(), now);
-        conns.retain(|_, c| c.expires_at > now);
-        self.labels
-            .lock()
-            .unwrap()
-            .retain(|(user, conn), _| *user != user_id || conns.contains_key(conn));
-        if op == Op::Drop {
-            conns.remove(&connection_id);
-        } else {
-            let mut idle = conns.get(&connection_id).is_some_and(|c| c.idle);
-            match op {
-                Op::Idle => idle = true,
-                Op::Active => idle = false,
-                _ => {}
+    impl MemoryPresenceStore {
+        pub fn new(ttl: Duration) -> Self {
+            Self {
+                users: Mutex::default(),
+                ttl_ms: ttl.as_millis() as i64,
+                clock: AtomicI64::new(now_ms()),
             }
-            conns.insert(
-                connection_id,
-                Conn {
-                    expires_at: now + self.ttl_ms,
-                    idle,
-                },
-            );
         }
-        self.labels
-            .lock()
-            .unwrap()
-            .retain(|(user, conn), _| *user != user_id || conns.contains_key(conn));
-        let after = status_of(conns.values().copied(), now);
-        if conns.is_empty() {
-            users.remove(&user_id);
+
+        pub fn set_clock(&self, now_ms: i64) {
+            self.clock.store(now_ms, Ordering::SeqCst);
         }
-        Ok(Change {
-            before,
-            after,
-            revision: 0,
-            preference_loaded: true,
-        })
     }
 
-    async fn set_activity(
-        &self,
-        user_id: i64,
-        connection_id: u64,
-        label: &str,
-    ) -> anyhow::Result<()> {
-        let users = self.users.lock().unwrap();
-        let mut labels = self.labels.lock().unwrap();
-        if label.is_empty() {
-            labels.remove(&(user_id, connection_id));
-        } else if users
-            .get(&user_id)
-            .and_then(|c| c.get(&connection_id))
-            .is_some_and(|c| c.expires_at > self.now())
-        {
-            labels.insert((user_id, connection_id), label.to_owned());
-        }
-        Ok(())
-    }
-
-    async fn activities(&self, user_id: i64) -> anyhow::Result<Vec<(u64, String)>> {
-        let users = self.users.lock().unwrap();
-        let labels = self.labels.lock().unwrap();
-        Ok(labels
-            .iter()
-            .filter(|((user, conn), _)| {
-                *user == user_id
-                    && users
-                        .get(user)
-                        .and_then(|c| c.get(conn))
-                        .is_some_and(|c| c.expires_at > self.now())
-            })
-            .map(|((_, conn), label)| (*conn, label.clone()))
-            .collect())
-    }
-
-    async fn snapshots(&self, user_ids: &[i64]) -> anyhow::Result<Vec<Snapshot>> {
-        let now = self.now();
-        let users = self.users.lock().unwrap();
-        Ok(user_ids
-            .iter()
-            .map(|id| Snapshot {
-                status: users
-                    .get(id)
-                    .map_or(Status::Offline, |c| status_of(c.values().copied(), now)),
+    #[async_trait]
+    impl PresenceStore for MemoryPresenceStore {
+        async fn apply(&self, user_id: i64, connection_id: u64, op: Op) -> anyhow::Result<Change> {
+            let now = self.clock.load(Ordering::SeqCst);
+            let mut users = self.users.lock().unwrap();
+            let sessions = users.entry(user_id).or_default();
+            sessions.retain(|_, s| s.conn.expires_at > now);
+            let before = status_of(sessions.values().map(|s| s.conn), now);
+            if op == Op::Drop {
+                sessions.remove(&connection_id);
+            } else {
+                let s = sessions.entry(connection_id).or_insert_with(|| Session {
+                    conn: Conn {
+                        expires_at: now,
+                        idle: false,
+                    },
+                    label: String::new(),
+                });
+                s.conn.expires_at = now + self.ttl_ms;
+                if op != Op::Touch {
+                    s.conn.idle = op == Op::Idle;
+                }
+            }
+            let after = status_of(sessions.values().map(|s| s.conn), now);
+            if sessions.is_empty() {
+                users.remove(&user_id);
+            }
+            Ok(Change {
+                before,
+                after,
                 revision: 0,
                 preference_loaded: true,
             })
-            .collect())
-    }
-    async fn set_preference(&self, _: &SavedPreference) -> anyhow::Result<Change> {
-        anyhow::bail!("memory presence preferences are not supported")
+        }
+
+        async fn set_activity(
+            &self,
+            user_id: i64,
+            connection_id: u64,
+            label: &str,
+        ) -> anyhow::Result<()> {
+            let mut users = self.users.lock().unwrap();
+            if let Some(s) = users
+                .get_mut(&user_id)
+                .and_then(|u| u.get_mut(&connection_id))
+                && s.conn.expires_at > self.clock.load(Ordering::SeqCst)
+            {
+                label.clone_into(&mut s.label);
+            }
+            Ok(())
+        }
+
+        async fn activities(&self, user_id: i64) -> anyhow::Result<Vec<(u64, String)>> {
+            let now = self.clock.load(Ordering::SeqCst);
+            let users = self.users.lock().unwrap();
+            Ok(users
+                .get(&user_id)
+                .into_iter()
+                .flatten()
+                .filter(|(_, s)| s.conn.expires_at > now && !s.label.is_empty())
+                .map(|(&id, s)| (id, s.label.clone()))
+                .collect())
+        }
+
+        async fn snapshots(&self, user_ids: &[i64]) -> anyhow::Result<Vec<Snapshot>> {
+            let now = self.clock.load(Ordering::SeqCst);
+            let users = self.users.lock().unwrap();
+            Ok(user_ids
+                .iter()
+                .map(|id| Snapshot {
+                    status: status_of(
+                        users.get(id).into_iter().flatten().map(|(_, s)| s.conn),
+                        now,
+                    ),
+                    revision: 0,
+                    preference_loaded: true,
+                })
+                .collect())
+        }
+
+        async fn set_preference(&self, _: &SavedPreference) -> anyhow::Result<Change> {
+            anyhow::bail!("memory presence preferences are not supported")
+        }
     }
 }
 
@@ -387,12 +364,30 @@ impl PresenceStore for MemoryPresenceStore {
 mod redis_tests {
     use super::*;
 
+    async fn connect() -> redis::aio::ConnectionManager {
+        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
+        crate::common::redis::connect(&url).await.unwrap()
+    }
+
+    async fn assert_change(
+        store: &RedisPresenceStore,
+        user: i64,
+        connection: u64,
+        op: Op,
+        expected: (Status, Status),
+    ) {
+        let change = store.apply(user, connection, op).await.unwrap();
+        assert_eq!(
+            (change.before, change.after),
+            expected,
+            "{connection} {op:?}"
+        );
+    }
+
     #[tokio::test]
     #[ignore]
     async fn redis_activity_expires_and_tracks_each_connection() {
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
-        let store = RedisPresenceStore::new(redis, Duration::from_millis(500));
+        let store = RedisPresenceStore::new(connect().await, Duration::from_millis(500));
         let user = -(rand::random::<u32>() as i64) - 1;
         store.apply(user, 1, Op::Touch).await.unwrap();
         store.apply(user, 2, Op::Touch).await.unwrap();
@@ -423,9 +418,7 @@ mod redis_tests {
     #[tokio::test]
     #[ignore]
     async fn redis_store_matches_the_rules() {
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
-        let store = RedisPresenceStore::new(redis, Duration::from_millis(500));
+        let store = RedisPresenceStore::new(connect().await, Duration::from_millis(500));
         let user: i64 = -(rand::random::<u32>() as i64) - 1;
         store
             .set_preference(&SavedPreference {
@@ -435,104 +428,40 @@ mod redis_tests {
             })
             .await
             .unwrap();
-        let change = |before, after| (before, after);
         use Status::*;
 
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Offline, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Idle).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Idle).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Idle)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Idle)
-        );
-        assert_eq!(
-            store
-                .snapshots(&[user, user - 1])
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|s| s.status)
-                .collect::<Vec<_>>(),
-            vec![Idle, Offline]
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Active).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Online)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 1, Op::Drop).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Online, Idle)
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 2, Op::Drop).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Idle, Offline)
-        );
+        for (connection, op, before, after) in [
+            (1, Op::Touch, Offline, Online),
+            (2, Op::Touch, Online, Online),
+            (1, Op::Idle, Online, Online),
+            (2, Op::Idle, Online, Idle),
+            (2, Op::Touch, Idle, Idle),
+        ] {
+            assert_change(&store, user, connection, op, (before, after)).await;
+        }
+        let seen = store.snapshots(&[user, user - 1]).await.unwrap();
+        assert_eq!((seen[0].status, seen[1].status), (Idle, Offline));
+        for (connection, op, before, after) in [
+            (1, Op::Active, Idle, Online),
+            (1, Op::Drop, Online, Idle),
+            (2, Op::Drop, Idle, Offline),
+        ] {
+            assert_change(&store, user, connection, op, (before, after)).await;
+        }
 
         store.apply(user, 3, Op::Touch).await.unwrap();
         tokio::time::sleep(Duration::from_millis(700)).await;
-        assert_eq!(
-            store
-                .snapshots(&[user])
-                .await
-                .unwrap()
-                .into_iter()
-                .map(|s| s.status)
-                .collect::<Vec<_>>(),
-            vec![Offline]
-        );
-        assert_eq!(
-            {
-                let c = store.apply(user, 4, Op::Touch).await.unwrap();
-                (c.before, c.after)
-            },
-            change(Offline, Online)
-        );
+        assert_eq!(store.snapshots(&[user]).await.unwrap()[0].status, Offline);
+        assert_change(&store, user, 4, Op::Touch, (Offline, Online)).await;
         store.apply(user, 4, Op::Drop).await.unwrap();
     }
+
     #[tokio::test]
     #[ignore = "needs Redis"]
     async fn preferences_and_connections_are_atomic_and_old_hydration_cannot_reveal_invisible_users()
      {
         use super::super::models::PresencePreference as P;
-        let url = std::env::var("REDIS_URL").unwrap_or("redis://127.0.0.1:6379".into());
-        let redis = crate::common::redis::connect(&url).await.unwrap();
+        let redis = connect().await;
         let store = RedisPresenceStore::new(redis.clone(), Duration::from_secs(90));
         let user = -(rand::random::<u32>() as i64) - 1;
         let saved = |preference, version| SavedPreference {

@@ -4,11 +4,37 @@ import { ApiError } from "./http";
 import { listServers } from "./servers";
 import { type WsClient, WsError } from "./ws";
 
+const serverLists = [
+  "server-channels",
+  "server-categories",
+  "server-roles",
+  "server-members",
+  "server-bans",
+];
+
+function failedWith(error: unknown, code: string) {
+  return (error instanceof ApiError || error instanceof WsError) && error.code === code;
+}
+
 export function isServerUnavailable(error: unknown) {
-  return (
-    (error instanceof ApiError && error.status === 404) ||
-    (error instanceof WsError && error.code === "not_found")
-  );
+  return failedWith(error, "not_found");
+}
+
+export function isChannelUnavailable(error: unknown) {
+  return failedWith(error, "channel_not_found");
+}
+
+export async function refreshServer(
+  queryClient: QueryClient,
+  userId: string | undefined,
+  serverId: string,
+) {
+  await Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["servers", userId] }),
+    ...serverLists.map((feature) =>
+      queryClient.invalidateQueries({ queryKey: [feature, userId, serverId] }),
+    ),
+  ]);
 }
 
 export function forgetServer(
@@ -22,17 +48,21 @@ export function forgetServer(
     ["servers", userId],
     (current) => current?.filter((server) => server.id !== serverId),
   );
-  for (const feature of ["server-channels", "server-members", "server-bans"]) {
+  for (const feature of [...serverLists, "channel-history", "server-image"]) {
     void queryClient.cancelQueries({ queryKey: [feature, userId, serverId] });
     queryClient.removeQueries({ queryKey: [feature, userId, serverId] });
   }
-  void queryClient.cancelQueries({ queryKey: ["channel-history", userId, serverId] });
-  queryClient.removeQueries({ queryKey: ["channel-history", userId, serverId] });
 }
 
 export function onServerRemoved(ws: WsClient, receive: (serverId: string) => void) {
   return ws.addPushListener((payload) => {
     if (payload.case === "serverRemoved") receive(payload.value.serverId.toString());
+  });
+}
+
+export function onServerUpdated(ws: WsClient, receive: (serverId: string) => void) {
+  return ws.addPushListener((payload) => {
+    if (payload.case === "serverUpdated") receive(payload.value.serverId.toString());
   });
 }
 
@@ -63,8 +93,6 @@ export async function refreshServerAccess(queryClient: QueryClient, userId: stri
   });
   reconcileServerAccess(queryClient, userId, servers);
   await Promise.all(
-    ["server-channels", "server-members", "server-bans"].map((feature) =>
-      queryClient.invalidateQueries({ queryKey: [feature, userId] }),
-    ),
+    serverLists.map((feature) => queryClient.invalidateQueries({ queryKey: [feature, userId] })),
   );
 }

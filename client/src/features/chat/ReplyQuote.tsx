@@ -3,27 +3,24 @@ import { useState } from "react";
 
 import { Avatar } from "@/components/Avatar";
 
-import { replyTarget, useChat } from "../../stores/chat";
-import { useConnection } from "../../stores/connection";
-import { nameOf, useProfiles } from "../../stores/profiles";
+import type { ReplyTarget } from "../../stores/chat";
 import { useIsBlocked } from "../../stores/safety";
 import { jumpTo } from "./jumpTo";
+import type { MessageActions } from "./messageActions";
 
 export function ReplyQuote({
-  conversationId,
   replyTo,
+  target: found,
+  nameFor,
+  loadUntil,
 }: {
-  conversationId: bigint;
   replyTo: bigint;
+  target: ReplyTarget;
+  nameFor: (id: bigint) => string;
+  loadUntil: MessageActions["loadUntil"];
 }) {
-  const ws = useConnection((s) => s.ws);
-  const k = conversationId.toString();
-  const messages = useChat((s) => s.messages[k]) ?? [];
-  const deleted = useChat((s) => s.deleted[k]);
-  const loadUntil = useChat((s) => s.loadUntil);
-  const profiles = useProfiles((s) => s.byId);
   const [gone, setGone] = useState(false);
-  const target = gone ? ({ state: "deleted" } as const) : replyTarget(messages, deleted, replyTo);
+  const target = gone ? ({ state: "deleted" } as const) : found;
   const blocked = useIsBlocked(target.state === "loaded" ? target.message.authorId : undefined);
   if (target.state === "deleted")
     return (
@@ -37,9 +34,10 @@ export function ReplyQuote({
     <button
       type="button"
       onClick={async () => {
-        if (jumpTo(replyTo) || !ws) return;
-        if (await loadUntil(ws, conversationId, replyTo)) setTimeout(() => jumpTo(replyTo), 50);
-        else setGone(true);
+        if (jumpTo(replyTo)) return;
+        const loaded = await loadUntil(replyTo);
+        if (loaded) setTimeout(() => jumpTo(replyTo), 50);
+        else if (loaded === false) setGone(true);
       }}
       className="relative mb-0.5 flex max-w-full items-center gap-1.5 pl-[52px] text-left text-xs text-muted-foreground before:absolute before:top-1/2 before:left-[19px] before:h-2.5 before:w-7 before:rounded-tl-md before:border-t-2 before:border-l-2 before:border-surface-4 hover:text-foreground"
     >
@@ -47,7 +45,7 @@ export function ReplyQuote({
         <>
           <Avatar userId={target.message.authorId} size="2xs" />
           <span className="shrink-0 font-semibold text-foreground/85">
-            {nameOf(profiles[target.message.authorId.toString()])}
+            {nameFor(target.message.authorId)}
           </span>
           <span className="truncate">
             {blocked ? <i>Blocked message</i> : target.message.text || <i>Attachment</i>}

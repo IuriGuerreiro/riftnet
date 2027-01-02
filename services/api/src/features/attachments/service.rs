@@ -5,19 +5,22 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use chrono::{DateTime, Utc};
 use common::snowflake::Snowflake;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use super::models::{
-    Attachment, CHUNK_SIZE, MAX_CONTENT_TYPE_LEN, MAX_FILENAME_CHARS, Status, chunk_count,
+    Attachment, CHUNK_SIZE, MAX_CONTENT_TYPE_LEN, MAX_FILENAME_CHARS, Reserved, Status,
+    StorageCaps, chunk_count,
 };
 use super::repository::AttachmentRepo;
+use crate::common::disk;
 use crate::common::error::ApiError;
 use crate::common::storage::FileStore;
-use crate::features::conversations::models::ConversationRecord;
+use crate::common::upload::{UploadSlot, UploadSlots};
 use crate::features::conversations::repository::ConversationRepo;
 use crate::features::messages::models::{MAX_ATTACHMENTS, MessageAttachment, is_media_type};
 use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
+use crate::features::servers::channel_grants::{ChannelGrants, require_post};
+use crate::features::servers::models::ChannelGrant;
 
 #[async_trait]
 pub trait AttachmentLinker: Send + Sync {
@@ -38,9 +41,12 @@ const PREVIEW_URL_TTL: Duration = Duration::from_secs(60 * 60);
 const STALE_UPLOAD: Duration = Duration::from_secs(24 * 60 * 60);
 const CLEANUP_BATCH: i64 = 100;
 const CHUNKS_IN_FLIGHT: usize = 32;
+const CHUNKS_PER_USER: usize = 4;
 
 pub struct Limits {
     pub max_bytes: i64,
+    pub caps: StorageCaps,
+    pub min_free_bytes: i64,
     pub ttl: Duration,
 }
 
@@ -55,17 +61,20 @@ pub struct NewUpload<'a> {
 pub struct AttachmentService {
     repo: Arc<dyn AttachmentRepo>,
     conversations: Arc<dyn ConversationRepo>,
+    channels: Arc<dyn ChannelGrants>,
     blocks: Arc<dyn BlockRepo>,
     store: Arc<dyn FileStore>,
     ids: Arc<Snowflake>,
     limits: Limits,
-    chunk_slots: Arc<Semaphore>,
+    chunk_slots: UploadSlots,
+    free_bytes: fn() -> anyhow::Result<i64>,
 }
 
 impl AttachmentService {
     pub fn new(
         repo: Arc<dyn AttachmentRepo>,
         conversations: Arc<dyn ConversationRepo>,
+        channels: Arc<dyn ChannelGrants>,
         blocks: Arc<dyn BlockRepo>,
         store: Arc<dyn FileStore>,
         ids: Arc<Snowflake>,
@@ -74,11 +83,13 @@ impl AttachmentService {
         Self {
             repo,
             conversations,
+            channels,
             blocks,
             store,
             ids,
             limits,
-            chunk_slots: Arc::new(Semaphore::new(CHUNKS_IN_FLIGHT)),
+            chunk_slots: UploadSlots::new(CHUNKS_IN_FLIGHT, CHUNKS_PER_USER),
+            free_bytes: disk::free_bytes,
         }
     }
 
@@ -93,8 +104,8 @@ impl AttachmentService {
         let filename = clean_filename(new.filename)?;
         let content_type = clean_content_type(new.content_type);
         let blake3 = parse_hash(new.blake3_hex)?;
-        let conversation = self.check_member(me, new.conversation_id).await?;
-        guard::check_dm(&*self.blocks, me, &conversation).await?;
+        self.check_can_send(me, new.conversation_id).await?;
+        self.check_disk(new.size)?;
 
         let id = self.ids.next_id() as i64;
         let object_key = object_key(new.conversation_id, id);
@@ -118,12 +129,18 @@ impl AttachmentService {
             created_at: now,
             expires_at: now + self.limits.ttl,
         };
-        if let Err(err) = self.repo.insert(&attachment).await {
+        let refused = match self.repo.insert(&attachment, self.limits.caps).await {
+            Ok(Reserved::Saved) => None,
+            Ok(Reserved::UserFull) => Some(user_storage_full(self.limits.caps.per_user)),
+            Ok(Reserved::StorageFull) => Some(storage_full()),
+            Err(err) => Some(err.into()),
+        };
+        if let Some(err) = refused {
             let _ = self
                 .store
                 .abort_upload(&attachment.object_key, &upload_id_for_abort)
                 .await;
-            return Err(err.into());
+            return Err(err);
         }
         Ok(attachment)
     }
@@ -139,12 +156,8 @@ impl AttachmentService {
         Ok(a.chunk_len(idx) as usize)
     }
 
-    pub async fn chunk_slot(&self) -> OwnedSemaphorePermit {
-        self.chunk_slots
-            .clone()
-            .acquire_owned()
-            .await
-            .expect("chunk semaphore is never closed")
+    pub async fn chunk_slot(&self, me: i64) -> Result<UploadSlot, ApiError> {
+        self.chunk_slots.acquire(me).await
     }
 
     #[tracing::instrument(name = "attachments.put_chunk", skip_all, fields(user.id = me, attachment.id = id, chunk.idx = idx))]
@@ -182,6 +195,7 @@ impl AttachmentService {
             ));
         }
 
+        self.check_disk(data.len() as i64)?;
         let etag = self
             .store
             .put_part(&a.object_key, &a.upload_id, idx as u32, data)
@@ -238,7 +252,7 @@ impl AttachmentService {
             .await?
             .filter(|a| a.is_ready() && a.message_id.is_some() && a.expires_at > Utc::now())
             .ok_or(ApiError::NotFound)?;
-        self.check_member(me, a.conversation_id).await?;
+        self.check_can_view(me, a.conversation_id).await?;
         let url = self
             .store
             .download_url(&a.object_key, &a.filename, DOWNLOAD_URL_TTL)
@@ -259,7 +273,7 @@ impl AttachmentService {
             Utc::now().timestamp_millis(),
         )
         .ok_or(ApiError::NotFound)?;
-        self.check_member(me, a.conversation_id).await?;
+        self.check_can_view(me, a.conversation_id).await?;
         let url = self
             .store
             .preview_url(&a.object_key, &a.content_type, ttl)
@@ -302,16 +316,43 @@ impl AttachmentService {
         }
     }
 
-    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments or conversations exist.
-    async fn check_member(
-        &self,
-        me: i64,
-        conversation_id: i64,
-    ) -> Result<ConversationRecord, ApiError> {
-        self.conversations
-            .get(conversation_id)
+    // WARN: missing, not yours and not-a-member all look the same (404), so nobody can probe which attachments, conversations or channels exist.
+    async fn check_can_view(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+        if self
+            .conversations
+            .get_for_member(conversation_id, me)
             .await?
-            .filter(|c| c.member_ids.contains(&me))
+            .is_none()
+        {
+            self.channel_grant(me, conversation_id).await?;
+        }
+        Ok(())
+    }
+
+    fn check_disk(&self, incoming: i64) -> Result<(), ApiError> {
+        let free = (self.free_bytes)()?;
+        if free.saturating_sub(incoming) < self.limits.min_free_bytes {
+            tracing::warn!(free, "disk nearly full: upload refused");
+            return Err(storage_full());
+        }
+        Ok(())
+    }
+
+    async fn check_can_send(&self, me: i64, conversation_id: i64) -> Result<(), ApiError> {
+        match self
+            .conversations
+            .get_for_member(conversation_id, me)
+            .await?
+        {
+            Some(conversation) => guard::check_dm(&*self.blocks, me, &conversation).await,
+            None => require_post(&self.channel_grant(me, conversation_id).await?),
+        }
+    }
+
+    async fn channel_grant(&self, me: i64, channel_id: i64) -> Result<ChannelGrant, ApiError> {
+        self.channels
+            .channel_grant(me, channel_id)
+            .await?
             .ok_or(ApiError::NotFound)
     }
 
@@ -337,6 +378,24 @@ impl AttachmentService {
         }
         Ok(a)
     }
+}
+
+fn storage_full() -> ApiError {
+    ApiError::conflict(
+        "storage_full",
+        "File storage is full right now. Try again later.",
+    )
+}
+
+fn user_storage_full(cap: i64) -> ApiError {
+    let gb = cap as f64 / f64::from(1 << 30);
+    ApiError::conflict(
+        "user_storage_full",
+        format!(
+            "This file would put you over your {gb:.0} GB file limit. \
+             Delete messages with files, or wait for old files to expire."
+        ),
+    )
 }
 
 fn object_key(conversation_id: i64, id: i64) -> String {
@@ -471,57 +530,30 @@ mod tests {
 
     use super::*;
     use crate::common::error::RepoError;
-    use crate::features::conversations::models::{ConversationRecord, Kind};
+    use crate::features::conversations::tests::FakeConversations;
     use crate::features::safety::repository::MemoryBlockRepo;
 
     const ALICE: i64 = 1;
     const BOB: i64 = 2;
     const EVE: i64 = 3;
     const DM: i64 = 100;
+    const CHANNEL: i64 = 200;
 
-    struct FakeConversations;
+    struct FakeChannels(Mutex<HashMap<i64, bool>>);
     #[async_trait]
-    impl ConversationRepo for FakeConversations {
-        async fn get_or_create_dm(
+    impl ChannelGrants for FakeChannels {
+        async fn channel_grant(
             &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, _: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            unimplemented!()
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok((id == DM).then(|| ConversationRecord {
-                id: DM,
-                kind: Kind::Dm,
-                last_seq: 0,
-                name: String::new(),
-                member_ids: vec![ALICE, BOB],
-                last_message_at: 0,
-            }))
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, _: &ConversationRecord) -> Result<(), RepoError> {
-            unimplemented!()
-        }
-        async fn set_members(&self, _: i64, _: &[i64], _: &[i64]) -> Result<bool, RepoError> {
-            unimplemented!()
-        }
-        async fn claim_group_nonce(
-            &self,
-            _: i64,
-            _: &str,
-            _: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            unimplemented!()
-        }
-        async fn rename(&self, _: i64, _: &str) -> Result<(), RepoError> {
-            unimplemented!()
+            user_id: i64,
+            channel_id: i64,
+        ) -> Result<Option<ChannelGrant>, RepoError> {
+            let can_post = self.0.lock().unwrap().get(&user_id).copied();
+            Ok(can_post
+                .filter(|_| channel_id == CHANNEL)
+                .map(|can_post| ChannelGrant {
+                    server_id: 1,
+                    can_post,
+                }))
         }
     }
 
@@ -532,9 +564,22 @@ mod tests {
     }
     #[async_trait]
     impl AttachmentRepo for FakeRepo {
-        async fn insert(&self, a: &Attachment) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().insert(a.id, a.clone());
-            Ok(())
+        async fn insert(&self, a: &Attachment, caps: StorageCaps) -> Result<Reserved, RepoError> {
+            let mut rows = self.rows.lock().unwrap();
+            let used = |who: Option<i64>| -> i64 {
+                rows.values()
+                    .filter(|r| who.is_none_or(|id| r.uploader_id == id))
+                    .map(|r| r.size)
+                    .sum()
+            };
+            if used(Some(a.uploader_id)) + a.size > caps.per_user {
+                return Ok(Reserved::UserFull);
+            }
+            if used(None) + a.size > caps.total {
+                return Ok(Reserved::StorageFull);
+            }
+            rows.insert(a.id, a.clone());
+            Ok(Reserved::Saved)
         }
         async fn get(&self, id: i64) -> Result<Option<Attachment>, RepoError> {
             Ok(self.rows.lock().unwrap().get(&id).cloned())
@@ -738,12 +783,18 @@ mod tests {
         let store = Arc::new(FakeStore::default());
         let svc = AttachmentService::new(
             repo.clone(),
-            Arc::new(FakeConversations),
+            Arc::new(FakeConversations::dm(DM, vec![ALICE, BOB])),
+            Arc::new(FakeChannels(Mutex::default())),
             Arc::new(MemoryBlockRepo::default()),
             store.clone(),
             Arc::new(Snowflake::new(1)),
             Limits {
                 max_bytes,
+                caps: StorageCaps {
+                    per_user: 1 << 30,
+                    total: 1 << 32,
+                },
+                min_free_bytes: 0,
                 ttl: Duration::from_secs(7 * 24 * 60 * 60),
             },
         );
@@ -873,6 +924,41 @@ mod tests {
                 ..
             }
         ));
+    }
+
+    #[tokio::test]
+    async fn full_storage_refuses_the_upload_and_drops_its_parts() {
+        let (mut svc, repo, store) = service(100);
+        svc.limits.caps = StorageCaps {
+            per_user: 10,
+            total: 15,
+        };
+        let h = blake3::hash(b"x").to_hex();
+        svc.start(ALICE, upload(10, &h)).await.unwrap();
+        let err = svc.start(ALICE, upload(1, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "user_storage_full");
+        let err = svc.start(BOB, upload(6, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+        svc.start(BOB, upload(5, &h)).await.unwrap();
+        assert_eq!(repo.rows.lock().unwrap().len(), 2);
+        assert_eq!(store.pending.lock().unwrap().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn a_nearly_full_disk_stops_new_and_running_uploads() {
+        let (mut svc, _, store) = service(100);
+        svc.limits.min_free_bytes = 1000;
+        svc.free_bytes = || Ok(1005);
+        let data = Bytes::from_static(b"hello");
+        let h = blake3::hash(&data).to_hex();
+        let a = svc.start(ALICE, upload(5, &h)).await.unwrap();
+        let err = svc.start(ALICE, upload(6, &h)).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+
+        svc.free_bytes = || Ok(1004);
+        let err = svc.put_chunk(ALICE, a.id, 0, &h, data).await.unwrap_err();
+        assert_eq!(err.describe().1, "storage_full");
+        assert!(store.parts.lock().unwrap().is_empty());
     }
 
     #[tokio::test]
@@ -1088,5 +1174,38 @@ mod tests {
 
         svc.blocks.unblock(BOB, ALICE).await.unwrap();
         svc.start(ALICE, upload(5, &h)).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn channel_files_follow_channel_access() {
+        let (mut svc, _, _) = service(100 << 20);
+        let channels = Arc::new(FakeChannels(Mutex::new(
+            [(ALICE, true), (BOB, false)].into(),
+        )));
+        svc.channels = channels.clone();
+        let data = Bytes::from_static(b"hello");
+        let h = blake3::hash(&data).to_hex();
+        let in_channel = || NewUpload {
+            conversation_id: CHANNEL,
+            ..upload(5, &h)
+        };
+
+        let err = svc.start(BOB, in_channel()).await.unwrap_err();
+        assert_eq!(err.describe().1, "channel_read_only");
+        let err = svc.start(EVE, in_channel()).await.unwrap_err();
+        assert!(matches!(err, ApiError::NotFound));
+
+        let a = svc.start(ALICE, in_channel()).await.unwrap();
+        svc.put_chunk(ALICE, a.id, 0, &h, data).await.unwrap();
+        svc.complete(ALICE, a.id).await.unwrap();
+        assert!(svc.attach(ALICE, DM, 7, &[a.id]).await.is_err());
+        svc.attach(ALICE, CHANNEL, 7, &[a.id]).await.unwrap();
+        svc.download(BOB, a.id).await.unwrap();
+        svc.preview(BOB, a.id).await.unwrap();
+        assert!(svc.download(EVE, a.id).await.is_err());
+
+        channels.0.lock().unwrap().remove(&BOB);
+        assert!(svc.download(BOB, a.id).await.is_err());
+        assert!(svc.preview(BOB, a.id).await.is_err());
     }
 }

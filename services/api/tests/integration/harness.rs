@@ -10,11 +10,14 @@ use api::features::auth::tokens::TokenService;
 use futures::{SinkExt, StreamExt};
 use metrics_exporter_prometheus::PrometheusBuilder;
 use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, Envelope, FriendState, envelope::Payload};
+use reqwest::{Method, RequestBuilder, StatusCode};
+use serde_json::Value;
 use tokio::net::TcpStream;
 use tokio_tungstenite::tungstenite::Message as WsMessage;
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream};
 
+pub const ALLOWED_ORIGIN: &str = "https://app.example.test";
 const PREFIX: &str = "api_it_";
 const STALE_AFTER_SECS: i64 = 60 * 60;
 const WAIT: Duration = Duration::from_secs(5);
@@ -103,7 +106,7 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
     let key_file = key_dir.join("signing_key");
     let database_url = database_url(&name);
     let config = Config {
-        auth_concurrency: 2,
+        auth_concurrency: 16,
         env: "test".into(),
         addr: "127.0.0.1:0".parse()?,
         database_url: database_url.clone(),
@@ -114,7 +117,11 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         scylla_replication: 1,
         signing_key_file: key_file.clone(),
         machine_id: 1000,
-        cors_origins: vec![],
+        cors_origins: vec![
+            ALLOWED_ORIGIN.into(),
+            "http://localhost:7104".into(),
+            "app://riftnet".into(),
+        ],
         s3_endpoint: env_or("S3_ENDPOINT", "http://127.0.0.1:7106"),
         s3_public_endpoint: None,
         s3_region: "auto".into(),
@@ -122,10 +129,18 @@ async fn boot() -> anyhow::Result<(tokio::net::TcpListener, axum::Router, Server
         s3_access_key: env_or("S3_ACCESS_KEY", "minio"),
         s3_secret_key: env_or("S3_SECRET_KEY", "minio-dev-secret"),
         attachment_max_bytes: 1024 * 1024,
+        attachment_user_max_bytes: 1024 * 1024,
+        attachment_total_max_bytes: 1 << 40,
+        attachment_min_free_bytes: 0,
         attachment_ttl_hours: 1,
         rate_limits: true,
+        client_ip_header: Some("cf-connecting-ip".parse()?),
+        h264: true,
         smtp_url: None,
         mail_from: "Riftnet <test@localhost>".into(),
+        api_public_url: "http://127.0.0.1:0".into(),
+        google: None,
+        fcm: Some(crate::push::fake_fcm(&key_dir).await?),
     };
     let prometheus = PrometheusBuilder::new().build_recorder().handle();
     let shutdown = Arc::new(Shutdown::default());
@@ -237,22 +252,30 @@ impl Http {
         }
     }
 
-    pub fn post(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
+    fn request(&self, method: Method, user: &TestUser, path: &str) -> RequestBuilder {
         self.client
-            .post(format!("{}{path}", self.base))
+            .request(method, format!("{}{path}", self.base))
             .bearer_auth(&user.token)
     }
 
-    pub fn get(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+    pub fn get(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::GET, user, path)
     }
 
-    pub fn delete(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .delete(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+    pub fn post(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::POST, user, path)
+    }
+
+    pub fn put(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::PUT, user, path)
+    }
+
+    pub fn patch(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::PATCH, user, path)
+    }
+
+    pub fn delete(&self, user: &TestUser, path: &str) -> RequestBuilder {
+        self.request(Method::DELETE, user, path)
     }
 }
 
@@ -372,6 +395,24 @@ impl Client {
         }
     }
 
+    pub async fn closed(&mut self) -> u16 {
+        self.closed_within(WAIT).await
+    }
+
+    pub async fn closed_within(&mut self, limit: Duration) -> u16 {
+        let deadline = tokio::time::Instant::now() + limit;
+        loop {
+            match tokio::time::timeout_at(deadline, self.ws.next()).await {
+                Ok(Some(Ok(WsMessage::Close(Some(frame))))) => return frame.code.into(),
+                Ok(Some(Ok(_))) => continue,
+                other => panic!(
+                    "{}: expected a close frame, got {other:?}",
+                    self.user.username
+                ),
+            }
+        }
+    }
+
     pub async fn close(mut self) {
         let _ = self.ws.close(None).await;
     }
@@ -434,16 +475,59 @@ pub async fn send_text(client: &mut Client, conversation_id: u64, text: &str) ->
     }
 }
 
-impl Http {
-    pub fn patch(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .patch(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
-    }
+pub async fn ok(request: RequestBuilder) -> Value {
+    let response = request.send().await.unwrap();
+    let status = response.status();
+    let text = response.text().await.unwrap();
+    assert!(status.is_success(), "{status}: {text}");
+    serde_json::from_str(&text).unwrap_or(Value::Null)
+}
 
-    pub fn put(&self, user: &TestUser, path: &str) -> reqwest::RequestBuilder {
-        self.client
-            .put(format!("{}{path}", self.base))
-            .bearer_auth(&user.token)
+pub async fn denied(request: RequestBuilder, status: StatusCode, code: &str) {
+    let response = request.send().await.unwrap();
+    let actual = response.status();
+    let body: Value = response.json().await.unwrap();
+    assert_eq!((actual, body["code"].as_str().unwrap()), (status, code));
+}
+
+pub async fn expect_status(request: RequestBuilder, expected: StatusCode) {
+    assert_eq!(request.send().await.unwrap().status(), expected);
+}
+
+pub fn friend_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<FriendState> {
+    let other_id = other.id as u64;
+    move |p| match p {
+        Payload::FriendUpdated(v1::FriendUpdated {
+            user: Some(u),
+            state,
+        }) if u.id == other_id => FriendState::try_from(*state).ok(),
+        _ => None,
+    }
+}
+
+pub async fn post_channel(client: &mut Client, channel_id: u64, text: &str) -> Payload {
+    client
+        .request(Payload::SendChannelMessage(v1::SendChannelMessage {
+            channel_id,
+            text: text.into(),
+            nonce: text.into(),
+            ..Default::default()
+        }))
+        .await
+}
+
+pub async fn read_channel(client: &mut Client, channel_id: u64) -> Payload {
+    client
+        .request(Payload::GetChannelHistory(v1::GetChannelHistory {
+            channel_id,
+            before_id: 0,
+        }))
+        .await
+}
+
+pub fn text_in(channel_id: u64) -> impl Fn(&Payload) -> Option<String> {
+    move |payload| match payload {
+        Payload::ChannelMessage(m) if m.channel_id == channel_id => Some(m.text.clone()),
+        _ => None,
     }
 }

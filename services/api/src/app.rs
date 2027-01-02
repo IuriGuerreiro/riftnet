@@ -1,12 +1,15 @@
+#[cfg(debug_assertions)]
+mod dev_seed;
+
 use std::sync::Arc;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::http::{HeaderValue, Method, header};
+use axum::http::{HeaderName, HeaderValue, Method, header};
 use axum::middleware;
 use common::snowflake::Snowflake;
 use metrics_exporter_prometheus::PrometheusHandle;
-use tower_http::cors::CorsLayer;
+use tower_http::cors::{AllowCredentials, CorsLayer};
 
 use crate::common::events::{EventBus, NatsEventBus};
 use crate::common::mailer::{LogMailer, Mailer, SmtpMailer};
@@ -16,8 +19,12 @@ use crate::common::shutdown::Shutdown;
 use crate::common::storage::{S3Config, S3FileStore};
 use crate::common::user_limits::{SocketSlots, UserLimiter};
 use crate::config::Config;
+use crate::features::attachments::models::StorageCaps;
 use crate::features::attachments::repository::PgAttachmentRepo;
 use crate::features::attachments::service::{AttachmentService, Limits};
+use crate::features::auth::oauth::{Provider, ProviderKind};
+use crate::features::auth::oauth_repo::PgOAuthRepo;
+use crate::features::auth::oauth_service::OAuthService;
 use crate::features::auth::passwords::Passwords;
 use crate::features::auth::repository::PgAuthRepo;
 use crate::features::auth::service::AuthService;
@@ -26,7 +33,6 @@ use crate::features::bots::repository::PgBotRepo;
 use crate::features::bots::service::BotService;
 use crate::features::calls::media::NatsMediaClient;
 use crate::features::calls::service::CallService;
-use crate::features::calls::store::MemoryCallStore;
 use crate::features::conversations::repository::{
     ConversationRepo, ReadStateRepo, ScyllaConversationRepo,
 };
@@ -39,6 +45,11 @@ use crate::features::messages::service::MessageService;
 use crate::features::presence::repository::PgPreferenceRepository;
 use crate::features::presence::service::PresenceService;
 use crate::features::presence::store::RedisPresenceStore;
+use crate::features::push::bus::PushEventBus;
+use crate::features::push::fcm::{FcmSender, PushSender};
+use crate::features::push::repository::PgPushRepo;
+use crate::features::push::service::PushService;
+use crate::features::push::shown::RedisShownStore;
 use crate::features::safety::repository::{BlockRepo, PgBlockRepo, PgReportRepo};
 use crate::features::safety::service::SafetyService;
 use crate::features::servers::channel_service::ChannelMessageService;
@@ -46,19 +57,25 @@ use crate::features::servers::repository::PgServerRepo;
 use crate::features::servers::service::ServerService;
 use crate::features::settings::{self, SettingsService};
 use crate::features::typing::service::TypingService;
+use crate::features::users::image_store::ImageStore;
 use crate::features::users::repository::{PgUserRepo, UserRepo};
 use crate::features::users::service::UserService;
-use crate::features::{attachments, auth, bots, friends, gateway, health, safety, servers, users};
+use crate::features::{
+    attachments, auth, bots, friends, gateway, health, push, safety, servers, users,
+};
 
 #[derive(Clone)]
 pub struct AppState {
     pub settings: Arc<SettingsService>,
+    pub push: Arc<PushService>,
     pub embeds: Arc<EmbedService>,
     pub bots: Arc<BotService>,
     pub servers: Arc<ServerService>,
     pub channel_messages: Arc<ChannelMessageService>,
     pub attachments: Arc<AttachmentService>,
     pub auth: Arc<AuthService>,
+    pub oauth: Arc<OAuthService>,
+    pub images: Arc<ImageStore>,
     pub users: Arc<UserService>,
     pub conversations: Arc<ConversationService>,
     pub friends: Arc<FriendService>,
@@ -69,6 +86,8 @@ pub struct AppState {
     pub typing: Arc<TypingService>,
     pub tokens: Arc<TokenService>,
     pub limiter: Arc<RateLimiter>,
+    pub web_origins: Arc<[HeaderValue]>,
+    pub client_ip_header: Option<HeaderName>,
     pub user_limits: UserLimiter,
     pub socket_slots: SocketSlots,
     pub shutdown: Arc<Shutdown>,
@@ -117,6 +136,25 @@ pub async fn build(
     let reaction_repo = Arc::new(ScyllaReactionRepo::new(scylla).await?);
     let friend_repo = Arc::new(PgFriendRepo::new(pool.clone()));
     let block_repo: Arc<dyn BlockRepo> = Arc::new(PgBlockRepo::new(pool.clone()));
+    let push_sender = match &config.fcm {
+        Some(account) => Some(Arc::new(FcmSender::new(account.clone())?) as Arc<dyn PushSender>),
+        None => {
+            tracing::warn!("FCM_SERVICE_ACCOUNT unset: phone notifications are not sent");
+            None
+        }
+    };
+    let push = Arc::new(PushService::new(
+        Arc::new(PgPushRepo::new(pool.clone())),
+        Arc::new(RedisShownStore::new(redis.clone())),
+        user_repo.clone(),
+        conversation_repo.clone(),
+        push_sender,
+    ));
+    let events: Arc<dyn EventBus> = if config.fcm.is_some() {
+        Arc::new(PushEventBus::spawn(events, &push))
+    } else {
+        events
+    };
     let user_limits = UserLimiter::new(redis.clone(), config.rate_limits);
     let socket_slots = SocketSlots::new(
         redis.clone(),
@@ -146,11 +184,17 @@ pub async fn build(
     let attachment_service = Arc::new(AttachmentService::new(
         Arc::new(PgAttachmentRepo::new(pool.clone())),
         conversation_repo.clone(),
+        Arc::new(PgServerRepo::new(pool.clone())),
         block_repo.clone(),
         file_store.clone(),
         ids.clone(),
         Limits {
             max_bytes: config.attachment_max_bytes,
+            caps: StorageCaps {
+                per_user: config.attachment_user_max_bytes,
+                total: config.attachment_total_max_bytes,
+            },
+            min_free_bytes: config.attachment_min_free_bytes,
             ttl: std::time::Duration::from_secs(config.attachment_ttl_hours * 60 * 60),
         },
     ));
@@ -161,12 +205,12 @@ pub async fn build(
 
     let media = Arc::new(NatsMediaClient::connect(&config.nats_url).await?);
     let calls = Arc::new(CallService::new(
-        Arc::new(MemoryCallStore::default()),
         conversation_repo.clone(),
         block_repo.clone(),
         media.clone(),
         events.clone(),
         ids.clone(),
+        config.h264,
     ));
     {
         let calls = calls.clone();
@@ -193,7 +237,33 @@ pub async fn build(
         block_repo.clone(),
         events.clone(),
     ));
+
+    let auth = Arc::new(AuthService::new(
+        passwords.clone(),
+        user_repo.clone(),
+        auth_repo.clone(),
+        tokens.clone(),
+        ids.clone(),
+        events.clone(),
+        mailer,
+    ));
+    let images = Arc::new(ImageStore::new(file_store));
+    let web_origins: Arc<[HeaderValue]> = config
+        .cors_origins
+        .iter()
+        .filter(|origin| {
+            url::Url::parse(origin).is_ok_and(|url| {
+                matches!(url.scheme(), "http" | "https")
+                    && url.origin().ascii_serialization() == **origin
+            })
+        })
+        .filter_map(|origin| origin.parse().ok())
+        .collect();
     let state = AppState {
+        web_origins: web_origins.clone(),
+        images: images.clone(),
+        push,
+        client_ip_header: config.client_ip_header.clone(),
         embeds: Arc::new(EmbedService::new(embed_source)),
         settings: Arc::new(SettingsService::new(
             pool.clone(),
@@ -202,6 +272,7 @@ pub async fn build(
         bots: Arc::new(BotService::new(
             Arc::new(PgBotRepo::new(pool.clone())),
             ids.clone(),
+            events.clone(),
         )),
         servers: Arc::new(ServerService::new(
             Arc::new(PgServerRepo::new(pool.clone())),
@@ -211,18 +282,25 @@ pub async fn build(
         channel_messages: Arc::new(ChannelMessageService::new(
             Arc::new(PgServerRepo::new(pool.clone())),
             message_repo.clone(),
+            reaction_repo.clone(),
+            attachment_service.clone(),
             events.clone(),
             ids.clone(),
         )),
         attachments: attachment_service.clone(),
-        auth: Arc::new(AuthService::new(
-            passwords,
-            user_repo.clone(),
-            auth_repo,
-            tokens.clone(),
+        auth: auth.clone(),
+        oauth: Arc::new(OAuthService::new(
+            config
+                .google
+                .clone()
+                .map(|c| Provider::new(ProviderKind::Google, c))
+                .into_iter()
+                .collect(),
+            Arc::new(PgOAuthRepo::new(pool.clone())),
+            auth,
             ids.clone(),
-            events.clone(),
-            mailer,
+            &config.api_public_url,
+            &config.cors_origins,
         )),
         messages: Arc::new(MessageService::new(
             message_repo.clone(),
@@ -252,7 +330,7 @@ pub async fn build(
         presence: presence.clone(),
         users: Arc::new(UserService::new(
             user_repo.clone(),
-            file_store,
+            images,
             friend_repo,
             conversation_repo.clone(),
             block_repo.clone(),
@@ -279,6 +357,11 @@ pub async fn build(
         events,
     };
 
+    #[cfg(debug_assertions)]
+    if let Some(password) = config.dev_seed_password() {
+        dev_seed::seed(&state, &*auth_repo, &passwords, &ids, &password).await?;
+    }
+
     state.presence.spawn_recovery(state.shutdown.clone());
 
     let origins: Vec<HeaderValue> = config
@@ -288,6 +371,9 @@ pub async fn build(
         .collect();
     let cors = CorsLayer::new()
         .allow_origin(origins)
+        .allow_credentials(AllowCredentials::predicate(move |origin, _| {
+            web_origins.contains(origin)
+        }))
         .allow_methods([
             Method::GET,
             Method::POST,
@@ -298,6 +384,7 @@ pub async fn build(
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
+            HeaderName::from_static(auth::session::SESSION_HEADER),
             header::HeaderName::from_static(attachments::CHUNK_HASH_HEADER),
         ]);
 
@@ -307,6 +394,7 @@ pub async fn build(
         .merge(bots::routes())
         .merge(users::routes())
         .merge(settings::routes())
+        .merge(push::routes())
         .merge(friends::routes())
         .merge(safety::routes())
         .merge(servers::routes())

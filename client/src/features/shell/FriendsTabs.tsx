@@ -4,18 +4,17 @@ import { useEffect, useState } from "react";
 import type { Friend } from "@/api/types";
 import { Avatar } from "@/components/Avatar";
 import { AvatarWithStatus } from "@/components/AvatarWithStatus";
+import { IconButton } from "@/components/ui/button";
 import { useAddFriend, useUserSearch } from "@/features/friends/useUserSearch";
 import { ActivityLine } from "@/features/profile/ActivityLine";
 import { useActivityOf } from "@/features/profile/helpers";
 import { cn } from "@/lib/utils";
 import { useCalls } from "@/stores/calls";
-import { useChat } from "@/stores/chat";
 import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { PresenceStatus, usePresence } from "@/stores/presence";
 import { fromJson, nameOf, useProfiles } from "@/stores/profiles";
 import { useSafety } from "@/stores/safety";
-import { useUi } from "@/stores/ui";
 
 import { SectionLabel } from "./parts";
 import { useOpenPlace } from "./useOpen";
@@ -37,17 +36,13 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
   const activity = useActivityOf(f.user.id);
   const call = useCalls((s) => s.current);
   const joinFriend = useCalls((s) => s.joinFriend);
-  const showChat = useUi((s) => s.showChat);
   const username = f.user.username;
 
   const join = async () => {
     if (!ws) return;
     await joinFriend(ws, BigInt(f.user.id));
     const joined = useCalls.getState().current;
-    if (joined) {
-      await useChat.getState().select(ws, joined.conversationId);
-      showChat();
-    }
+    if (joined) go.call(joined.conversationId);
   };
 
   return (
@@ -78,15 +73,14 @@ function FriendRow({ f, online }: { f: Friend; online: boolean }) {
         </span>
       </button>
       {activity?.joinable && !call && ws && (
-        <button
-          type="button"
-          aria-label={`Join ${name(f)}'s call`}
+        <IconButton
+          label={`Join ${name(f)}'s call`}
           title="Join call"
           onClick={() => void join()}
           className="grid size-7 shrink-0 place-items-center rounded-md text-success hover:bg-success/15"
         >
           <PhoneCall className="size-4" />
-        </button>
+        </IconButton>
       )}
     </div>
   );

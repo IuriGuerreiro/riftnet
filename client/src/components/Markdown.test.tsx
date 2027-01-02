@@ -1,8 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import { highlight } from "../lib/markdown/highlight";
 import { Markdown } from "./Markdown";
+
+vi.mock("@/platform", () => ({ platform: { webUrl: "https://app.example.org" } }));
 
 const render = (text: string) => renderToStaticMarkup(<Markdown text={text} />);
 
@@ -62,6 +64,20 @@ describe("Markdown messages", () => {
     expect(html).toContain(">Show spoiler</button>");
     expect(html).not.toContain("secret");
     expect(html).not.toContain("<a ");
+  });
+
+  it("keeps app links direct and checks the actual destination of labeled links", () => {
+    expect(render("https://app.example.org:443/?invite=code")).not.toContain("aria-haspopup");
+    for (const href of [
+      "https://app.example.org.evil.test/",
+      "https://app.example.org@evil.test/",
+      "https://app.example.org:1234/",
+      "http://app.example.org/",
+    ]) {
+      const html = render(`[https://app.example.org](${href})`);
+      expect(html).toContain(`href="${href}"`);
+      expect(html).toContain('aria-haspopup="dialog"');
+    }
   });
 
   it("links only HTTP(S) and leaves surrounding punctuation alone", () => {

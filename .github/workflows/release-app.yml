@@ -10,6 +10,10 @@ on:
         description: Upload a draft to the distribution repository
         type: boolean
         default: false
+      include_android:
+        description: Add the Android APK (still shows sample chats, servers and calls)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,6 +38,40 @@ jobs:
   ci:
     needs: branch
     uses: ./.github/workflows/ci.yml
+
+  android-build:
+    needs: branch
+    if: inputs.include_android
+    uses: ./.github/workflows/android.yml
+
+  android-sign:
+    needs: [ci, android-build]
+    environment: desktop-release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-test-apk
+          path: android-build
+      - name: Sign with the release key
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          version=$(node tools/release/electron.mjs version)
+          tools/release/sign-android.sh android-build/app-release.apk release-assets/riftnet-android-arm64.apk "$version"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: riftnet-android
+          path: release-assets/riftnet-android-arm64.apk
+          if-no-files-found: error
+          overwrite: true
 
   build:
     needs: ci
@@ -96,7 +134,11 @@ jobs:
           overwrite: true
 
   release:
-    needs: build
+    needs: [build, android-sign]
+    # A skipped Android build must not skip the desktop release; a failed one must stop it.
+    if: >-
+      !cancelled() && needs.build.result == 'success' &&
+      needs.android-sign.result == (inputs.include_android && 'success' || 'skipped')
     environment: desktop-release
     runs-on: ubuntu-24.04
     permissions:
@@ -138,7 +180,7 @@ jobs:
           notes_file="$(mktemp)"
           printf '%s\n\n%s\n' "$RELEASE_NOTES" "$marker" > "$notes_file"
           shopt -s nullglob
-          assets=(riftnet-*.exe riftnet-*.AppImage riftnet-*.blockmap riftnet-*.sig latest.yml latest-linux.yml)
+          assets=(riftnet-*.exe riftnet-*.AppImage riftnet-*.apk riftnet-*.blockmap riftnet-*.sig latest.yml latest-linux.yml)
           if release=$(gh release view "$tag" --json body,isDraft); then
             if ! jq -e --arg marker "$marker" '.isDraft and (.body | contains($marker))' <<< "$release" > /dev/null; then
               echo "$tag already belongs to a published release or a different commit. Bump the app version." >&2

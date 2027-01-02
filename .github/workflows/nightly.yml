@@ -43,6 +43,7 @@ jobs:
 
   build:
     needs: [gate, ci]
+    environment: desktop-nightly
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false

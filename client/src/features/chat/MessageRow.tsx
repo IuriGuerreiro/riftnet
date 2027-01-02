@@ -11,6 +11,7 @@ import {
 import { Fragment, type ReactNode, useState } from "react";
 
 import { Markdown } from "@/components/Markdown";
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import {
   ContextMenu,
   ContextMenuContent,
@@ -32,17 +33,14 @@ import { Attachments } from "@/features/media/Attachments";
 import { LinkEmbeds } from "@/features/media/embeds/LinkEmbeds";
 import { ReactionChipButton } from "@/features/reactions/ReactionChipButton";
 import { ReactionPicker } from "@/features/reactions/ReactionPicker";
-import { useNameFor } from "@/features/session/useRealtime";
 import { formatStamp } from "@/lib/time";
 import { cn } from "@/lib/utils";
-import { type ChatMessage, useChat } from "@/stores/chat";
-import { useConnection } from "@/stores/connection";
-import { useSafety } from "@/stores/safety";
+import type { ChatMessage } from "@/stores/chat";
 
 import { messageDomId } from "./jumpTo";
+import type { MessageActions } from "./messageActions";
 import { MessageEditor } from "./MessageEditor";
-import { MessageFrame, MessageText } from "./MessageFrame";
-import { ReplyQuote } from "./ReplyQuote";
+import { type MemberLook, MessageFrame, MessageText } from "./MessageFrame";
 
 const QUICK = ["👍", "😂", "🔥"];
 
@@ -72,25 +70,12 @@ function MenuRows({ items, kind }: { items: MenuItem[]; kind: "context" | "dropd
   ));
 }
 
-function ToolButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
+function ToolButton({ ...props }: IconButtonProps) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
-      onClick={onClick}
+    <IconButton
+      {...props}
       className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:bg-accent"
-    >
-      {children}
-    </button>
+    />
   );
 }
 
@@ -99,25 +84,34 @@ export function MessageRow({
   mine,
   header,
   time,
-  conversationId,
+  online,
+  writable,
+  nameFor,
+  badge,
+  member,
+  quote,
+  actions,
   onDelete,
 }: {
   m: ChatMessage;
   mine: boolean;
   header: boolean;
   time: Date;
-  conversationId: bigint;
+  online: boolean;
+  writable: boolean;
+  nameFor: (id: bigint) => string;
+  badge?: ReactNode;
+  member?: MemberLook;
+  quote?: ReactNode;
+  actions: MessageActions;
   onDelete: (m: ChatMessage) => void;
 }) {
-  const ws = useConnection((s) => s.ws);
-  const { edit, setReplyingTo, toggleReaction, retry, dismiss } = useChat();
-  const nameFor = useNameFor();
   const [editing, setEditing] = useState(false);
   const [picker, setPicker] = useState<"toolbar" | "row" | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
-  const openReport = useSafety((s) => s.openReport);
-  const live = !m.pending && m.id !== 0n && !!ws;
-  const canChange = mine && live;
+  const live = !m.pending && m.id !== 0n && online;
+  const canPost = live && writable;
+  const canEdit = mine && canPost && !!m.text;
   const reactions = m.reactions ?? [];
   const edited = m.editedAt ? (
     <span
@@ -129,27 +123,30 @@ export function MessageRow({
   ) : null;
 
   async function save(draft: string) {
-    if (!ws) return;
     const text = draft.trim();
     if (!text || text === m.text) {
       setEditing(false);
       return;
     }
-    if (await edit(ws, m.id, text)) setEditing(false);
+    if (await actions.edit(m.id, text)) setEditing(false);
   }
-  const react = (emoji: string) => ws && void toggleReaction(ws, m.id, emoji);
+  const react = (emoji: string) => void actions.toggleReaction(m.id, emoji);
   const add = (emoji: string) => {
     if (!reactions.some((r) => r.emoji === emoji && r.me)) react(emoji);
   };
 
   const menu: MenuItem[] = [
-    {
-      label: "Add reaction",
-      icon: <SmilePlus />,
-      onSelect: () => requestAnimationFrame(() => setPicker("toolbar")),
-    },
-    { label: "Reply", icon: <CornerUpLeft />, onSelect: () => setReplyingTo(m.id) },
-    ...(canChange && m.text
+    ...(canPost
+      ? [
+          {
+            label: "Add reaction",
+            icon: <SmilePlus />,
+            onSelect: () => requestAnimationFrame(() => setPicker("toolbar")),
+          },
+          { label: "Reply", icon: <CornerUpLeft />, onSelect: () => actions.reply(m.id) },
+        ]
+      : []),
+    ...(canEdit
       ? [{ label: "Edit message", icon: <Pencil />, onSelect: () => setEditing(true) }]
       : []),
     ...(m.text
@@ -158,11 +155,11 @@ export function MessageRow({
             label: "Copy text",
             icon: <Copy />,
             onSelect: () => void navigator.clipboard.writeText(m.text),
-            separatorBefore: true,
+            separatorBefore: canPost,
           },
         ]
       : []),
-    ...(canChange
+    ...(mine && live
       ? [
           {
             label: "Delete message",
@@ -173,13 +170,12 @@ export function MessageRow({
           },
         ]
       : []),
-    ...(!mine && live
+    ...(actions.report && !mine && live
       ? [
           {
             label: "Report message",
             icon: <Flag />,
-            onSelect: () =>
-              openReport({ userId: m.authorId.toString(), conversationId, messageId: m.id }),
+            onSelect: () => actions.report?.(m),
             danger: true,
             separatorBefore: true,
           },
@@ -189,7 +185,7 @@ export function MessageRow({
 
   return (
     <ContextMenu>
-      <ContextMenuTrigger asChild disabled={editing || !live}>
+      <ContextMenuTrigger asChild disabled={editing || !live || menu.length === 0}>
         <MessageFrame
           id={m.id !== 0n ? messageDomId(m.id) : undefined}
           head={header}
@@ -197,11 +193,9 @@ export function MessageRow({
           authorName={nameFor(m.authorId)}
           time={time}
           active={picker !== null || editing || menuOpen}
-          quote={
-            m.replyTo !== undefined && (
-              <ReplyQuote conversationId={conversationId} replyTo={m.replyTo} />
-            )
-          }
+          quote={quote}
+          badge={badge}
+          member={member}
         >
           {editing ? (
             <MessageEditor
@@ -239,15 +233,15 @@ export function MessageRow({
                 <>
                   <button
                     type="button"
-                    disabled={!ws}
-                    onClick={() => ws && m.nonce && void retry(ws, m.nonce)}
+                    disabled={!online}
+                    onClick={() => m.nonce && void actions.retry?.(m.nonce)}
                     className="font-medium underline-offset-2 hover:underline disabled:opacity-50"
                   >
                     Retry
                   </button>
                   <button
                     type="button"
-                    onClick={() => m.nonce && dismiss(m.nonce)}
+                    onClick={() => m.nonce && actions.dismiss?.(m.nonce)}
                     className="text-muted-foreground underline-offset-2 hover:underline"
                   >
                     Dismiss
@@ -260,9 +254,16 @@ export function MessageRow({
           {reactions.length > 0 && (
             <div className="mt-1.5 flex flex-wrap items-center gap-1">
               {reactions.map((r) => (
-                <ReactionChipButton key={r.emoji} messageId={m.id} r={r} disabled={!live} />
+                <ReactionChipButton
+                  key={r.emoji}
+                  r={r}
+                  disabled={!live || (!writable && !r.me)}
+                  nameFor={nameFor}
+                  loadReactors={() => actions.reactors(m.id, r.emoji)}
+                  onToggle={() => react(r.emoji)}
+                />
               ))}
-              {live && (
+              {canPost && (
                 <ReactionPicker
                   open={picker === "row"}
                   onOpenChange={(v) => setPicker(v ? "row" : null)}
@@ -284,7 +285,7 @@ export function MessageRow({
             </div>
           )}
 
-          {live && !editing && (
+          {live && !editing && menu.length > 0 && (
             <div
               className={cn(
                 "absolute -top-4 right-4 z-20 items-center gap-0.5 rounded-xl border border-border bg-popover p-1 shadow-lg shadow-black/30",
@@ -293,51 +294,51 @@ export function MessageRow({
                   : "hidden group-hover/msg:flex group-has-[:focus-visible]/msg:flex [@media(hover:none)]:flex",
               )}
             >
-              {QUICK.map((e) => (
-                <button
-                  key={e}
-                  type="button"
-                  aria-label={`React ${e}`}
-                  aria-pressed={reactions.some((r) => r.emoji === e && r.me)}
-                  onClick={() => react(e)}
-                  className="grid size-8 place-items-center rounded-lg transition-transform hover:scale-110 hover:bg-accent focus-visible:bg-accent"
-                >
-                  <Emoji emoji={e} size={20} />
-                </button>
-              ))}
-              <span className="mx-0.5 h-5 w-px bg-border" />
-              <ReactionPicker
-                open={picker === "toolbar"}
-                onOpenChange={(v) => setPicker(v ? "toolbar" : null)}
-                onPick={add}
-              >
-                <button
-                  type="button"
-                  aria-label="Add reaction"
-                  title="Add reaction"
-                  className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
-                >
-                  <SmilePlus className="size-[18px]" />
-                </button>
-              </ReactionPicker>
-              <ToolButton label="Reply" onClick={() => setReplyingTo(m.id)}>
-                <CornerUpLeft className="size-[18px]" />
-              </ToolButton>
-              {canChange && m.text && (
+              {canPost && (
+                <>
+                  {QUICK.map((e) => (
+                    <button
+                      key={e}
+                      type="button"
+                      aria-label={`React ${e}`}
+                      aria-pressed={reactions.some((r) => r.emoji === e && r.me)}
+                      onClick={() => react(e)}
+                      className="grid size-8 place-items-center rounded-lg transition-transform hover:scale-110 hover:bg-accent focus-visible:bg-accent"
+                    >
+                      <Emoji emoji={e} size={20} />
+                    </button>
+                  ))}
+                  <span className="mx-0.5 h-5 w-px bg-border" />
+                  <ReactionPicker
+                    open={picker === "toolbar"}
+                    onOpenChange={(v) => setPicker(v ? "toolbar" : null)}
+                    onPick={add}
+                  >
+                    <IconButton
+                      label="Add reaction"
+                      className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground"
+                    >
+                      <SmilePlus className="size-[18px]" />
+                    </IconButton>
+                  </ReactionPicker>
+                  <ToolButton label="Reply" onClick={() => actions.reply(m.id)}>
+                    <CornerUpLeft className="size-[18px]" />
+                  </ToolButton>
+                </>
+              )}
+              {canEdit && (
                 <ToolButton label="Edit" onClick={() => setEditing(true)}>
                   <Pencil className="size-[17px]" />
                 </ToolButton>
               )}
               <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
                 <DropdownMenuTrigger asChild>
-                  <button
-                    type="button"
-                    aria-label="More"
-                    title="More"
+                  <IconButton
+                    label="More"
                     className="grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-accent hover:text-foreground data-[state=open]:bg-accent"
                   >
                     <MoreHorizontal className="size-[18px]" />
-                  </button>
+                  </IconButton>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-52">
                   <MenuRows items={menu} kind="dropdown" />

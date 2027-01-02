@@ -5,6 +5,7 @@ dist/
 *.log
 .DS_Store
 client/src/gen/
+libs/bot-sdk/src/gen/
 client/src-tauri/gen/
 
 # local secrets

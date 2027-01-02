@@ -75,6 +75,7 @@ dependencies = [
  "bytes",
  "chrono",
  "common",
+ "derive_more",
  "dotenvy",
  "ed25519-dalek",
  "futures",
@@ -87,6 +88,8 @@ dependencies = [
  "rand 0.8.8",
  "redis",
  "reqwest",
+ "ring",
+ "rustix",
  "scylla",
  "serde",
  "serde_json",
@@ -97,6 +100,8 @@ dependencies = [
  "tokio-tungstenite",
  "tower-http",
  "tracing",
+ "unicode-segmentation",
+ "url",
 ]
 
 [[package]]
@@ -883,13 +888,6 @@ checksum = "773f3b9af64447d2ce9850330c473515014aa235e6a783b02db81ff39e4a3dad"
 dependencies = [
  "crypto-common 0.1.7",
  "inout",
-]
-
-[[package]]
-name = "client-core"
-version = "0.0.1"
-dependencies = [
- "protocol",
 ]
 
 [[package]]
@@ -2392,22 +2390,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47d9d19d1d6efa0109d2f65ff4c85cddd50bd572e5a00127ab10987290bcefae"
 
 [[package]]
-name = "loadtest"
-version = "0.0.1"
-dependencies = [
- "anyhow",
- "api",
- "chrono",
- "futures",
- "protocol",
- "rand 0.8.8",
- "scylla",
- "sqlx",
- "tokio",
- "tokio-tungstenite",
-]
-
-[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3689,13 +3671,13 @@ dependencies = [
 name = "riftnet-native"
 version = "0.0.1"
 dependencies = [
- "client-core",
  "global-hotkey",
  "napi",
  "napi-build",
  "napi-derive",
  "serde_json",
  "share-play",
+ "windows",
 ]
 
 [[package]]

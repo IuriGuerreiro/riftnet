@@ -113,6 +113,7 @@ function ApproveRequest({
           Deny
         </Button>
         <Button
+          variant="default"
           size="sm"
           disabled={!acknowledged || !monitor}
           onClick={() => {

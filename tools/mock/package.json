@@ -3,9 +3,8 @@
   "private": true,
   "type": "module",
   "license": "AGPL-3.0-only",
-  "description": "Fake API for UI work. Speaks the same protobuf contracts as services/api.",
+  "description": "Smoke tests that run against a real API.",
   "scripts": {
-    "start": "tsx src/server.ts",
     "smoke:ws": "tsx src/smoke-ws.ts",
     "typecheck": "tsc -p .",
     "smoke:friends": "tsx src/smoke-friends.ts",
@@ -15,12 +14,10 @@
     "smoke:safety": "tsx src/smoke-safety.ts"
   },
   "dependencies": {
-    "@bufbuild/protobuf": "^2.17.0",
-    "ws": "^8.23.1"
+    "@bufbuild/protobuf": "^2.17.0"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
-    "@types/ws": "^8.18.2",
     "tsx": "^4.23.15",
     "typescript": "~5.8.3"
   }

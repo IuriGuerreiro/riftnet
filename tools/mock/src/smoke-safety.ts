@@ -1,9 +1,4 @@
-const HTTP = process.env.API_HTTP ?? "http://127.0.0.1:7100";
-let failed = 0;
-const check = (name: string, ok: boolean, extra = "") => {
-  console.log(`${ok ? "✓" : "✗"} ${name}${extra ? ` (${extra})` : ""}`);
-  if (!ok) failed++;
-};
+import { api as call, check, finish, newUser } from "./client.ts";
 
 interface ApiJson {
   code?: string;
@@ -11,36 +6,7 @@ interface ApiJson {
   friends?: unknown[];
   id?: string;
 }
-
-async function api(token: string, method: string, path: string, body?: unknown) {
-  const res = await fetch(HTTP + path, {
-    method,
-    headers: {
-      Authorization: `Bearer ${token}`,
-      ...(body ? { "Content-Type": "application/json" } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  return { status: res.status, json: (text ? JSON.parse(text) : {}) as ApiJson & ApiJson[] };
-}
-
-async function newUser(prefix: string) {
-  const tag = `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
-  const res = await fetch(`${HTTP}/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `${tag}@test.local`,
-      password: "Password1!",
-      device: { name: "smoke", platform: "web" },
-    }),
-  });
-  const session = (await res.json()) as { access_token: string; user: { id: string } };
-  const named = await api(session.access_token, "PUT", "/me/username", { username: tag });
-  check(`register + username ${tag}`, res.ok && named.status === 200);
-  return { token: session.access_token, id: session.user.id, username: tag };
-}
+const api = call<ApiJson & ApiJson[]>;
 
 const ana = await newUser("ana");
 const bob = await newUser("bob");
@@ -82,7 +48,4 @@ check("bob unblocks ana → 204", r.status === 204);
 r = await api(ana.token, "POST", "/friends/requests", { username: bob.username });
 check("requests work again", r.status === 200 && r.json.state === "outgoing");
 
-console.log(failed ? `\n${failed} failed` : "\nall good");
-process.exit(failed ? 1 : 0);
-
-export {};
+finish();

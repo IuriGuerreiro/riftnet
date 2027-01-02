@@ -4,12 +4,14 @@
 # Keep this name: the live volumes belong to the discord2-prod project.
 name: discord2-prod
 
+# Memory caps keep the other apps on the VPS safe if Riftnet misbehaves.
 x-restart: &restart
   restart: unless-stopped
 
 services:
   cloudflared:
     <<: *restart
+    mem_limit: 128m
     image: cloudflare/cloudflared:2025.11.1
     command: tunnel --no-autoupdate run
     environment:
@@ -18,6 +20,7 @@ services:
 
   web:
     <<: *restart
+    mem_limit: 64m
     build:
       context: ../..
       dockerfile: infra/prod/web.Dockerfile
@@ -32,6 +35,7 @@ services:
 
   api:
     <<: *restart
+    mem_limit: 512m
     build:
       context: ../..
       dockerfile: infra/prod/rust.Dockerfile
@@ -50,7 +54,12 @@ services:
       S3_SECRET_KEY: ${MINIO_ROOT_PASSWORD}
       CORS_ORIGINS: https://app.${DOMAIN},tauri://localhost,http://tauri.localhost,app://riftnet
       SMTP_URL: ${SMTP_URL:-}
+      H264: ${H264:-on}
       MAIL_FROM: ${MAIL_FROM:-Riftnet <no-reply@${DOMAIN}>}
+      API_PUBLIC_URL: https://api.${DOMAIN}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      FCM_SERVICE_ACCOUNT: ${FCM_SERVICE_ACCOUNT:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     volumes: [secrets:/secrets]
     healthcheck:
@@ -78,6 +87,7 @@ services:
 
   postgres:
     <<: *restart
+    mem_limit: 384m
     image: postgres:17
     environment:
       POSTGRES_USER: app
@@ -93,13 +103,15 @@ services:
 
   scylla:
     <<: *restart
+    mem_limit: 1200m
     image: scylladb/scylla:2025.1
-    command: --smp 1 --memory 1G --overprovisioned 1 --developer-mode 1
+    command: --smp 1 --memory 750M --reserve-memory 300M --overprovisioned 1 --developer-mode 1
     volumes: [scylla:/var/lib/scylla]
     networks: [data]
 
   redis:
     <<: *restart
+    mem_limit: 128m
     image: redis:8
     command: ["redis-server", "--appendonly", "yes"]
     volumes: [redis:/data]
@@ -109,6 +121,7 @@ services:
   # server can reach it.
   nats:
     <<: *restart
+    mem_limit: 128m
     image: nats:2.11
     command: ["--user", "app", "--pass", "${NATS_PASSWORD}"]
     ports: ["${TAILSCALE_IP}:4222:4222"]
@@ -117,6 +130,7 @@ services:
   # Browsers download files via presigned URLs on files.<domain>.
   minio:
     <<: *restart
+    mem_limit: 384m
     image: &minio-image pgsty/minio:RELEASE.2026-08-04T00-00-00Z
     command: server /data
     environment:

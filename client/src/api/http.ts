@@ -1,110 +1,147 @@
+import { ApiError, createHttp } from "@riftnet/client-shared/http";
+
 import { platform } from "../platform";
 import { useAuth } from "../stores/auth";
-import type { ApiErrorBody, Session } from "./types";
+import type { BrowserSession, Session } from "./types";
 
-export class ApiError extends Error {
-  constructor(
-    public status: number,
-    public code: string,
-    message: string,
-  ) {
-    super(message);
-  }
-}
-
-interface Options {
-  method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE";
-  body?: unknown;
-  raw?: Blob;
-  headers?: Record<string, string>;
-  auth?: boolean;
-}
-
-export async function http<T>(path: string, opts: Options = {}): Promise<T> {
-  const { auth = true } = opts;
-  if (auth) await refreshIfExpiring();
-
-  let res = await send(path, opts, auth);
-  if (res.status === 401 && auth && (await refresh())) {
-    res = await send(path, opts, auth);
-  }
-  return parse<T>(res);
-}
-
-function send(path: string, opts: Options, auth: boolean): Promise<Response> {
-  const headers: Record<string, string> = { ...opts.headers };
-  if (opts.body !== undefined) headers["Content-Type"] = "application/json";
-  if (opts.raw !== undefined) headers["Content-Type"] = "application/octet-stream";
-  const token = useAuth.getState().accessToken;
-  if (auth && token) headers.Authorization = `Bearer ${token}`;
-
-  return fetch(platform.httpUrl + path, {
-    method: opts.method ?? "GET",
-    headers,
-    body: opts.raw ?? (opts.body === undefined ? undefined : JSON.stringify(opts.body)),
-  });
-}
-
-async function parse<T>(res: Response): Promise<T> {
-  if (res.status === 204) return undefined as T;
-  const data: unknown = await res.json().catch(() => null);
-  if (!res.ok) {
-    const err = data as ApiErrorBody | null;
-    throw new ApiError(res.status, err?.code ?? "unknown", err?.message ?? res.statusText);
-  }
-  return data as T;
-}
-
-export async function freshAccessToken(): Promise<string | null> {
-  await refreshIfExpiring();
-  return useAuth.getState().accessToken;
-}
-
-async function refreshIfExpiring() {
-  const { accessExpiresAt, refreshToken } = useAuth.getState();
-  if (refreshToken && accessExpiresAt && accessExpiresAt - Date.now() / 1000 < 30) {
-    await refresh();
-  }
-}
-
-let inFlight: Promise<boolean> | null = null;
-
-function refresh(): Promise<boolean> {
-  const startedWith = useAuth.getState().refreshToken;
-  inFlight ??= withRefreshLock(() => doRefresh(startedWith)).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
-}
-
-async function doRefresh(startedWith: string | null): Promise<boolean> {
-  await useAuth.persist.rehydrate();
-  const refreshToken = useAuth.getState().refreshToken;
-  if (!refreshToken) return false;
-  if (refreshToken !== startedWith) return true;
-
-  try {
-    const res = await send(
-      "/auth/refresh",
-      { method: "POST", body: { refresh_token: refreshToken } },
-      false,
-    );
-    const session = await parse<Session>(res);
-    // INVARIANT: if the session was cleared or replaced mid-refresh (e.g. a 4003 logout), drop this result.
-    if (useAuth.getState().refreshToken !== refreshToken) return false;
-    useAuth.getState().setSession(session);
-    return true;
-  } catch (err) {
-    if (err instanceof ApiError && err.code === "refresh_superseded") {
-      await useAuth.persist.rehydrate();
-      return useAuth.getState().refreshToken !== refreshToken;
-    }
-    if (err instanceof ApiError && err.status === 401) useAuth.getState().clear();
-    return false;
-  }
-}
+export { ApiError };
 
 function withRefreshLock<T>(fn: () => Promise<T>): Promise<T> {
   if (!("locks" in navigator)) return fn();
   return navigator.locks.request("auth-refresh", fn);
+}
+
+const web = platform.kind === "web";
+const changeKey = "riftnet.session.change";
+function readChange() {
+  try {
+    return localStorage.getItem(changeKey);
+  } catch {
+    return null;
+  }
+}
+let change = web ? readChange() : null;
+
+function publish(signedIn: boolean) {
+  try {
+    const marker = signedIn ? crypto.randomUUID() : "out";
+    localStorage.setItem(changeKey, marker);
+    change = marker;
+  } catch {
+    // WARN: Storage may be blocked. Refresh still checks the returned account.
+  }
+}
+
+function current() {
+  if (change === readChange()) return true;
+  useAuth.getState().clear();
+  window.location.reload();
+  return false;
+}
+
+export const { http, freshAccessToken } = createHttp({
+  baseUrl: platform.httpUrl,
+  auth: useAuth,
+  withLock: withRefreshLock,
+  cookieRefresh: web ? () => refresh(false) : undefined,
+});
+
+function accept({ access_token, access_expires_at, user }: BrowserSession) {
+  if (!access_token || !Number.isFinite(access_expires_at) || !user.id)
+    throw new Error("Invalid session");
+  useAuth.getState().setSession({ access_token, access_expires_at, user });
+}
+
+let pending: Promise<boolean> | undefined;
+function refresh(restore: boolean): Promise<boolean> {
+  const { accessToken, user } = useAuth.getState();
+  if (!restore && !accessToken) return Promise.resolve(false);
+  pending ??= withRefreshLock(async () => {
+    const unchanged = () => current() && accessToken === useAuth.getState().accessToken;
+    if (!unchanged() || change === "out") return false;
+    try {
+      const session = await http<BrowserSession>("/auth/refresh", {
+        method: "POST",
+        auth: false,
+        body: {},
+        signal: AbortSignal.timeout(15000),
+      });
+      if (!unchanged()) return false;
+      if (user && session.user.id !== user.id) {
+        useAuth.getState().clear();
+        window.location.reload();
+        return false;
+      }
+      accept(session);
+      return true;
+    } catch (error) {
+      if (!unchanged()) return false;
+      if (error instanceof ApiError && error.status === 401) {
+        useAuth.getState().clear();
+        if (accessToken) publish(false);
+      } else if (restore) throw error;
+      return false;
+    }
+  }).finally(() => {
+    pending = undefined;
+  });
+  return pending;
+}
+
+export async function restoreSession() {
+  if (!web) return;
+  window.addEventListener("storage", (event) => {
+    if (event.key === changeKey || event.key === null) current();
+  });
+  window.addEventListener("pageshow", current);
+  if (window.location.pathname !== "/auth/callback") await refresh(true);
+}
+
+export async function login(
+  path: "/auth/login" | "/auth/register" | "/auth/oauth/exchange" | "/auth/oauth/google/token",
+  body: unknown,
+) {
+  const options = { method: "POST", auth: false, body } as const;
+  if (!web) {
+    const session = await http<Session>(path, options);
+    useAuth.getState().setSession(session);
+    return session;
+  }
+  return withRefreshLock(async () => {
+    if (!current()) throw new Error("Session changed");
+    const session = await http<BrowserSession>(path, options);
+    accept(session);
+    publish(true);
+    return session;
+  });
+}
+
+export async function logout() {
+  if (!web) {
+    try {
+      await http("/auth/logout", { method: "POST" });
+    } finally {
+      useAuth.getState().clear();
+    }
+    return;
+  }
+  const userId = useAuth.getState().user?.id;
+  await freshAccessToken();
+  await withRefreshLock(async () => {
+    const { accessToken, user } = useAuth.getState();
+    if (!current() || !accessToken || user?.id !== userId) return;
+    try {
+      await http("/auth/logout", {
+        method: "POST",
+        auth: false,
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(15000),
+      });
+    } finally {
+      if (current()) {
+        useAuth.getState().clear();
+        publish(false);
+      }
+    }
+  });
 }

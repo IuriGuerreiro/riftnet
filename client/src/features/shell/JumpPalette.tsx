@@ -98,7 +98,7 @@ export function JumpPalette({
                     value={`${ch.name} ${s.name} channel-${ch.id}`}
                     onSelect={() => run(() => go.channel(s.id, ch.id))}
                   >
-                    <ServerIcon id={s.id} name={s.name} size={20} />
+                    <ServerIcon hash={s.icon_hash} id={s.id} name={s.name} size={20} />
                     <Hash />
                     <span className="truncate">{ch.name}</span>
                     <CommandShortcut>{s.name}</CommandShortcut>

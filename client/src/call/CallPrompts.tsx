@@ -1,11 +1,11 @@
 import { Phone, PhoneOff } from "lucide-react";
+import { useState } from "react";
 
 import type { WsClient } from "@/api/ws";
 import { Avatar } from "@/components/Avatar";
 import { Button } from "@/components/ui/button";
+import { useOpenPlace } from "@/features/shell/useOpen";
 import { useCalls } from "@/stores/calls";
-import { useChat } from "@/stores/chat";
-import { useUi } from "@/stores/ui";
 
 export function IncomingCall({
   ws,
@@ -14,11 +14,12 @@ export function IncomingCall({
   ws: WsClient | null;
   callerName: (id: bigint) => string;
 }) {
-  const { incoming, accept, decline } = useCalls();
-  const showChat = useUi((s) => s.showChat);
-  const setStageOpen = useUi((s) => s.setStageOpen);
+  const { incoming, error, accept, decline } = useCalls();
+  const go = useOpenPlace();
+  const [answering, setAnswering] = useState<bigint | null>(null);
   if (!incoming || !ws) return null;
   const name = callerName(incoming.callerId);
+  const connecting = answering === incoming.id;
 
   return (
     <div
@@ -35,22 +36,26 @@ export function IncomingCall({
           <p className="text-xs text-muted-foreground">Incoming voice call…</p>
         </div>
       </div>
+      {error && (
+        <p role="alert" className="mt-3 text-xs text-destructive">
+          Couldn't answer: {error}
+        </p>
+      )}
       <div className="mt-4 grid grid-cols-2 gap-2">
         <Button variant="destructive" onClick={() => void decline(ws)}>
           <PhoneOff /> Decline
         </Button>
         <Button
+          variant="default"
           className="bg-success text-ink hover:bg-success/85"
+          disabled={connecting}
           onClick={() => {
-            const conversationId = incoming.conversationId;
-            void accept(ws).then(() => {
-              void useChat.getState().select(ws, conversationId);
-              showChat();
-              setStageOpen(true);
-            });
+            setAnswering(incoming.id);
+            void accept(ws).finally(() => setAnswering(null));
+            go.call(incoming.conversationId);
           }}
         >
-          <Phone /> Answer
+          <Phone /> {connecting ? "Connecting…" : "Answer"}
         </Button>
       </div>
     </div>

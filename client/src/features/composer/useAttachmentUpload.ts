@@ -11,7 +11,7 @@ export function useAttachmentUpload(conversationId: bigint) {
 
   const add = (more: File[]) => setFiles((cur) => [...cur, ...more].slice(0, MAX_FILES));
   const removeAt = (i: number) => setFiles((cur) => cur.filter((_, j) => j !== i));
-  const clear = () => setFiles([]);
+  const remove = (sent: File[]) => setFiles((cur) => cur.filter((f) => !sent.includes(f)));
 
   async function uploadAll(): Promise<bigint[] | null> {
     setError(null);
@@ -34,5 +34,5 @@ export function useAttachmentUpload(conversationId: bigint) {
     }
   }
 
-  return { files, progress, error, busy: progress !== null, add, removeAt, clear, uploadAll };
+  return { files, progress, error, busy: progress !== null, add, removeAt, remove, uploadAll };
 }

@@ -4,12 +4,16 @@ import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "./http";
 import {
   forgetServer,
+  isChannelUnavailable,
   isServerUnavailable,
   reconcileServerAccess,
+  refreshServer,
   refreshServerAccess,
 } from "./server-access";
 import { listServers } from "./servers";
 import { WsError } from "./ws";
+
+const member = { is_owner: false, permissions: [], rank: 0 };
 
 vi.mock("./servers", () => ({ listServers: vi.fn() }));
 
@@ -57,6 +61,32 @@ describe("server access", () => {
     expect(isServerUnavailable(new WsError("closed", "Offline"))).toBe(false);
     expect(isServerUnavailable(null)).toBe(false);
   });
+
+  it("keeps the server when only one channel is hidden", () => {
+    for (const error of [
+      new ApiError(404, "channel_not_found", "Hidden"),
+      new WsError("channel_not_found", "Hidden"),
+    ]) {
+      expect(isChannelUnavailable(error)).toBe(true);
+      expect(isServerUnavailable(error)).toBe(false);
+    }
+  });
+
+  it("reloads one server's data when it changes", async () => {
+    const client = new QueryClient();
+    const stale = (key: string[]) => client.getQueryState(key)?.isInvalidated;
+    for (const id of ["changed", "other"]) {
+      client.setQueryData(["server-channels", "user", id], []);
+      client.setQueryData(["server-roles", "user", id], []);
+    }
+    client.setQueryData(["servers", "user"], []);
+    await refreshServer(client, "user", "changed");
+    expect(stale(["servers", "user"])).toBe(true);
+    expect(stale(["server-channels", "user", "changed"])).toBe(true);
+    expect(stale(["server-roles", "user", "changed"])).toBe(true);
+    expect(stale(["server-channels", "user", "other"])).toBe(false);
+    client.clear();
+  });
 });
 
 describe("server membership recovery", () => {
@@ -65,7 +95,7 @@ describe("server membership recovery", () => {
     client.setQueryData(["server-access", "user", "missed"], true);
     client.setQueryData(["channel-history", "user", "missed", "channel"], ["old"]);
     client.setQueryData(["server-access", "user", "rejoined"], false);
-    const servers = [{ id: "rejoined", name: "Restored", is_owner: false }];
+    const servers = [{ id: "rejoined", name: "Restored", ...member }];
     client.setQueryData(["servers", "user"], servers);
     reconcileServerAccess(client, "user", servers);
     expect(client.getQueryData(["server-access", "user", "missed"])).toBe(false);
@@ -78,9 +108,7 @@ describe("server membership recovery", () => {
     const client = new QueryClient();
     client.setQueryData(["server-access", "user", "server"], false);
     client.setQueryData(["server-channels", "user", "server"], [{ id: "channel" }]);
-    vi.mocked(listServers).mockResolvedValueOnce([
-      { id: "server", name: "Server", is_owner: false },
-    ]);
+    vi.mocked(listServers).mockResolvedValueOnce([{ id: "server", name: "Server", ...member }]);
     await refreshServerAccess(client, "user");
     expect(client.getQueryData(["server-access", "user", "server"])).toBe(true);
     expect(client.getQueryState(["server-channels", "user", "server"])?.isInvalidated).toBe(true);
@@ -89,7 +117,7 @@ describe("server membership recovery", () => {
 
   it("keeps known membership data when reconnection reconciliation fails", async () => {
     const client = new QueryClient();
-    const servers = [{ id: "server", name: "Server", is_owner: false }];
+    const servers = [{ id: "server", name: "Server", ...member }];
     client.setQueryData(["servers", "user"], servers);
     client.setQueryData(["server-access", "user", "server"], true);
     vi.mocked(listServers).mockRejectedValueOnce(new Error("offline"));

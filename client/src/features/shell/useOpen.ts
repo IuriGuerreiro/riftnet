@@ -9,13 +9,18 @@ export function useOpenPlace() {
   const ws = useConnection((s) => s.ws);
   const select = useChat((s) => s.select);
   const openDm = useChat((s) => s.openDm);
-  const { showChat, showFriends } = useUi();
+  const { showChat, showFriends, showCall } = useUi();
 
   return {
     conversation: (id: bigint) => {
       void navigate({ search: {} });
       showChat();
       if (ws) void select(ws, id);
+    },
+    call: (id: bigint) => {
+      void navigate({ search: {} });
+      showCall();
+      if (ws && useChat.getState().selected !== id) void select(ws, id);
     },
     dm: (username: string) => {
       if (!ws) return;

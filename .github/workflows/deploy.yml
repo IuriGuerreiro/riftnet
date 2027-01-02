@@ -155,7 +155,7 @@ jobs:
           DIGEST: ${{ needs.images.outputs.api }}
           CONFIG: ${{ needs.images.outputs.config-api }}
         run: |
-          remote() { tailscale ssh "adept-deploy@$API_HOST" sudo -n /opt/adept-deploy/deploy.sh; }
+          remote() { tailscale ssh "adept-deploy@$API_HOST" sudo -n /opt/adept-deploy-api/deploy.sh; }
           status=$(remote <<< status)
           echo "$status"
           grep -qx "config=$CONFIG" <<< "$status" || echo "::warning::The server's deploy files differ from this commit. Run setup-deploy.sh there."

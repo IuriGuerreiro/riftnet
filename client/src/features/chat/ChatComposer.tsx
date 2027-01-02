@@ -65,7 +65,9 @@ export function ChatComposer({
       onCancelReply={() => setReplyingTo(null)}
       uploads={uploads}
       onType={() => ws && useTyping.getState().typed(ws, c.id)}
-      onSend={(text, ids) => ws && me && useChat.getState().send(ws, me.id, text, ids)}
+      onSend={(text, ids) =>
+        ws && me && useChat.getState().send(ws, me.id, text, ids, c.id, replyId ?? undefined)
+      }
     />
   );
 }

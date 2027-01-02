@@ -4,7 +4,8 @@ use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 
-use super::dto::{FriendDto, FriendsResponse, SendRequestBody};
+use super::dto::{FriendsResponse, SendRequestBody};
+use super::service::FriendEntry;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
@@ -23,12 +24,10 @@ pub async fn send_request(
     auth: AuthUser,
     State(state): State<AppState>,
     Json(body): Json<SendRequestBody>,
-) -> Result<Json<FriendDto>, ApiError> {
-    state.limiter.check(
-        &format!("friend_request:user:{}", auth.user_id),
-        REQUESTS_PER_HOUR,
-        HOUR,
-    )?;
+) -> Result<Json<FriendEntry>, ApiError> {
+    state
+        .limiter
+        .check_for("friend_request:user", auth.user_id, REQUESTS_PER_HOUR, HOUR)?;
     state
         .user_limits
         .hit(crate::common::user_limits::FRIEND_REQUEST, auth.user_id)
@@ -37,8 +36,7 @@ pub async fn send_request(
         state
             .friends
             .send_request(auth.user_id, &body.username)
-            .await?
-            .into(),
+            .await?,
     ))
 }
 
@@ -46,13 +44,9 @@ pub async fn accept(
     auth: AuthUser,
     State(state): State<AppState>,
     Path(requester_id): Path<i64>,
-) -> Result<Json<FriendDto>, ApiError> {
+) -> Result<Json<FriendEntry>, ApiError> {
     Ok(Json(
-        state
-            .friends
-            .accept(auth.user_id, requester_id)
-            .await?
-            .into(),
+        state.friends.accept(auth.user_id, requester_id).await?,
     ))
 }
 

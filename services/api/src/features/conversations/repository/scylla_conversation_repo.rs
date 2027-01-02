@@ -8,6 +8,7 @@ use scylla::value::{CqlTimestamp, CqlValue};
 
 use super::queries as q;
 use crate::common::error::RepoError;
+use crate::common::scylla as db;
 use crate::features::conversations::models::{ConversationRecord, Kind};
 
 pub struct ScyllaConversationRepo {
@@ -42,10 +43,7 @@ type Row = (
 
 impl ScyllaConversationRepo {
     pub async fn new(session: Arc<Session>) -> anyhow::Result<Self> {
-        let prepare = |cql: &'static str| {
-            let session = session.clone();
-            async move { session.prepare(cql).await }
-        };
+        let prepare = |cql| db::prepare(&session, cql);
         Ok(Self {
             claim_dm_key: prepare(q::CLAIM_DM_KEY).await?,
             get_dm_key: prepare(q::GET_DM_KEY).await?,
@@ -68,12 +66,8 @@ impl ScyllaConversationRepo {
     }
 
     pub(super) async fn get_by_id(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-        let rows = self
-            .session
-            .execute_unpaged(&self.get_conversation, (id,))
+        let rows = db::rows(&self.session, &self.get_conversation, (id,))
             .await
-            .context("get conversation")?
-            .into_rows_result()
             .context("get conversation")?;
 
         let row = rows.maybe_first_row::<Row>().context("get conversation")?;

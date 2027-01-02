@@ -119,7 +119,7 @@ impl Controller {
             .ok_or(ArmError::NotApproved)?;
         self.used_grants.insert(grant_id);
         self.release_all(os);
-        if !self.held_keys.is_empty() || !self.held_buttons.is_empty() {
+        if self.cleanup_pending() {
             self.grant = None;
             return Err(ArmError::CleanupPending);
         }
@@ -163,6 +163,10 @@ impl Controller {
     pub fn release_all(&mut self, os: &mut impl Backend) {
         self.held_keys.retain(|key| !os.key(*key, false));
         self.release_buttons(os);
+    }
+
+    pub fn cleanup_pending(&self) -> bool {
+        !self.held_keys.is_empty() || !self.held_buttons.is_empty()
     }
 
     fn holding(&self, key: Key) -> bool {

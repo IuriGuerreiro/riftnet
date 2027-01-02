@@ -2,8 +2,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{FriendState, Friendship, FriendshipStatus, MAX_PENDING_OUTGOING};
 use super::repository::FriendRepo;
@@ -13,15 +12,17 @@ use crate::features::safety::guard;
 use crate::features::safety::repository::BlockRepo;
 use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
-use crate::features::users::service::normalize_username;
+use crate::features::users::service::find_user;
+use crate::notify;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct FriendEntry {
     pub user: User,
     pub state: FriendState,
     pub since: DateTime<Utc>,
 }
 
+#[derive(derive_more::Constructor)]
 pub struct FriendService {
     repo: Arc<dyn FriendRepo>,
     users: Arc<dyn UserRepo>,
@@ -30,20 +31,6 @@ pub struct FriendService {
 }
 
 impl FriendService {
-    pub fn new(
-        repo: Arc<dyn FriendRepo>,
-        users: Arc<dyn UserRepo>,
-        blocks: Arc<dyn BlockRepo>,
-        events: Arc<dyn EventBus>,
-    ) -> Self {
-        Self {
-            repo,
-            users,
-            blocks,
-            events,
-        }
-    }
-
     #[tracing::instrument(name = "friends.list", skip_all, fields(user.id = me))]
     pub async fn list(&self, me: i64) -> Result<Vec<FriendEntry>, ApiError> {
         let rows = self.repo.list_for_user(me).await?;
@@ -67,7 +54,7 @@ impl FriendService {
 
     #[tracing::instrument(name = "friends.send_request", skip_all, fields(user.id = me))]
     pub async fn send_request(&self, me: i64, username: &str) -> Result<FriendEntry, ApiError> {
-        let target = self.find_user(username).await?;
+        let target = find_user(&*self.users, username).await?;
         if target.id == me {
             return Err(ApiError::bad_request(
                 "cannot_friend_self",
@@ -96,7 +83,7 @@ impl FriendService {
 
         match self.repo.create_request(me, target.id).await {
             Ok(row) => {
-                self.announce(&row, me, target.id).await;
+                self.announce(me, target.id, |id| row.state_for(id)).await;
                 Ok(entry(&row, me, target))
             }
             Err(RepoError::Conflict) => match self.repo.find(me, target.id).await? {
@@ -117,7 +104,8 @@ impl FriendService {
         guard::check_pair(&*self.blocks, me, requester_id, || ApiError::NotFound).await?;
         match self.repo.accept(me, requester_id).await? {
             Some(row) => {
-                self.announce(&row, me, requester_id).await;
+                self.announce(me, requester_id, |id| row.state_for(id))
+                    .await;
                 Ok(entry(&row, me, requester))
             }
             None => match self.repo.find(me, requester_id).await? {
@@ -143,7 +131,7 @@ impl FriendService {
 
     pub async fn sever(&self, me: i64, other_id: i64) -> Result<(), ApiError> {
         if self.repo.delete(me, other_id).await?.is_some() {
-            self.announce_gone(me, other_id).await;
+            self.announce(me, other_id, |_| FriendState::None).await;
         }
         Ok(())
     }
@@ -179,16 +167,12 @@ impl FriendService {
         }
     }
 
-    async fn find_user(&self, username: &str) -> Result<User, ApiError> {
-        let not_found = || ApiError::bad_request("user_not_found", "no user with that username");
-        let username = normalize_username(username).map_err(|_| not_found())?;
-        self.users
-            .find_by_username(&username)
-            .await?
-            .ok_or_else(not_found)
-    }
-
-    async fn announce(&self, row: &Friendship, me: i64, other_id: i64) {
+    async fn announce(
+        &self,
+        me: i64,
+        other_id: i64,
+        state_for: impl Fn(i64) -> FriendState + Send,
+    ) {
         let Ok(profiles) = self.users.find_by_ids(&[me, other_id]).await else {
             tracing::warn!("friend push skipped: profile lookup failed");
             return;
@@ -196,39 +180,17 @@ impl FriendService {
         for receiver in [me, other_id] {
             let about = if receiver == me { other_id } else { me };
             if let Some(user) = profiles.iter().find(|u| u.id == about) {
-                self.push(receiver, user, row.state_for(receiver)).await;
-            }
-        }
-    }
-
-    async fn announce_gone(&self, me: i64, other_id: i64) {
-        let Ok(profiles) = self.users.find_by_ids(&[me, other_id]).await else {
-            tracing::warn!("friend push skipped: profile lookup failed");
-            return;
-        };
-        for receiver in [me, other_id] {
-            let about = if receiver == me { other_id } else { me };
-            if let Some(user) = profiles.iter().find(|u| u.id == about) {
-                self.push(receiver, user, FriendState::None).await;
+                self.push(receiver, user, state_for(receiver)).await;
             }
         }
     }
 
     async fn push(&self, receiver: i64, about: &User, state: FriendState) {
-        let envelope = Envelope {
-            id: 0,
-            payload: Some(Payload::FriendUpdated(v1::FriendUpdated {
-                user: Some(about.into()),
-                state: v1::FriendState::from(state) as i32,
-            })),
-        };
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[receiver], envelope.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "friend push failed");
-        }
+        let payload = Payload::FriendUpdated(v1::FriendUpdated {
+            user: Some(about.into()),
+            state: v1::FriendState::from(state) as i32,
+        });
+        notify!(self.events, &[receiver], payload, "friend push failed");
     }
 }
 
@@ -253,184 +215,31 @@ impl From<FriendState> for v1::FriendState {
 
 #[cfg(test)]
 mod tests {
-    use std::sync::Mutex;
-
-    use async_trait::async_trait;
-    use bytes::Bytes;
-    use futures::stream::BoxStream;
-
     use super::*;
-    use crate::features::friends::models::ordered_pair;
+    use crate::common::events::tests::FakeEvents;
+    use crate::features::friends::repository::tests::FakeFriendRepo;
     use crate::features::safety::repository::MemoryBlockRepo;
+    use crate::features::users::repository::tests::FakeUsers;
 
-    #[derive(Default)]
-    struct FakeFriendRepo {
-        rows: Mutex<HashMap<(i64, i64), Friendship>>,
-    }
+    type Events = FakeEvents<v1::FriendUpdated>;
 
-    #[async_trait]
-    impl FriendRepo for FakeFriendRepo {
-        async fn find(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError> {
-            Ok(self.rows.lock().unwrap().get(&ordered_pair(a, b)).cloned())
-        }
-        async fn list_for_user(&self, user_id: i64) -> Result<Vec<Friendship>, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            Ok(rows
-                .values()
-                .filter(|r| r.user_low == user_id || r.user_high == user_id)
-                .cloned()
-                .collect())
-        }
-        async fn count_pending_outgoing(&self, user_id: i64) -> Result<i64, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            Ok(rows
-                .values()
-                .filter(|r| r.requester_id == user_id && r.status == FriendshipStatus::Pending)
-                .count() as i64)
-        }
-        async fn create_request(
-            &self,
-            requester: i64,
-            target: i64,
-        ) -> Result<Friendship, RepoError> {
-            let (user_low, user_high) = ordered_pair(requester, target);
-            let mut rows = self.rows.lock().unwrap();
-            if rows.contains_key(&(user_low, user_high)) {
-                return Err(RepoError::Conflict);
-            }
-            let row = Friendship {
-                user_low,
-                user_high,
-                requester_id: requester,
-                status: FriendshipStatus::Pending,
-                created_at: Utc::now(),
-                accepted_at: None,
-            };
-            rows.insert((user_low, user_high), row.clone());
-            Ok(row)
-        }
-        async fn accept(
-            &self,
-            acceptor: i64,
-            requester: i64,
-        ) -> Result<Option<Friendship>, RepoError> {
-            let mut rows = self.rows.lock().unwrap();
-            let Some(row) = rows.get_mut(&ordered_pair(acceptor, requester)) else {
-                return Ok(None);
-            };
-            if row.status != FriendshipStatus::Pending || row.requester_id != requester {
-                return Ok(None);
-            }
-            row.status = FriendshipStatus::Accepted;
-            row.accepted_at = Some(Utc::now());
-            Ok(Some(row.clone()))
-        }
-        async fn delete(&self, a: i64, b: i64) -> Result<Option<Friendship>, RepoError> {
-            Ok(self.rows.lock().unwrap().remove(&ordered_pair(a, b)))
-        }
-    }
-
-    struct FakeUserRepo {
-        users: Vec<User>,
-    }
-
-    #[async_trait]
-    impl UserRepo for FakeUserRepo {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(self.users.iter().find(|u| u.id == id).cloned())
-        }
-        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .filter(|u| ids.contains(&u.id))
-                .cloned()
-                .collect())
-        }
-        async fn find_by_username(&self, username: &str) -> Result<Option<User>, RepoError> {
-            Ok(self
-                .users
-                .iter()
-                .find(|u| u.username.as_deref() == Some(username))
-                .cloned())
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_profile(
-            &self,
-            _: i64,
-            _: crate::features::users::repository::ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_image(
-            &self,
-            _: i64,
-            _: crate::features::users::image::ProfileImage,
-            _: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            unimplemented!()
-        }
-    }
-
-    #[derive(Default)]
-    struct FakeEvents {
-        sent: Mutex<Vec<(i64, v1::FriendUpdated)>>,
-    }
-
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let envelope = Envelope::decode(payload)?;
-            if let Some(Payload::FriendUpdated(update)) = envelope.payload {
-                for id in user_ids {
-                    self.sent.lock().unwrap().push((*id, update.clone()));
-                }
-            }
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
+    fn fake_events() -> Arc<Events> {
+        Arc::new(FakeEvents::new(|payload| match payload {
+            Payload::FriendUpdated(update) => Some(update),
+            _ => None,
+        }))
     }
 
     const ANA: i64 = 10;
     const BOB: i64 = 20;
 
-    fn user(id: i64, name: &str) -> User {
-        User {
-            id,
-            username: Some(name.into()),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
-    fn setup() -> (FriendService, Arc<FakeEvents>) {
+    fn setup() -> (FriendService, Arc<Events>) {
         setup_with_blocks(Arc::new(MemoryBlockRepo::default()))
     }
 
-    fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<FakeEvents>) {
-        let events = Arc::new(FakeEvents::default());
-        let users = Arc::new(FakeUserRepo {
-            users: vec![user(ANA, "ana"), user(BOB, "bob")],
-        });
+    fn setup_with_blocks(blocks: Arc<MemoryBlockRepo>) -> (FriendService, Arc<Events>) {
+        let events = fake_events();
+        let users = Arc::new(FakeUsers::new(&[(ANA, "ana"), (BOB, "bob")]));
         let service = FriendService::new(
             Arc::new(FakeFriendRepo::default()),
             users,

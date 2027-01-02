@@ -10,6 +10,7 @@ use super::service::NewUpload;
 use crate::app::AppState;
 use crate::common::error::ApiError;
 use crate::common::middleware::auth::AuthUser;
+use crate::common::upload::read_body;
 
 pub const CHUNK_HASH_HEADER: &str = "x-chunk-blake3";
 
@@ -22,8 +23,9 @@ pub async fn start(
     State(state): State<AppState>,
     Json(body): Json<StartUploadBody>,
 ) -> Result<(StatusCode, Json<AttachmentDto>), ApiError> {
-    state.limiter.check(
-        &format!("attachment_upload:user:{}", auth.user_id),
+    state.limiter.check_for(
+        "attachment_upload:user",
+        auth.user_id,
         UPLOADS_PER_HOUR,
         HOUR,
     )?;
@@ -51,11 +53,9 @@ pub async fn put_chunk(
     headers: HeaderMap,
     body: Body,
 ) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("attachment_chunk:user:{}", auth.user_id),
-        CHUNKS_PER_HOUR,
-        HOUR,
-    )?;
+    state
+        .limiter
+        .check_for("attachment_chunk:user", auth.user_id, CHUNKS_PER_HOUR, HOUR)?;
     let hash = headers
         .get(CHUNK_HASH_HEADER)
         .and_then(|v| v.to_str().ok())
@@ -65,10 +65,10 @@ pub async fn put_chunk(
         .attachments
         .chunk_target(auth.user_id, id, idx)
         .await?;
-    let _slot = state.attachments.chunk_slot().await;
-    let data = axum::body::to_bytes(body, expected)
-        .await
-        .map_err(|_| ApiError::bad_request("bad_chunk", "chunk has the wrong size"))?;
+    let _slot = state.attachments.chunk_slot(auth.user_id).await?;
+    let data = read_body(body, expected).await.map_err(|e| {
+        e.into_api(|| ApiError::bad_request("bad_chunk", "chunk has the wrong size"))
+    })?;
     state
         .attachments
         .put_chunk(auth.user_id, id, idx, hash, data)

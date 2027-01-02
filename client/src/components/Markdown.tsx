@@ -5,6 +5,7 @@ import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { EmojiText } from "@/features/emoji/EmojiText";
 
 import { type Block, type Inline, parseMarkdown } from "../lib/markdown/parse";
+import { OutboundLink } from "./OutboundLink";
 
 const MENTION = /((?<![\w@.])@[\w]+(?:\.[\w]+)*)/g;
 
@@ -112,15 +113,9 @@ function renderInline(nodes: Inline[]): ReactNode {
         );
       case "link":
         return (
-          <a
-            key={index}
-            href={node.href}
-            target="_blank"
-            rel="noreferrer noopener"
-            className="text-sky-400 hover:underline"
-          >
+          <OutboundLink key={index} href={node.href} className="text-sky-400 hover:underline">
             {node.text}
-          </a>
+          </OutboundLink>
         );
       case "spoiler":
         return <Spoiler key={index}>{renderInline(node.children)}</Spoiler>;

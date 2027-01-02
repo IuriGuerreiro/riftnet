@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use protocol::v1::{self, envelope::Payload};
 
 use super::connection::Session;
@@ -11,11 +9,7 @@ pub async fn set(
     session: &Session,
     req: v1::SetActivity,
 ) -> Result<Payload, ApiError> {
-    state.limiter.check(
-        &format!("activity:{}", session.user_id),
-        30,
-        Duration::from_secs(60),
-    )?;
+    state.limiter.per_minute("activity", session.user_id, 30)?;
     state
         .presence
         .set_activity(session.user_id, session.connection_id, &req.label)
@@ -28,11 +22,9 @@ pub async fn get(
     session: &Session,
     req: v1::GetActivities,
 ) -> Result<Payload, ApiError> {
-    state.limiter.check(
-        &format!("activities:{}", session.user_id),
-        120,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("activities", session.user_id, 120)?;
     let mut activities = Vec::new();
     for (id, connections) in state
         .presence
@@ -41,7 +33,7 @@ pub async fn get(
     {
         let mut selected = None;
         for (conn, label) in connections {
-            let streaming = state.calls.is_streaming(id, conn).await;
+            let streaming = state.calls.is_streaming(id, conn);
             if selected.is_none() || streaming {
                 selected = Some(v1::FriendActivity {
                     user_id: id as u64,
@@ -67,11 +59,9 @@ pub async fn join(
     session: &Session,
     req: v1::JoinFriendCall,
 ) -> Result<Payload, ApiError> {
-    state.limiter.check(
-        &format!("join_friend:{}", session.user_id),
-        10,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("join_friend", session.user_id, 10)?;
     let friend = i64::try_from(req.friend_id).map_err(|_| ApiError::NotFound)?;
     state
         .presence

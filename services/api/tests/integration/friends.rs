@@ -1,19 +1,8 @@
-use protocol::v1::{self, FriendState, envelope::Payload};
+use protocol::v1::FriendState;
 use reqwest::StatusCode;
 use serde_json::{Value, json};
 
 use crate::harness::*;
-
-fn friend_update(other: &TestUser) -> impl FnMut(&Payload) -> Option<FriendState> {
-    let other_id = other.id as u64;
-    move |p| match p {
-        Payload::FriendUpdated(v1::FriendUpdated {
-            user: Some(u),
-            state,
-        }) if u.id == other_id => FriendState::try_from(*state).ok(),
-        _ => None,
-    }
-}
 
 async fn request(http: &Http, from: &TestUser, to: &TestUser) -> reqwest::Response {
     http.post(from, "/friends/requests")
@@ -57,12 +46,11 @@ async fn request_accept_remove_flow_with_pushes() {
     assert_eq!(ids(&list(&http, &a).await, "outgoing"), [b.id]);
     assert_eq!(ids(&list(&http, &b).await, "incoming"), [a.id]);
 
-    let res = http
-        .post(&b, &format!("/friends/requests/{}/accept", a.id))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::OK);
+    expect_status(
+        http.post(&b, &format!("/friends/requests/{}/accept", a.id)),
+        StatusCode::OK,
+    )
+    .await;
     assert_eq!(alice.push(friend_update(&b)).await, FriendState::Friend);
     assert_eq!(bob.push(friend_update(&a)).await, FriendState::Friend);
     let (la, lb) = (list(&http, &a).await, list(&http, &b).await);
@@ -73,12 +61,11 @@ async fn request_accept_remove_flow_with_pushes() {
         assert!(ids(l, "outgoing").is_empty());
     }
 
-    let res = http
-        .delete(&a, &format!("/friends/{}", b.id))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    expect_status(
+        http.delete(&a, &format!("/friends/{}", b.id)),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
     assert_eq!(alice.push(friend_update(&b)).await, FriendState::None);
     assert_eq!(bob.push(friend_update(&a)).await, FriendState::None);
     assert_nothing(&http, &a).await;
@@ -104,12 +91,11 @@ async fn decline_clears_request_for_both() {
     bob.push(friend_update(&a)).await;
     alice.push(friend_update(&b)).await;
 
-    let res = http
-        .delete(&b, &format!("/friends/requests/{}", a.id))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::NO_CONTENT);
+    expect_status(
+        http.delete(&b, &format!("/friends/requests/{}", a.id)),
+        StatusCode::NO_CONTENT,
+    )
+    .await;
     assert_eq!(alice.push(friend_update(&b)).await, FriendState::None);
     assert_eq!(bob.push(friend_update(&a)).await, FriendState::None);
     assert_nothing(&http, &a).await;
@@ -141,10 +127,9 @@ async fn repeat_request_is_safe_and_self_or_unknown_is_rejected() {
         .expect("http");
     assert!(res.status().is_client_error());
 
-    let res = reqwest::Client::new()
-        .get(format!("http://{}/friends", server().addr))
-        .send()
-        .await
-        .expect("http");
-    assert_eq!(res.status(), StatusCode::UNAUTHORIZED);
+    expect_status(
+        reqwest::Client::new().get(format!("http://{}/friends", server().addr)),
+        StatusCode::UNAUTHORIZED,
+    )
+    .await;
 }

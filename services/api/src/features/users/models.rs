@@ -1,6 +1,3 @@
-use chrono::{DateTime, Utc};
-
-#[allow(dead_code)]
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct User {
     pub id: i64,
@@ -12,7 +9,9 @@ pub struct User {
     pub banner_hash: Option<Vec<u8>>,
     pub accent_color: Option<i32>,
     pub pronouns: Option<String>,
-    pub created_at: DateTime<Utc>,
+    pub name_color: Option<i32>,
+    pub status_emoji: Option<String>,
+    pub links: Vec<String>,
 }
 
 impl User {
@@ -25,8 +24,16 @@ impl User {
     }
 
     pub fn accent_hex(&self) -> Option<String> {
-        self.accent_color.map(|c| format!("#{c:06x}"))
+        self.accent_color.map(color_hex)
     }
+
+    pub fn name_color_hex(&self) -> Option<String> {
+        self.name_color.map(color_hex)
+    }
+}
+
+fn color_hex(color: i32) -> String {
+    format!("#{color:06x}")
 }
 
 pub fn hex(bytes: &[u8]) -> String {

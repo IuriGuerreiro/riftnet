@@ -2,6 +2,7 @@ mod control;
 mod meter;
 mod ready;
 mod sfu;
+mod stun;
 
 use std::net::{IpAddr, UdpSocket};
 use std::sync::{Arc, OnceLock};

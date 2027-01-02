@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::net::{SocketAddr, UdpSocket};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
@@ -6,13 +6,15 @@ use std::time::{Duration, Instant};
 
 use str0m::change::{SdpAnswer, SdpOffer, SdpPendingOffer};
 use str0m::channel::{ChannelId, Reliability};
+use str0m::format::{Codec, CodecExtra};
 use str0m::media::{Direction, KeyframeRequestKind, MediaData, MediaKind, Mid};
 use str0m::net::{Protocol, Receive};
-use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc};
+use str0m::{Candidate, Event, IceConnectionState, Input, Output, Rtc, RtcConfig};
 
 use crate::meter as m;
 
 const STATS_INTERVAL: Duration = Duration::from_secs(1);
+const H264_LEVEL: u32 = 0x34;
 const BUSY_WINDOW: Duration = Duration::from_secs(1);
 
 #[derive(Clone)]
@@ -33,6 +35,14 @@ const INPUT_BURST: f64 = 400.0;
 const RELIABLE: &str = "input";
 const LATEST: &str = "input-move";
 const AUDIO_SIGNAL: &str = "call-audio-v1";
+// INVARIANT: laser beams fan out to the room for drawing only; they never reach OS input.
+const LASER: &str = "laser";
+const LASER_BYTES: usize = 13;
+const LASER_RATE_PER_S: f64 = 90.0;
+const LASER_BURST: f64 = 120.0;
+const WATCH: &str = "watch";
+const WATCH_COOLDOWN: Duration = Duration::from_millis(250);
+const KEYFRAME_RETRY: Duration = Duration::from_millis(500);
 const MAX_AUDIO_SDP: usize = 64 * 1024;
 
 #[derive(Clone, Copy)]
@@ -170,20 +180,28 @@ fn with_screen_stereo(sdp: &str, input: Option<Mid>) -> String {
 struct RateLimit {
     tokens: f64,
     at: Instant,
+    rate: f64,
+    burst: f64,
 }
 
 impl RateLimit {
     fn new(now: Instant) -> Self {
+        Self::with(now, INPUT_RATE_PER_S, INPUT_BURST)
+    }
+
+    fn with(now: Instant, rate: f64, burst: f64) -> Self {
         Self {
-            tokens: INPUT_BURST,
+            tokens: burst,
             at: now,
+            rate,
+            burst,
         }
     }
 
     fn allow(&mut self, now: Instant) -> bool {
         let dt = now.saturating_duration_since(self.at).as_secs_f64();
         self.at = now;
-        self.tokens = (self.tokens + dt * INPUT_RATE_PER_S).min(INPUT_BURST);
+        self.tokens = (self.tokens + dt * self.rate).min(self.burst);
         if self.tokens < 1.0 {
             return false;
         }
@@ -270,6 +288,16 @@ fn relay_decision(
     }
 }
 
+// INVARIANT: the SFU stamps the sender's user id so nobody can point under another name.
+fn laser_beam(user_id: u64, data: &[u8]) -> Option<Vec<u8>> {
+    (data.len() == LASER_BYTES).then(|| {
+        let mut out = Vec::with_capacity(8 + LASER_BYTES);
+        out.extend_from_slice(&user_id.to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    })
+}
+
 fn input_for_grant(route: Option<Route>, packet: &[u8]) -> Option<&[u8]> {
     let grant = u64::from_be_bytes(packet.get(..8)?.try_into().ok()?);
     (route?.grant == grant).then(|| &packet[8..])
@@ -293,6 +321,139 @@ enum Cmd {
     },
 }
 
+struct WatchState {
+    channel: Option<ChannelId>,
+    watching: bool,
+    pending: Option<bool>,
+    changed_at: Option<Instant>,
+    needs_keyframe: bool,
+    asked_at: Option<Instant>,
+    told: Option<bool>,
+}
+
+impl Default for WatchState {
+    fn default() -> Self {
+        Self {
+            channel: None,
+            watching: true,
+            pending: None,
+            changed_at: None,
+            needs_keyframe: false,
+            asked_at: None,
+            told: None,
+        }
+    }
+}
+
+impl WatchState {
+    fn apply(&mut self, watching: bool, now: Instant) -> bool {
+        if self.watching == watching {
+            return false;
+        }
+        self.needs_keyframe |= watching;
+        self.watching = watching;
+        self.changed_at = Some(now);
+        true
+    }
+
+    fn request(&mut self, watching: bool, now: Instant) -> bool {
+        if self.pending.is_none() && self.watching == watching {
+            return false;
+        }
+        if self
+            .changed_at
+            .is_none_or(|at| now.saturating_duration_since(at) >= WATCH_COOLDOWN)
+        {
+            self.pending = None;
+            return self.apply(watching, now);
+        }
+        self.pending = Some(watching);
+        false
+    }
+
+    fn flush(&mut self, now: Instant) -> (bool, Option<Instant>) {
+        let Some(watching) = self.pending else {
+            return (false, None);
+        };
+        let ready = self.changed_at.map_or(now, |at| at + WATCH_COOLDOWN);
+        if now < ready {
+            return (false, Some(ready));
+        }
+        self.pending = None;
+        (self.apply(watching, now), None)
+    }
+
+    fn set_immediate(&mut self, watching: bool, now: Instant) -> bool {
+        self.pending = None;
+        self.apply(watching, now)
+    }
+
+    fn drop_reason(&mut self, keyframe: bool) -> Option<&'static str> {
+        if !self.watching {
+            return Some("not_watching");
+        }
+        self.needs_keyframe &= !keyframe;
+        self.needs_keyframe.then_some("awaiting_keyframe")
+    }
+
+    fn should_ask(&mut self, now: Instant) -> bool {
+        let ask = self.watching
+            && self.needs_keyframe
+            && self
+                .asked_at
+                .is_none_or(|at| now.saturating_duration_since(at) >= KEYFRAME_RETRY);
+        if ask {
+            self.asked_at = Some(now);
+        }
+        ask
+    }
+}
+
+fn is_keyframe(extra: &CodecExtra) -> bool {
+    match extra {
+        CodecExtra::Vp8(e) => e.is_keyframe,
+        CodecExtra::Vp9(e) => e.is_keyframe,
+        CodecExtra::H264(e) => e.is_keyframe,
+        CodecExtra::H265(e) => e.is_keyframe,
+        CodecExtra::Av1(e) => e.is_keyframe,
+        _ => true,
+    }
+}
+
+fn tell_audience(peers: &mut [Peer], rooms: &HashSet<u64>) -> (bool, HashSet<u64>) {
+    let viewers: Vec<(u64, u64)> = peers
+        .iter()
+        .filter(|p| {
+            rooms.contains(&p.room) && p.watch.watching && p.video.is_some() && p.rtc.is_alive()
+        })
+        .map(|p| (p.id, p.room))
+        .collect();
+    let mut wrote = false;
+    let mut retry = HashSet::new();
+    for p in peers
+        .iter_mut()
+        .filter(|p| rooms.contains(&p.room) && p.rtc.is_alive())
+    {
+        let watched = viewers
+            .iter()
+            .any(|(id, room)| *id != p.id && *room == p.room);
+        if p.watch.told == Some(watched) {
+            continue;
+        }
+        let Some(mut ch) = p.watch.channel.and_then(|id| p.rtc.channel(id)) else {
+            continue;
+        };
+        let message = if watched { b"1" } else { b"0" };
+        if ch.write(false, message).unwrap_or(false) {
+            p.watch.told = Some(watched);
+            wrote = true;
+        } else {
+            retry.insert(p.room);
+        }
+    }
+    (wrote, retry)
+}
+
 struct Peer {
     id: u64,
     room: u64,
@@ -300,9 +461,12 @@ struct Peer {
     rtc: Rtc,
     channels: HashMap<String, ChannelId>,
     limiter: RateLimit,
+    laser: Option<ChannelId>,
+    laser_limiter: RateLimit,
     audio: Option<Mid>,
     negotiated_audio: AudioNegotiation,
     video: Option<Mid>,
+    watch: WatchState,
     awaiting_media: Option<Instant>,
     end_reason: Option<&'static str>,
     rx_totals: HashMap<Mid, (u64, u64)>,
@@ -318,6 +482,23 @@ impl Peer {
         }
     }
 
+    fn record_rtp(&mut self, egress: bool, mid: Mid, bytes: u64, packets: u64, loss: Option<f32>) {
+        let kind = self.kind(mid);
+        let (totals, [bytes_name, packets_name, loss_name]) = if egress {
+            let names = [m::RTP_BYTES_OUT, m::RTP_PACKETS_OUT, m::EGRESS_LOSS_PERCENT];
+            (&mut self.tx_totals, names)
+        } else {
+            let names = [m::RTP_BYTES_IN, m::RTP_PACKETS_IN, m::INGRESS_LOSS_PERCENT];
+            (&mut self.rx_totals, names)
+        };
+        let (bytes, packets) = delta(totals, mid, bytes, packets);
+        metrics::counter!(bytes_name, "kind" => kind).increment(bytes);
+        metrics::counter!(packets_name, "kind" => kind).increment(packets);
+        if let Some(loss) = loss {
+            metrics::histogram!(loss_name, "kind" => kind).record(f64::from(loss) * 100.0);
+        }
+    }
+
     fn end(&mut self, reason: &'static str) {
         self.end_reason.get_or_insert(reason);
         self.rtc.disconnect();
@@ -327,6 +508,11 @@ impl Peer {
 fn delta(totals: &mut HashMap<Mid, (u64, u64)>, mid: Mid, bytes: u64, packets: u64) -> (u64, u64) {
     let last = totals.insert(mid, (bytes, packets)).unwrap_or((0, 0));
     (bytes.saturating_sub(last.0), packets.saturating_sub(last.1))
+}
+
+fn ordered_reliable(rtc: &mut Rtc, id: ChannelId) -> Option<bool> {
+    let config = rtc.channel(id)?.config()?.clone();
+    Some(config.ordered && matches!(config.reliability, Reliability::Reliable))
 }
 
 fn jitter_ms(kind: &str, units: u32) -> f64 {
@@ -369,9 +555,7 @@ impl Sfu {
     pub fn add(&self, room: u64, user_id: u64, sdp_offer: &str) -> anyhow::Result<(u64, String)> {
         let requested_at = Instant::now();
         let offer = SdpOffer::from_sdp_string(sdp_offer)?;
-        let mut rtc = Rtc::builder()
-            .set_stats_interval(Some(STATS_INTERVAL))
-            .build(Instant::now());
+        let mut rtc = rtc_config().build(Instant::now());
         rtc.add_local_candidate(Candidate::host(self.addr, "udp")?);
         let answer = rtc.sdp_api().accept_offer(offer)?;
 
@@ -399,6 +583,26 @@ impl Sfu {
     }
 }
 
+fn rtc_config() -> RtcConfig {
+    let mut config = Rtc::builder().set_stats_interval(Some(STATS_INTERVAL));
+    let codecs = config.codec_config();
+    let h264: Vec<_> = codecs
+        .params()
+        .iter()
+        .filter(|p| p.spec().codec == Codec::H264)
+        .copied()
+        .collect();
+    codecs.enable_h264(false);
+    for p in h264 {
+        let format = p.spec().format;
+        if let Some(profile) = format.profile_level_id {
+            let id = profile & !0xff | H264_LEVEL;
+            codecs.add_h264(p.pt(), p.resend(), format.packetization_mode == Some(1), id);
+        }
+    }
+    config
+}
+
 fn run(
     socket: UdpSocket,
     cmds: Receiver<Cmd>,
@@ -416,6 +620,7 @@ fn run(
     let mut waited = Duration::ZERO;
     let mut window_start = Instant::now();
     let mut window_busy = Duration::ZERO;
+    let mut dirty_rooms: HashSet<u64> = HashSet::new();
 
     loop {
         let now = Instant::now();
@@ -454,15 +659,19 @@ fn run(
                         rtc: *rtc,
                         channels: HashMap::new(),
                         limiter: RateLimit::new(requested_at),
+                        laser: None,
+                        laser_limiter: RateLimit::with(requested_at, LASER_RATE_PER_S, LASER_BURST),
                         audio: None,
                         negotiated_audio: AudioNegotiation::default(),
                         video: None,
+                        watch: WatchState::default(),
                         awaiting_media: Some(requested_at),
                         end_reason: None,
                         rx_totals: HashMap::new(),
                         tx_totals: HashMap::new(),
                     });
                     joined = true;
+                    dirty_rooms.insert(room);
                 }
                 Cmd::Remove { peer_id } => {
                     if let Some(p) = peers.iter_mut().find(|p| p.id == peer_id) {
@@ -484,8 +693,19 @@ fn run(
         let mut keyframes: Vec<(u64, u64, KeyframeRequestKind)> = Vec::new();
         let mut relay: Vec<(u64, u64, u64, String, Vec<u8>)> = Vec::new();
         let mut failed: Vec<(u64, u64)> = Vec::new();
+        let mut beams: Vec<(u64, u64, Vec<u8>)> = Vec::new();
         let mut next_timeout = Instant::now() + Duration::from_millis(100);
         for p in &mut peers {
+            let (flushed, ready) = p.watch.flush(now);
+            if flushed {
+                dirty_rooms.insert(p.room);
+                if p.watch.should_ask(now) {
+                    keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                }
+            }
+            if let Some(at) = ready {
+                next_timeout = next_timeout.min(at);
+            }
             while p.rtc.is_alive() {
                 match p.rtc.poll_output() {
                     Ok(Output::Transmit(t)) => {
@@ -507,7 +727,10 @@ fn run(
                             MediaKind::Audio => {
                                 p.audio.get_or_insert(m.mid);
                             }
-                            MediaKind::Video => p.video = Some(m.mid),
+                            MediaKind::Video => {
+                                p.video = Some(m.mid);
+                                dirty_rooms.insert(p.room);
+                            }
                         },
                         Event::MediaData(d) => {
                             if let Some(at) = p.awaiting_media.take() {
@@ -541,27 +764,11 @@ fn run(
                             keyframes.push((p.id, p.room, r.kind));
                         }
                         Event::MediaIngressStats(st) => {
-                            let kind = p.kind(st.mid);
-                            let (bytes, packets) =
-                                delta(&mut p.rx_totals, st.mid, st.bytes, st.packets);
-                            metrics::counter!(m::RTP_BYTES_IN, "kind" => kind).increment(bytes);
-                            metrics::counter!(m::RTP_PACKETS_IN, "kind" => kind).increment(packets);
-                            if let Some(loss) = st.loss {
-                                metrics::histogram!(m::INGRESS_LOSS_PERCENT, "kind" => kind)
-                                    .record(f64::from(loss) * 100.0);
-                            }
+                            p.record_rtp(false, st.mid, st.bytes, st.packets, st.loss);
                         }
                         Event::MediaEgressStats(st) => {
+                            p.record_rtp(true, st.mid, st.bytes, st.packets, st.loss);
                             let kind = p.kind(st.mid);
-                            let (bytes, packets) =
-                                delta(&mut p.tx_totals, st.mid, st.bytes, st.packets);
-                            metrics::counter!(m::RTP_BYTES_OUT, "kind" => kind).increment(bytes);
-                            metrics::counter!(m::RTP_PACKETS_OUT, "kind" => kind)
-                                .increment(packets);
-                            if let Some(loss) = st.loss {
-                                metrics::histogram!(m::EGRESS_LOSS_PERCENT, "kind" => kind)
-                                    .record(f64::from(loss) * 100.0);
-                            }
                             if let Some(remote) = &st.remote {
                                 metrics::histogram!(m::EGRESS_JITTER_MS, "kind" => kind)
                                     .record(jitter_ms(kind, remote.jitter));
@@ -575,30 +782,31 @@ fn run(
                         }
                         Event::ChannelOpen(id, label) => {
                             if label == AUDIO_SIGNAL {
-                                let valid = p
-                                    .rtc
-                                    .channel(id)
-                                    .and_then(|c| c.config().cloned())
-                                    .is_some_and(|c| {
-                                        c.ordered && matches!(c.reliability, Reliability::Reliable)
-                                    });
+                                let valid = ordered_reliable(&mut p.rtc, id) == Some(true);
                                 if !valid || p.negotiated_audio.channel.replace(id).is_some() {
                                     p.end("invalid_audio_channel");
                                 }
                                 continue;
                             }
+                            if label == LASER {
+                                if p.laser.replace(id).is_some() {
+                                    p.end("invalid_laser_channel");
+                                }
+                                continue;
+                            }
+                            if label == WATCH {
+                                let valid = ordered_reliable(&mut p.rtc, id) == Some(true);
+                                if !valid || p.watch.channel.replace(id).is_some() {
+                                    p.end("invalid_watch_channel");
+                                }
+                                dirty_rooms.insert(p.room);
+                                continue;
+                            }
                             if !is_relayed(&label) {
                                 continue;
                             }
-                            let valid = p
-                                .rtc
-                                .channel(id)
-                                .and_then(|c| c.config().cloned())
-                                .is_some_and(|c| {
-                                    label != RELIABLE
-                                        || (c.ordered
-                                            && matches!(c.reliability, Reliability::Reliable))
-                                });
+                            let valid = ordered_reliable(&mut p.rtc, id)
+                                .is_some_and(|reliable| label != RELIABLE || reliable);
                             if !valid || p.channels.contains_key(&label) {
                                 p.end("invalid_input_channel");
                                 continue;
@@ -618,6 +826,15 @@ fn run(
                                 failed.push((p.room, r.grant));
                             }
                             p.channels.retain(|_, c| *c != id);
+                            if p.laser == Some(id) {
+                                p.laser = None;
+                            }
+                            if p.watch.channel == Some(id) {
+                                p.watch.channel = None;
+                                p.watch.told = None;
+                                p.watch.set_immediate(true, Instant::now());
+                                dirty_rooms.insert(p.room);
+                            }
                         }
                         Event::ChannelData(d) => {
                             if p.negotiated_audio.channel == Some(d.id) {
@@ -626,6 +843,31 @@ fn run(
                                 {
                                     tracing::warn!(peer.id = p.id, %error, "invalid audio answer");
                                     p.end("invalid_audio_answer");
+                                }
+                                continue;
+                            }
+                            if p.watch.channel == Some(d.id) {
+                                let watching = match d.data.as_slice() {
+                                    b"1" => true,
+                                    b"0" => false,
+                                    _ => continue,
+                                };
+                                let now = Instant::now();
+                                if p.watch.request(watching, now) {
+                                    dirty_rooms.insert(p.room);
+                                    if p.watch.should_ask(now) {
+                                        keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                                    }
+                                } else if let Some(at) = p.watch.changed_at {
+                                    next_timeout = next_timeout.min(at + WATCH_COOLDOWN);
+                                }
+                                continue;
+                            }
+                            if p.laser == Some(d.id) {
+                                if p.laser_limiter.allow(Instant::now())
+                                    && let Some(beam) = laser_beam(p.user_id, &d.data)
+                                {
+                                    beams.push((p.id, p.room, beam));
                                 }
                                 continue;
                             }
@@ -706,6 +948,15 @@ fn run(
                     metrics::counter!(m::FORWARD_DROPPED, "kind" => label, "reason" => reason)
                         .increment(1);
                 };
+                if matches!(kind, Source::Video)
+                    && let Some(reason) = p.watch.drop_reason(is_keyframe(&data.codec_extra))
+                {
+                    dropped(reason);
+                    if p.watch.should_ask(Instant::now()) {
+                        keyframes.push((p.id, p.room, KeyframeRequestKind::Pli));
+                    }
+                    continue;
+                }
                 let Some(mid) = mid else {
                     dropped("no_track");
                     continue;
@@ -756,6 +1007,16 @@ fn run(
                 failed.push((*room, *grant));
             }
         }
+        for (from, room, beam) in &beams {
+            for p in peers
+                .iter_mut()
+                .filter(|p| p.id != *from && p.room == *room && p.rtc.is_alive())
+            {
+                if let Some(mut ch) = p.laser.and_then(|id| p.rtc.channel(id)) {
+                    let _ = ch.write(true, beam);
+                }
+            }
+        }
         failed.sort_unstable();
         failed.dedup();
         for (room, grant) in failed {
@@ -793,20 +1054,28 @@ fn run(
                 if reason != "left" {
                     let _ = notices.send(Notice::PeerGone { peer_id: p.id });
                 }
+                dirty_rooms.insert(p.room);
                 metrics::counter!(m::PEER_SESSIONS_ENDED, "reason" => reason).increment(1);
                 if !peers.iter().any(|o| o.room == p.room) {
                     routes.remove(&p.room);
-                }
-                if !peers.iter().any(|o| o.room == p.room)
-                    && let Some(started) = rooms.remove(&p.room)
-                {
-                    metrics::histogram!(m::CALL_DURATION_S, "reason" => reason)
-                        .record(started.elapsed().as_secs_f64());
+                    if let Some(started) = rooms.remove(&p.room) {
+                        metrics::histogram!(m::CALL_DURATION_S, "reason" => reason)
+                            .record(started.elapsed().as_secs_f64());
+                    }
                 }
             }
             record_membership(&peers, &rooms);
         }
-        if !forward.is_empty() || !keyframes.is_empty() || !relay.is_empty() {
+        let mut told = false;
+        if !dirty_rooms.is_empty() {
+            (told, dirty_rooms) = tell_audience(&mut peers, &dirty_rooms);
+        }
+        if told
+            || !forward.is_empty()
+            || !keyframes.is_empty()
+            || !relay.is_empty()
+            || !beams.is_empty()
+        {
             continue;
         }
 
@@ -820,6 +1089,10 @@ fn run(
         let received = socket.recv_from(&mut buf);
         waited = wait_start.elapsed();
         if let Ok((n, source)) = received
+            && let Some(reply) = crate::stun::answer(&buf[..n], source)
+        {
+            let _ = socket.send_to(&reply, source);
+        } else if let Ok((n, source)) = received
             && let Ok(contents) = buf[..n].try_into()
         {
             let input = Input::Receive(
@@ -862,6 +1135,226 @@ mod tests {
         assert_eq!(slot.active, None);
         slot.update(5, route(70));
         assert_eq!(slot.active, route(70));
+    }
+
+    #[test]
+    fn accepts_h264_above_720p30() {
+        let mut client = Rtc::builder().clear_codecs().enable_vp8(true);
+        client
+            .codec_config()
+            .add_h264(120.into(), None, true, 0x640033);
+        let mut client = client.build(Instant::now());
+        let mut api = client.sdp_api();
+        api.add_media(MediaKind::Video, Direction::SendRecv, None, None, None);
+        let (offer, _) = api.apply().unwrap();
+        let mut server = rtc_config().build(Instant::now());
+        let answer = server.sdp_api().accept_offer(offer).unwrap();
+        let sdp = answer.to_sdp_string();
+        assert!(sdp.contains("profile-level-id=640034"), "{sdp}");
+        assert!(sdp.contains("VP8/90000"), "{sdp}");
+    }
+
+    struct Client {
+        socket: UdpSocket,
+        rtc: Rtc,
+        video: Mid,
+        watch: ChannelId,
+        open: bool,
+        told: Vec<String>,
+        got: Vec<bool>,
+        asked: usize,
+    }
+
+    impl Client {
+        fn join(sfu: &Sfu, user: u64) -> Self {
+            let socket = UdpSocket::bind("127.0.0.1:0").unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_millis(1)))
+                .unwrap();
+            let mut rtc = Rtc::builder()
+                .clear_codecs()
+                .enable_vp8(true)
+                .build(Instant::now());
+            rtc.add_local_candidate(Candidate::host(socket.local_addr().unwrap(), "udp").unwrap());
+            let mut api = rtc.sdp_api();
+            let video = api.add_media(MediaKind::Video, Direction::SendRecv, None, None, None);
+            let watch = api.add_channel(WATCH.into());
+            let (offer, pending) = api.apply().unwrap();
+            let (_, answer) = sfu.add(1, user, &offer.to_sdp_string()).unwrap();
+            let answer = SdpAnswer::from_sdp_string(&answer).unwrap();
+            rtc.sdp_api().accept_answer(pending, answer).unwrap();
+            Self {
+                socket,
+                rtc,
+                video,
+                watch,
+                open: false,
+                told: Vec::new(),
+                got: Vec::new(),
+                asked: 0,
+            }
+        }
+
+        fn poll(&mut self) {
+            loop {
+                match self.rtc.poll_output().unwrap() {
+                    Output::Transmit(t) => {
+                        self.socket.send_to(&t.contents, t.destination).unwrap();
+                    }
+                    Output::Timeout(_) => break,
+                    Output::Event(Event::ChannelOpen(..)) => self.open = true,
+                    Output::Event(Event::ChannelData(d)) => {
+                        self.told.push(String::from_utf8(d.data).unwrap());
+                    }
+                    Output::Event(Event::MediaData(d)) => {
+                        self.got.push(is_keyframe(&d.codec_extra));
+                    }
+                    Output::Event(Event::KeyframeRequest(_)) => self.asked += 1,
+                    Output::Event(_) => {}
+                }
+            }
+            let mut buf = [0; 2000];
+            let input = match self.socket.recv_from(&mut buf) {
+                Ok((n, source)) => Input::Receive(
+                    Instant::now(),
+                    Receive {
+                        proto: Protocol::Udp,
+                        source,
+                        destination: self.socket.local_addr().unwrap(),
+                        contents: buf[..n].try_into().unwrap(),
+                    },
+                ),
+                Err(_) => Input::Timeout(Instant::now()),
+            };
+            self.rtc.handle_input(input).unwrap();
+        }
+
+        fn say(&mut self, watching: &[u8]) {
+            let mut channel = self.rtc.channel(self.watch).unwrap();
+            assert!(channel.write(false, watching).unwrap());
+        }
+
+        fn send(&mut self, frame: u64, keyframe: bool) {
+            let Some(writer) = self.rtc.writer(self.video) else {
+                return;
+            };
+            let pt = writer.payload_params().next().unwrap().pt();
+            let data = vec![if keyframe { 0x10 } else { 0x11 }; 100];
+            let time = str0m::media::MediaTime::from_90khz(frame * 1500);
+            writer.write(pt, Instant::now(), time, data).unwrap();
+        }
+    }
+
+    #[test]
+    fn video_only_reaches_people_who_watch_and_resumes_on_a_keyframe() {
+        let (sfu, _notices) = start(UdpSocket::bind("127.0.0.1:0").unwrap()).unwrap();
+        let mut host = Client::join(&sfu, 1);
+        let mut viewer = Client::join(&sfu, 2);
+        let mut frame = 0;
+        let mut until = |host: &mut Client,
+                         viewer: &mut Client,
+                         what: &str,
+                         done: &dyn Fn(&Client, &Client) -> bool| {
+            let started = Instant::now();
+            let mut next = started;
+            let mut answered = host.asked;
+            while !done(host, viewer) {
+                assert!(started.elapsed() < Duration::from_secs(10), "{what}");
+                if Instant::now() >= next && host.open && viewer.open {
+                    let slow_to_answer = frame % 10 == 9;
+                    let keyframe = frame == 0 || (host.asked > answered && slow_to_answer);
+                    if keyframe {
+                        answered = host.asked;
+                    }
+                    host.send(frame, keyframe);
+                    frame += 1;
+                    next += Duration::from_millis(10);
+                }
+                host.poll();
+                viewer.poll();
+            }
+        };
+
+        until(&mut host, &mut viewer, "first frames", &|h, v| {
+            v.got.len() > 5 && h.told.last().is_some_and(|t| t == "1")
+        });
+        viewer.say(b"0");
+        until(&mut host, &mut viewer, "nobody watches", &|h, _| {
+            h.told.last().is_some_and(|t| t == "0")
+        });
+        let settle = Instant::now();
+        until(&mut host, &mut viewer, "drain", &|_, _| {
+            settle.elapsed() > Duration::from_millis(100)
+        });
+        viewer.got.clear();
+        let quiet = Instant::now();
+        until(&mut host, &mut viewer, "quiet", &|_, _| {
+            quiet.elapsed() > Duration::from_millis(300)
+        });
+        assert!(viewer.got.is_empty(), "video sent to nobody");
+
+        viewer.say(b"1");
+        until(&mut host, &mut viewer, "resumed", &|h, v| {
+            v.got.len() > 5 && h.told.last().is_some_and(|t| t == "1")
+        });
+        assert!(viewer.got[0], "the first frame must be a keyframe");
+    }
+
+    #[test]
+    fn asks_again_until_a_keyframe_comes() {
+        let t = Instant::now();
+        let mut w = WatchState::default();
+        assert_eq!(w.drop_reason(false), None, "older apps always watch");
+        assert!(w.request(false, t));
+        assert_eq!(w.drop_reason(true), Some("not_watching"));
+        assert!(!w.should_ask(t));
+        let t2 = t + WATCH_COOLDOWN;
+        assert!(w.request(true, t2));
+        assert_eq!(w.drop_reason(false), Some("awaiting_keyframe"));
+        assert!(w.should_ask(t2));
+        assert!(!w.should_ask(t2 + KEYFRAME_RETRY / 2));
+        assert!(w.should_ask(t2 + KEYFRAME_RETRY));
+        assert_eq!(w.drop_reason(true), None);
+        assert_eq!(w.drop_reason(false), None);
+        assert!(!w.should_ask(t2 + KEYFRAME_RETRY * 9));
+    }
+
+    #[test]
+    fn watch_cooldown_coalesces_rapid_flips_and_applies_latest_state() {
+        let t = Instant::now();
+        let mut w = WatchState::default();
+        assert!(!w.request(true, t), "no-op ignored");
+        assert!(w.request(false, t), "first flip applies immediately");
+        assert!(!w.request(true, t + Duration::from_millis(10)));
+        assert!(!w.request(false, t + Duration::from_millis(20)));
+        assert!(!w.request(true, t + Duration::from_millis(30)));
+        assert!(!w.flush(t + Duration::from_millis(100)).0);
+        assert_eq!(w.flush(t + WATCH_COOLDOWN), (true, None));
+        assert_eq!(w.drop_reason(false), Some("awaiting_keyframe"));
+    }
+
+    #[test]
+    fn laser_beams_are_fixed_size_and_tagged_with_the_sender() {
+        let packet = [7u8; LASER_BYTES];
+        let beam = laser_beam(42, &packet).unwrap();
+        assert_eq!(&beam[..8], &42u64.to_be_bytes());
+        assert_eq!(&beam[8..], &packet);
+        assert_eq!(laser_beam(42, &packet[..12]), None);
+        assert_eq!(laser_beam(42, &[0; LASER_BYTES + 1]), None);
+    }
+
+    #[test]
+    fn laser_is_not_an_input_channel() {
+        assert!(!is_relayed(LASER));
+    }
+
+    #[test]
+    fn laser_rate_limit_caps_bursts() {
+        let t = Instant::now();
+        let mut l = RateLimit::with(t, LASER_RATE_PER_S, LASER_BURST);
+        let sent = (0..1000).filter(|_| l.allow(t)).count();
+        assert_eq!(sent, LASER_BURST as usize);
+        assert!(l.allow(t + Duration::from_millis(20)));
     }
 
     #[test]

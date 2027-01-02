@@ -21,6 +21,19 @@ impl Status {
     }
 }
 
+#[derive(Debug, Clone, Copy)]
+pub struct StorageCaps {
+    pub per_user: i64,
+    pub total: i64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Reserved {
+    Saved,
+    UserFull,
+    StorageFull,
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Attachment {
     pub id: i64,

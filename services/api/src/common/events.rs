@@ -2,9 +2,29 @@ use async_trait::async_trait;
 use bytes::Bytes;
 use futures::StreamExt;
 use futures::stream::BoxStream;
+use protocol::Message as _;
+use protocol::v1::{Envelope, envelope::Payload};
+
+#[macro_export]
+macro_rules! notify {
+    ($events:expr, $user_ids:expr, $payload:expr, $failure:literal) => {
+        if let Err(error) = $events.push($user_ids, $payload).await {
+            tracing::warn!(%error, $failure);
+        }
+    };
+}
 
 #[async_trait]
 pub trait EventBus: Send + Sync {
+    async fn push(&self, user_ids: &[i64], payload: Payload) -> anyhow::Result<()> {
+        let envelope = Envelope {
+            id: 0,
+            payload: Some(payload),
+        };
+        self.publish_to_users(user_ids, envelope.encode_to_vec().into())
+            .await
+    }
+
     async fn publish_to_users(&self, user_ids: &[i64], payload: Bytes) -> anyhow::Result<()>;
     async fn subscribe_user(&self, user_id: i64) -> anyhow::Result<BoxStream<'static, Bytes>>;
 
@@ -77,5 +97,40 @@ impl EventBus for NatsEventBus {
         // INVARIANT: flush round-trips to the server, so the SUB is live before callers check the DB.
         self.client.flush().await?;
         Ok(sub.map(|_| ()).boxed())
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use std::sync::Mutex;
+
+    use super::*;
+
+    pub struct FakeEvents<T> {
+        pub sent: Mutex<Vec<(i64, T)>>,
+        record: fn(Payload) -> Option<T>,
+    }
+
+    impl<T> FakeEvents<T> {
+        pub fn new(record: fn(Payload) -> Option<T>) -> Self {
+            Self {
+                sent: Mutex::default(),
+                record,
+            }
+        }
+    }
+
+    #[async_trait]
+    impl<T: Clone + Send> EventBus for FakeEvents<T> {
+        async fn publish_to_users(&self, ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
+            if let Some(event) = Envelope::decode(payload)?.payload.and_then(self.record) {
+                let mut sent = self.sent.lock().unwrap();
+                sent.extend(ids.iter().map(|id| (*id, event.clone())));
+            }
+            Ok(())
+        }
+        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
+            unimplemented!()
+        }
     }
 }

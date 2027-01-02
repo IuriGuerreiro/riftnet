@@ -16,7 +16,7 @@
     "typecheck": "tsc -b",
     "proto:lint": "buf lint ../proto && buf format ../proto --diff --exit-code",
     "desktop:dev": "buf generate && node native/build.mjs && node electron/dev.mjs",
-    "desktop:build": "pnpm build && node native/build.mjs --release && node electron/build.mjs && electron-builder --dir",
+    "desktop:build": "pnpm build && node native/build.mjs --release && node electron/build.mjs && electron-builder --dir && node electron/sign-mac-release.mjs",
     "native:build": "node native/build.mjs"
   },
   "dependencies": {
@@ -27,7 +27,6 @@
     "@sapphi-red/web-noise-suppressor": "0.4.1",
     "@tanstack/react-query": "^5.107.1",
     "@tanstack/react-router": "^1.170.46",
-    "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
     "hash-wasm": "4.12.0",
@@ -46,12 +45,13 @@
   "devDependencies": {
     "@bufbuild/buf": "^1.75.0",
     "@bufbuild/protoc-gen-es": "^2.17.0",
+    "@riftnet/client-shared": "workspace:*",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^26.6.6",
     "@types/react": "^19.1.2",
     "@types/react-dom": "^19.1.2",
     "@vitejs/plugin-react": "^4.4.1",
-    "electron": "^39.8.10",
+    "electron": "^45.8.2",
     "electron-builder": "^26.18.0",
     "electron-updater": "^6.8.11",
     "esbuild": "~0.25.12",

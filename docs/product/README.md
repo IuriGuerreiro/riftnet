@@ -1,8 +1,11 @@
 # Project idea
 
-Adept is an open source chat and calling app for gamers and coaches. It starts with friends, direct messages, and small groups. The project aims to make high quality screen sharing available in direct messages while keeping the client light.
+Riftnet is an open-source chat, voice, and screen-sharing app for gamers, squads, and coaches. The goal is simple: sharp, high-frame-rate screen sharing, fast voice with real coaching tools, a responsive client, and self-hosting options without locking core features behind paywalls.
 
-- [Vision](vision.md) explains why someone would switch and records goals for screen sharing, memory use, file sharing, and self-hosting.
-- [MVP plan](mvp.md) records the initial scope and build order. The first version focuses on direct messages and small groups. Community servers, extensions, and peer-to-peer transport are future work in the plan.
+- [Vision](vision.md): why people would switch and our long-term targets for screen sharing, memory use, file transfers, and self-hosting.
+- [MVP plan](mvp.md): the original build order and scope (written before hub-hosted [community text servers](../features/servers.md) shipped).
+- [Developers, SDKs, and plugins](developers.md): what bot endpoints exist today vs future SDK and WASM plugin ideas.
+- [Tiers and costs](tiers-and-costs.md) and [Monetization](monetization.md): early cost estimates and revenue brainstorms (not final).
+- [Brand](brand.md): Riftnet brand, tone, and taglines.
 
-For the current app, see the [feature map](../features/README.md).
+For everything that ships in the app today, see the [feature map](../features/README.md).

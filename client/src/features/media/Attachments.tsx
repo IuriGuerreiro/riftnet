@@ -2,16 +2,16 @@ import { Download, FileArchive, FileText, Film, ImageIcon, LoaderCircle } from "
 import { useCallback, useEffect, useState } from "react";
 
 import { downloadFile, previewUrl } from "@/api/attachments";
+import { SafetyWarning } from "@/components/SafetyWarning";
+import { IconButton } from "@/components/ui/button";
 import type { Attachment } from "@/gen/v1/messages_pb";
 import { cn } from "@/lib/utils";
 
+import { attachmentType } from "./attachmentType";
 import { formatBytes } from "./format";
 import { Lightbox, type Viewable } from "./Lightbox";
 import { MediaImage } from "./MediaImage";
 import { VideoPlayer } from "./VideoPlayer";
-
-const isImage = (a: Attachment) => a.contentType.startsWith("image/");
-const isVideo = (a: Attachment) => a.contentType.startsWith("video/");
 
 function useDownload(a: Attachment) {
   const [state, setState] = useState<"idle" | "busy" | "error">("idle");
@@ -60,6 +60,8 @@ function FileIcon({ name }: { name: string }) {
 
 export function FileCard({ a }: { a: Attachment }) {
   const [now] = useState(() => Date.now());
+  const [trigger, setTrigger] = useState<HTMLButtonElement | null>(null);
+  const warn = attachmentType(a) === "file";
   const expired = Number(a.expiresAt) <= now;
   const download = useDownload(a);
   return (
@@ -88,11 +90,14 @@ export function FileCard({ a }: { a: Attachment }) {
                 : formatBytes(Number(a.size))}
         </p>
       </div>
-      <button
-        type="button"
+      <IconButton
         disabled={expired || download.state === "busy"}
-        onClick={() => void download.run()}
-        aria-label={`Download ${a.filename}`}
+        aria-haspopup={warn ? "dialog" : undefined}
+        onClick={(event) => {
+          if (warn) setTrigger(event.currentTarget);
+          else void download.run();
+        }}
+        label={`Download ${a.filename}`}
         title={expired ? "Attachment expired" : "Download"}
         className="grid size-8 place-items-center rounded-md text-muted-foreground hover:bg-accent hover:text-foreground disabled:pointer-events-none disabled:opacity-50"
       >
@@ -101,7 +106,30 @@ export function FileCard({ a }: { a: Attachment }) {
         ) : (
           <Download className="size-4" />
         )}
-      </button>
+      </IconButton>
+      {trigger && (
+        <SafetyWarning
+          title="Download this file?"
+          description="Files can contain harmful software. Only download this file if you trust the sender and were expecting it."
+          trigger={trigger}
+          onClose={() => setTrigger(null)}
+          onConfirm={() => void download.run()}
+          action={
+            <>
+              <Download />
+              Download
+            </>
+          }
+        >
+          <FileIcon name={a.filename} />
+          <div className="min-w-0">
+            <p dir="ltr" className="text-sm font-semibold text-foreground [overflow-wrap:anywhere]">
+              {a.filename.replaceAll(/\p{Bidi_Control}/gu, "")}
+            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{formatBytes(Number(a.size))}</p>
+          </div>
+        </SafetyWarning>
+      )}
     </div>
   );
 }
@@ -254,17 +282,19 @@ export function Attachments({
   authorId: bigint;
   time: string;
 }) {
-  const images = items.filter(isImage);
+  const images = items.filter((a) => attachmentType(a) === "image");
   return (
     <div className="mt-2 flex flex-col items-start gap-2">
       {images.length > 0 && <Gallery items={images} authorId={authorId} time={time} />}
-      {items.map((a) =>
-        isImage(a) ? null : isVideo(a) ? (
+      {items.map((a) => {
+        const type = attachmentType(a);
+        if (type === "image") return null;
+        return type === "video" ? (
           <VideoAttachment key={a.id.toString()} a={a} />
         ) : (
           <FileCard key={a.id.toString()} a={a} />
-        ),
-      )}
+        );
+      })}
     </div>
   );
 }

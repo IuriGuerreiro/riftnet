@@ -9,7 +9,7 @@ use protocol::v1;
 
 use super::queries as q;
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::messages::models::{Message, bucket_of};
 
 pub struct ScyllaMessageRepo {
@@ -43,24 +43,12 @@ pub(super) type Row = (
 
 impl ScyllaMessageRepo {
     pub async fn new(session: Arc<Session>) -> anyhow::Result<Self> {
-        let prepare = |cql: &'static str| {
-            let session = session.clone();
-            async move {
-                session
-                    .prepare(cql)
-                    .await
-                    .with_context(|| format!("prepare: {cql}"))
-            }
-        };
+        let prepare = |cql| db::prepare(&session, cql);
         Ok(Self {
             claim_nonce: prepare(q::CLAIM_NONCE).await?,
             get_nonce: prepare(q::GET_NONCE).await?,
             insert_message: prepare(q::INSERT_MESSAGE).await?,
-            insert_channel_message: prepare(
-                "INSERT INTO messages (conversation_id, bucket, id, seq, author_id, content, encryption)
-                 VALUES (?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
-            )
-            .await?,
+            insert_channel_message: prepare(q::INSERT_CHANNEL_MESSAGE).await?,
             get_message: prepare(q::GET_MESSAGE).await?,
             history: prepare(q::HISTORY).await?,
             edit_message: prepare(q::EDIT_MESSAGE).await?,
@@ -119,24 +107,22 @@ pub(super) fn attachment_blobs(m: &Message) -> Option<Vec<Vec<u8>>> {
 #[async_trait::async_trait]
 impl super::message_repo::ChannelMessageRepo for ScyllaMessageRepo {
     async fn insert_channel_message(&self, message: &Message) -> Result<bool, RepoError> {
-        let rows = self
-            .session
-            .execute_unpaged(
-                &self.insert_channel_message,
-                (
-                    message.conversation_id,
-                    bucket_of(message.id),
-                    message.id,
-                    message.seq,
-                    message.author_id,
-                    &message.content,
-                    message.encryption,
-                ),
-            )
-            .await
-            .context("insert channel message")?
-            .into_rows_result()
-            .context("insert channel message")?;
-        Ok(lwt_applied(&rows).context("insert channel message")?)
+        Ok(db::apply(
+            &self.session,
+            &self.insert_channel_message,
+            (
+                message.conversation_id,
+                bucket_of(message.id),
+                message.id,
+                message.seq,
+                message.author_id,
+                &message.content,
+                message.encryption,
+                attachment_blobs(message),
+                (message.reply_to != 0).then_some(message.reply_to),
+            ),
+        )
+        .await
+        .context("insert channel message")?)
     }
 }

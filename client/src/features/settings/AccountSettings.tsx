@@ -1,5 +1,5 @@
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Globe, Loader2, Monitor, Smartphone } from "lucide-react";
+import { ChevronDown, Globe, Loader2, Monitor, Smartphone } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
@@ -14,20 +14,45 @@ import {
   useVerifyEmail,
 } from "@/api/auth";
 import { ApiError } from "@/api/http";
+import { providerLabel } from "@/api/oauth";
+import { NewPasswordFields } from "@/components/auth/CredentialFields";
+import { GoogleIcon } from "@/components/auth/GoogleIcon";
+import { Avatar } from "@/components/Avatar";
 import { Button, ConfirmDialog, ErrorText } from "@/components/form";
 import { Field } from "@/components/form/Field";
 import { PasswordInput } from "@/components/form/PasswordInput";
-import { PasswordRules } from "@/components/form/PasswordRules";
-import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { Input } from "@/components/ui/input";
 import { formatStamp } from "@/lib/time";
-import { type ChangePasswordForm, changePasswordSchema, codeSchema } from "@/schemas/auth";
+import {
+  type ChangePasswordForm,
+  changePasswordSchema,
+  codeSchema,
+  setPasswordSchema,
+} from "@/schemas/auth";
+import { useAuth } from "@/stores/auth";
 
 export function AccountSettings() {
+  const user = useAuth((s) => s.user);
+  const account = useAccount();
   return (
-    <div className="space-y-10">
+    <div className="space-y-6">
+      <div className="flex items-center gap-3">
+        <Avatar userId={user?.id} size="md" />
+        <div className="min-w-0">
+          <h3 className="truncate font-semibold">{user?.display_name ?? user?.username}</h3>
+          <p className="truncate text-sm text-muted-foreground">@{user?.username}</p>
+        </div>
+      </div>
       <EmailStatus />
-      <ChangePassword />
+      {account.data && (
+        <details className="group border-y border-border py-5">
+          <summary className="flex cursor-pointer list-none items-center gap-3 text-[15px] font-semibold">
+            {account.data.has_password ? "Change password" : "Set a password"}
+            <ChevronDown className="ml-auto size-4 text-muted-foreground group-open:rotate-180" />
+          </summary>
+          <ChangePassword />
+        </details>
+      )}
       <Devices />
     </div>
   );
@@ -55,21 +80,34 @@ function EmailStatus() {
     <section className="space-y-4">
       <div>
         <h3 className="text-[15px] font-semibold">Email</h3>
-        <p className="text-sm text-muted-foreground">Used to log in and to reset your password.</p>
+        <p className="text-[13px] text-muted-foreground">
+          Use this address to sign in or reset your password.
+        </p>
       </div>
+      {account.isPending && <p className="text-sm text-muted-foreground">Loading account…</p>}
       <ErrorText error={account.error} />
       {a && (
-        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-white/[0.03] px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 rounded-xl bg-surface-1 px-4 py-3">
           <span className="min-w-0 truncate text-sm">{a.email ?? "No email"}</span>
-          {a.email_verified ? (
-            <span className="rounded-full bg-success/10 px-2 py-0.5 text-[11px] text-success">
-              Verified
+          {a.email &&
+            (a.email_verified ? (
+              <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-[11px] text-success">
+                Verified
+              </span>
+            ) : (
+              <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">
+                Not verified
+              </span>
+            ))}
+          {(a.providers ?? []).map((p) => (
+            <span
+              key={p}
+              className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] px-2 py-0.5 text-[11px] text-muted-foreground"
+            >
+              {p === "google" && <GoogleIcon className="size-3" />}
+              {providerLabel(p)} connected
             </span>
-          ) : (
-            <span className="rounded-full bg-warning/10 px-2 py-0.5 text-[11px] text-warning">
-              Not verified
-            </span>
-          )}
+          ))}
         </div>
       )}
       {a && !a.email_verified && a.email && (
@@ -77,11 +115,11 @@ function EmailStatus() {
           <p className="text-sm text-muted-foreground">
             {send.isSuccess
               ? "We sent a new code. It expires in 15 minutes."
-              : "We emailed you a 6-digit code when you signed up. Enter it here, or send a new one."}
+              : "Enter the 6-digit code from your email to verify this address."}
           </p>
           <form
             noValidate
-            className="flex gap-2"
+            className="flex flex-wrap gap-2"
             onSubmit={(e) => {
               e.preventDefault();
               submit();
@@ -112,10 +150,12 @@ function EmailStatus() {
 }
 
 function ChangePassword() {
+  const account = useAccount();
+  const hasPassword = account.data?.has_password ?? true;
   const change = useChangePassword();
   const [done, setDone] = useState(false);
   const form = useForm<ChangePasswordForm>({
-    resolver: zodResolver(changePasswordSchema),
+    resolver: zodResolver(hasPassword ? changePasswordSchema : setPasswordSchema),
     defaultValues: { current: "", next: "", confirm: "" },
   });
   const { errors } = form.formState;
@@ -144,53 +184,37 @@ function ChangePassword() {
       : change.error;
 
   return (
-    <section className="space-y-4">
+    <section className="mt-2 space-y-4">
       <div>
-        <h3 className="text-[15px] font-semibold">Password</h3>
         <p className="text-sm text-muted-foreground">
-          Changing it logs you out on every other device.
+          {hasPassword
+            ? "Changing it logs you out on every other device."
+            : "You log in with Google. Set a password to also log in with your email."}
         </p>
       </div>
       <form onSubmit={onSubmit} noValidate className="grid max-w-md gap-4">
-        <Field id="current-password" label="Current password" error={errors.current?.message}>
-          <PasswordInput
-            id="current-password"
-            autoComplete="current-password"
-            aria-invalid={!!errors.current}
-            aria-describedby={errors.current ? "current-password-error" : undefined}
-            {...form.register("current")}
-          />
-        </Field>
-        <Field id="new-password" label="New password" error={errors.next?.message}>
-          <PasswordInput
-            id="new-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.next}
-            aria-describedby={errors.next ? "new-password-error" : undefined}
-            {...form.register("next")}
-          />
-          <PasswordStrength password={next} />
-          {next && <PasswordRules password={next} />}
-        </Field>
-        <Field id="confirm-password" label="Confirm new password" error={errors.confirm?.message}>
-          <PasswordInput
-            id="confirm-password"
-            autoComplete="new-password"
-            aria-invalid={!!errors.confirm}
-            aria-describedby={errors.confirm ? "confirm-password-error" : undefined}
-            {...form.register("confirm")}
-          />
-        </Field>
+        {hasPassword && (
+          <Field id="current-password" label="Current password" error={errors.current?.message}>
+            <PasswordInput
+              id="current-password"
+              autoComplete="current-password"
+              aria-invalid={!!errors.current}
+              aria-describedby={errors.current ? "current-password-error" : undefined}
+              {...form.register("current")}
+            />
+          </Field>
+        )}
+        <NewPasswordFields register={form.register} errors={errors} next={next} />
         <ErrorText error={shownError} />
         {done && (
           <p role="status" className="text-sm text-success">
-            Password changed. Other devices were logged out.
+            Password saved. Other devices were logged out.
           </p>
         )}
         <div>
           <Button type="submit" disabled={change.isPending}>
             {change.isPending && <Loader2 className="size-4 animate-spin" />}
-            Change password
+            {hasPassword ? "Change password" : "Set password"}
           </Button>
         </div>
       </form>
@@ -215,7 +239,7 @@ function Devices() {
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h3 className="text-[15px] font-semibold">Devices</h3>
-          <p className="text-sm text-muted-foreground">Where you're logged in right now.</p>
+          <p className="text-sm text-muted-foreground">Manage where you’re signed in.</p>
         </div>
         {others > 0 && (
           <Button size="sm" variant="secondary" onClick={() => setConfirming(true)}>
@@ -226,7 +250,7 @@ function Devices() {
       {sessions.isPending && <p className="text-sm text-muted-foreground">Loading devices…</p>}
       <ErrorText error={sessions.error ?? revokeOthers.error} />
       {sessions.data && (
-        <ul className="divide-y divide-white/[0.04] rounded-xl bg-white/[0.03]">
+        <ul className="divide-y divide-white/[0.04] rounded-xl bg-surface-1">
           {sessions.data.map((s) => (
             <DeviceRow key={s.id} session={s} />
           ))}
@@ -236,7 +260,6 @@ function Devices() {
         open={confirming}
         title="Log out other devices?"
         confirmLabel="Log out"
-        danger
         onClose={() => setConfirming(false)}
         onConfirm={() => {
           setConfirming(false);
@@ -259,9 +282,9 @@ function DeviceRow({ session }: { session: DeviceSession }) {
       <Icon className="size-5 shrink-0 text-muted-foreground" aria-hidden />
       <div className="min-w-0 flex-1">
         <p className="flex items-center gap-2 truncate text-sm font-medium">
-          {session.name}
+          <span className="truncate">{session.name}</span>
           {session.current && (
-            <span className="rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-normal text-success">
+            <span className="shrink-0 rounded-full bg-success/10 px-2 py-0.5 text-[11px] font-normal text-success">
               This device
             </span>
           )}

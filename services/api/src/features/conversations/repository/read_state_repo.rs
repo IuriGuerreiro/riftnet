@@ -5,7 +5,7 @@ use async_trait::async_trait;
 
 use super::scylla_conversation_repo::ScyllaConversationRepo;
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::conversations::models::ConversationRecord;
 
 #[async_trait]
@@ -33,12 +33,8 @@ pub trait UnreadCounter: Send + Sync {
 impl ReadStateRepo for ScyllaConversationRepo {
     #[tracing::instrument(name = "db SELECT read_states", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "SELECT", db.collection.name = "read_states"))]
     async fn list_read(&self, user_id: i64) -> Result<HashMap<i64, i64>, RepoError> {
-        let rows = self
-            .session
-            .execute_unpaged(&self.list_read_states, (user_id,))
+        let rows = db::rows(&self.session, &self.list_read_states, (user_id,))
             .await
-            .context("list read states")?
-            .into_rows_result()
             .context("list read states")?;
         let mut out = HashMap::new();
         for row in rows
@@ -58,14 +54,14 @@ impl ReadStateRepo for ScyllaConversationRepo {
         conversation_id: i64,
         seq: i64,
     ) -> Result<(), RepoError> {
-        let inserted = self
-            .session
-            .execute_unpaged(&self.insert_read_state, (user_id, conversation_id, seq))
-            .await
-            .context("insert read state")?
-            .into_rows_result()
-            .context("insert read state")?;
-        if lwt_applied(&inserted).context("insert read state")? {
+        if db::apply(
+            &self.session,
+            &self.insert_read_state,
+            (user_id, conversation_id, seq),
+        )
+        .await
+        .context("insert read state")?
+        {
             return Ok(());
         }
         self.session

@@ -3,6 +3,7 @@ import { BrowserWindow, dialog, globalShortcut, screen } from "electron";
 import { loadNative } from "./native.mjs";
 
 export const REVOKE_EVENT = "share-play://revoked";
+const APPROVAL_TTL_MS = 30_000;
 const REVOKE_HOTKEY = "CommandOrControl+Shift+F12";
 
 function physicalRect(d) {
@@ -29,6 +30,9 @@ const sameRect = (a, b) =>
 export function sharePlayCommands(emitRevoked) {
   const native = loadNative();
   const supported = native?.sharePlaySupported() ?? false;
+  let running = false;
+  let session = 0;
+  let unarmedTimer;
 
   function hotkey(on) {
     if (!on) {
@@ -43,17 +47,26 @@ export function sharePlayCommands(emitRevoked) {
     if (!ok) throw new Error(`couldn't register ${REVOKE_HOTKEY}`);
   }
 
-  function release() {
-    native?.sharePlayRevoke();
-    hotkey(false);
-  }
-
-  if (supported)
+  // INVARIANT: the native worker hooks the system mouse, so it only runs from approval to release.
+  function start() {
+    if (running) return;
+    const current = session;
     native.sharePlayStart((err, why) => {
-      if (err) return;
-      hotkey(false);
+      if (err || current !== session) return;
+      release();
       emitRevoked(why);
     });
+    running = true;
+  }
+
+  function release() {
+    session++;
+    clearTimeout(unarmedTimer);
+    hotkey(false);
+    if (!running) return;
+    running = false;
+    native.sharePlayStop();
+  }
 
   function need() {
     if (!native || !supported) throw new Error("remote control isn't supported on this system");
@@ -88,23 +101,32 @@ export function sharePlayCommands(emitRevoked) {
         message: "Let someone control your mouse and keyboard?",
         detail: "Press Ctrl+Shift+F12 at any time to take control back.",
       };
+      const asked = session;
       const win = BrowserWindow.getFocusedWindow();
       const { response } = await (win
         ? dialog.showMessageBox(win, options)
         : dialog.showMessageBox(options));
       if (response !== 1) throw new Error("Share Play request denied");
+      if (asked !== session) throw new Error("Share Play request ended");
+      start();
+      clearTimeout(unarmedTimer);
+      unarmedTimer = setTimeout(release, APPROVAL_TTL_MS);
       n.sharePlayApprove(String(controllerId), String(requestId), monitor);
       return null;
     },
     share_play_arm: async ({ grantId, controllerId, requestId }) => {
       const n = need();
+      if (!running) throw new Error("Share Play request ended");
+      const current = session;
       try {
         hotkey(true);
         await n.sharePlayArm(String(grantId), String(controllerId), String(requestId));
       } catch (e) {
-        release();
+        if (current === session) release();
         throw e;
       }
+      if (current !== session) throw new Error("Share Play request ended");
+      clearTimeout(unarmedTimer);
       return null;
     },
     share_play_revoke: () => {
@@ -112,7 +134,7 @@ export function sharePlayCommands(emitRevoked) {
       return null;
     },
     share_play_input: ({ sender, grantId, lossy, event }) => {
-      if (!native || !supported) return null;
+      if (!running) return null;
       try {
         native.sharePlayInput(String(sender), String(grantId), Boolean(lossy), event);
       } catch (e) {
@@ -124,12 +146,5 @@ export function sharePlayCommands(emitRevoked) {
     },
   };
 
-  return {
-    commands,
-    release,
-    stop() {
-      hotkey(false);
-      native?.sharePlayStop();
-    },
-  };
+  return { commands, release };
 }

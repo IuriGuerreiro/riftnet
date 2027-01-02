@@ -16,8 +16,48 @@ pub const SEND_MESSAGE: Rule = Rule {
     max: 10,
     window: Duration::from_secs(10),
 };
+pub const CHANNEL_MESSAGE: Rule = Rule {
+    name: "channel_message",
+    max: 60,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_HISTORY: Rule = Rule {
+    name: "channel_history",
+    max: 120,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_CHANGE: Rule = Rule {
+    name: "channel_change",
+    max: 60,
+    window: Duration::from_secs(60),
+};
+pub const CHANNEL_REACTION: Rule = Rule {
+    name: "channel_reaction",
+    max: 10,
+    window: Duration::from_secs(10),
+};
+pub const CHANNEL_REACTORS: Rule = Rule {
+    name: "channel_reactors",
+    max: 120,
+    window: Duration::from_secs(60),
+};
 pub const GROUP_CHANGE: Rule = Rule {
     name: "group_change",
+    max: 20,
+    window: Duration::from_secs(60),
+};
+pub const P2P_SIGNAL: Rule = Rule {
+    name: "p2p_signal",
+    max: 30,
+    window: Duration::from_secs(60),
+};
+pub const CALL_WATCH: Rule = Rule {
+    name: "call_watch",
+    max: 90,
+    window: Duration::from_secs(60),
+};
+pub const CALL_BOT: Rule = Rule {
+    name: "call_bot",
     max: 20,
     window: Duration::from_secs(60),
 };

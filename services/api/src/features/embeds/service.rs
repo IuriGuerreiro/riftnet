@@ -5,15 +5,12 @@ use super::models::EmbedPreview;
 use super::source::PreviewSource;
 use crate::common::error::ApiError;
 
+#[derive(derive_more::Constructor)]
 pub struct EmbedService {
     source: Arc<dyn PreviewSource>,
 }
 
 impl EmbedService {
-    pub fn new(source: Arc<dyn PreviewSource>) -> Self {
-        Self { source }
-    }
-
     pub async fn preview(&self, url: &str) -> Result<EmbedPreview, ApiError> {
         let target = link::parse(url)
             .ok_or_else(|| ApiError::bad_request("unsupported_url", "link cannot be embedded"))?;

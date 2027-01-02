@@ -1,10 +1,19 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create, fromBinary, type MessageInitShape, toBinary } from "@bufbuild/protobuf";
 
-import { AuthenticateSchema, type Envelope, EnvelopeSchema } from "../gen/v1/envelope_pb";
+import { type Envelope, EnvelopeSchema } from "../gen/v1/envelope_pb";
 import type { User } from "../gen/v1/users_pb";
 import { platform } from "../platform";
 
+type Outgoing = NonNullable<MessageInitShape<typeof EnvelopeSchema>["payload"]>;
 type Payload = Envelope["payload"];
+export type RequestArgs<T = Outgoing> = T extends { case: infer K extends string; value: infer V }
+  ? [kind: K, value: V]
+  : never;
+
+export function createEnvelope(id: bigint, ...[kind, value]: RequestArgs) {
+  // INVARIANT: RequestArgs pairs each case with its fields before destructuring loses that link.
+  return create(EnvelopeSchema, { id, payload: { case: kind, value } as Outgoing });
+}
 
 export class WsError extends Error {
   constructor(
@@ -49,31 +58,24 @@ export class WsClient {
       );
     });
     const ws = new WsClient(socket);
-    const reply = await ws.request({
-      case: "authenticate",
-      value: create(AuthenticateSchema, { accessToken }),
-    });
-    if (reply.case !== "authOk") throw new WsError("bad_reply", "Unexpected server response");
-    return { ws, user: reply.value.user };
+    return { ws, user: await ws.authenticate(accessToken) };
   }
 
-  async reauthenticate(accessToken: string): Promise<void> {
-    const reply = await this.request({
-      case: "authenticate",
-      value: create(AuthenticateSchema, { accessToken }),
-    });
+  async authenticate(accessToken: string) {
+    const reply = await this.request("authenticate", { accessToken });
     if (reply.case !== "authOk") throw new WsError("bad_reply", "Unexpected server response");
+    return reply.value.user;
   }
 
-  request(payload: Payload): Promise<Payload> {
+  request(...args: RequestArgs): Promise<Payload> {
     const id = this.nextId++;
-    this.ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id, payload })));
+    this.ws.send(toBinary(EnvelopeSchema, createEnvelope(id, ...args)));
     return new Promise((resolve, reject) => this.pending.set(id, { resolve, reject }));
   }
 
-  notify(payload: Payload) {
+  notify(...args: RequestArgs) {
     if (this.ws.readyState !== WebSocket.OPEN) return;
-    this.ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id: 0n, payload })));
+    this.ws.send(toBinary(EnvelopeSchema, createEnvelope(0n, ...args)));
   }
 
   addPushListener(listener: (payload: Payload) => void): () => void {

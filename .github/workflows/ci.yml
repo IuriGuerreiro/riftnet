@@ -41,6 +41,11 @@ jobs:
           done
           docker compose -f infra/docker-compose.yml logs scylla | tail -50
           exit 1
+      - name: Postgres migration and SQL parameter binding tests
+        run: >-
+          cargo test -p api --lib -- --ignored
+          existing_servers_gain_roles_and_stay_open
+          server_names_round_trip_as_bound_sql_parameters
       - name: Integration tests
         run: cargo test -p api --test integration -- --ignored
       - name: Service logs on failure

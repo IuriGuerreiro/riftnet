@@ -1,8 +1,8 @@
 # Observability
 
-Logs, traces and metrics from every Rust service. Locally they go to
-**SigNoz** (runs outside this repo). Off by default: with no
-`OTEL_EXPORTER_OTLP_ENDPOINT`, services only log to stdout.
+## In plain terms
+
+Every Rust service (`api` and `media`) records structured logs, request traces, and Prometheus metrics so developers can see how fast requests run and debug errors without ever logging passwords or tokens. By default, services log to stdout and expose `/metrics`. Setting `OTEL_EXPORTER_OTLP_ENDPOINT` turns on OpenTelemetry export to SigNoz (or any OTLP collector).
 
 ## How it flows
 
@@ -174,6 +174,7 @@ and stops exporting.
 | `auth_refreshes_total`                 | counter   | `result`: ok, superseded, reused, revoked, expired, invalid, error |
 | `rate_limited_requests_total`          | counter   | `rule` (e.g. `login:ip`)                                           |
 | `ws_connections`                       | gauge     | —                                                                  |
+| `ws_kicked_total`                      | counter   | `reason` (e.g. `token_expired`, `too_many_sockets`)                |
 | `ws_requests_total`                    | counter   | —                                                                  |
 
 `reused` = an old refresh token came back late: likely theft, device revoked.

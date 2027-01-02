@@ -1,5 +1,6 @@
 import {
   Ban,
+  ExternalLink,
   Flag,
   MessageSquare,
   MoreHorizontal,
@@ -30,10 +31,12 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { useOpenPlace } from "@/features/shell/useOpen";
+import { readableNameColor } from "@/lib/color";
+import { linkLabel } from "@/schemas/profile";
 import { useConnection } from "@/stores/connection";
 import { useFriends } from "@/stores/friends";
 import { useProfileCard } from "@/stores/profileCard";
-import { nameOf, type Profile, useProfile } from "@/stores/profiles";
+import { nameOf, type Profile, statusOf, useProfile } from "@/stores/profiles";
 import { useIsBlocked, useSafety } from "@/stores/safety";
 
 import { ActivityLine } from "./ActivityLine";
@@ -53,10 +56,12 @@ export function ProfileCardHost() {
 function FloatingCard({
   userId,
   anchor,
+  nickname,
   onClose,
 }: {
   userId: string;
   anchor: { top: number; left: number; right: number; bottom: number };
+  nickname?: string;
   onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -100,15 +105,14 @@ function FloatingCard({
     const onScroll = (e: Event) => {
       if (!ref.current?.contains(e.target as Node)) onClose();
     };
-    document.addEventListener("mousedown", onDown);
-    document.addEventListener("keydown", onKey);
-    document.addEventListener("scroll", onScroll, true);
-    window.addEventListener("resize", onClose);
+    const listeners = new AbortController();
+    const { signal } = listeners;
+    document.addEventListener("mousedown", onDown, { signal });
+    document.addEventListener("keydown", onKey, { signal });
+    document.addEventListener("scroll", onScroll, { capture: true, signal });
+    window.addEventListener("resize", onClose, { signal });
     return () => {
-      document.removeEventListener("mousedown", onDown);
-      document.removeEventListener("keydown", onKey);
-      document.removeEventListener("scroll", onScroll, true);
-      window.removeEventListener("resize", onClose);
+      listeners.abort();
       if (opener?.isConnected && card?.contains(document.activeElement)) opener.focus();
     };
   }, [onClose]);
@@ -127,6 +131,7 @@ function FloatingCard({
       {profile ? (
         <ProfileCardBody
           profile={profile}
+          nickname={nickname}
           actions={<ProfileActions userId={userId} onDone={onClose} />}
         />
       ) : (
@@ -147,38 +152,53 @@ function FloatingCard({
 
 export function ProfileCardBody({
   profile,
+  nickname,
+  avatarPreview,
   bannerPreview,
   actions,
 }: {
   profile: Profile;
+  nickname?: string;
+  avatarPreview?: string;
   bannerPreview?: string | null;
   actions?: ReactNode;
 }) {
   const { data: bannerUrl } = useBannerUrl(profile.id, profile.bannerHash);
   const banner = bannerPreview ?? bannerUrl ?? null;
+  const status = statusOf(profile);
 
   return (
     <article className="overflow-hidden rounded-xl border border-border bg-popover shadow-2xl shadow-black/40">
       <div className="h-20" style={bannerStyle(banner, profile.accentColor)} />
       <div className="-mt-8 p-4 pt-0">
         <span className="relative inline-flex rounded-full ring-4 ring-popover [&>*:first-child]:size-16! [&>*:first-child]:text-2xl!">
-          <Avatar userId={profile.id} size="lg" />
+          {avatarPreview ? (
+            <img src={avatarPreview} alt="Avatar preview" className="rounded-full object-cover" />
+          ) : (
+            <Avatar userId={profile.id} size="lg" preview={profile} />
+          )}
           <StatusDot
             userId={profile.id}
             className="absolute right-0 bottom-0 size-4.5! border-[3px] border-popover"
           />
         </span>
-        <h3 className="mt-1.5 text-base leading-tight font-semibold break-words">
-          {nameOf(profile)}
+        <h3
+          className="mt-1.5 text-base leading-tight font-semibold break-words"
+          style={{ color: readableNameColor(profile.nameColor) }}
+        >
+          {nickname ?? nameOf(profile)}
         </h3>
+        {nickname && profile.displayName && nickname !== profile.displayName && (
+          <p className="text-[13px] break-words">{profile.displayName}</p>
+        )}
         <p className="text-xs text-muted-foreground">
           {profile.username && <span>@{profile.username}</span>}
           {profile.username && profile.pronouns && <span aria-hidden> · </span>}
           {profile.pronouns && <span>{profile.pronouns}</span>}
         </p>
-        {profile.customStatus && (
+        {status && (
           <p className="mt-2.5 inline-block max-w-full truncate rounded-md border border-white/[0.06] bg-surface-2 px-2 py-1 text-xs text-foreground/90">
-            {profile.customStatus}
+            {status}
           </p>
         )}
         {profile.bio && (
@@ -186,10 +206,33 @@ export function ProfileCardBody({
             {profile.bio}
           </p>
         )}
+        <ProfileLinks links={profile.links} />
         <ActivityLine userId={profile.id} className="mt-2" />
         {actions}
       </div>
     </article>
+  );
+}
+
+export function ProfileLinks({ links }: { links: string[] }) {
+  if (!links.length) return null;
+  return (
+    <ul aria-label="Links" className="mt-2.5 flex flex-wrap gap-1.5">
+      {links.map((link) => (
+        <li key={link} className="max-w-full">
+          <a
+            href={link}
+            target="_blank"
+            rel="noopener noreferrer nofollow"
+            title={link}
+            className="flex items-center gap-1 rounded-md bg-surface-2 px-2 py-1 text-xs text-muted-foreground hover:bg-surface-3 hover:text-foreground"
+          >
+            <ExternalLink className="size-3 shrink-0" aria-hidden />
+            <span className="truncate">{linkLabel(link)}</span>
+          </a>
+        </li>
+      ))}
+    </ul>
   );
 }
 
@@ -238,6 +281,7 @@ export function ProfileActions({
       )}
       {message && !blocked && (
         <Button
+          variant="default"
           size="sm"
           className="flex-1"
           disabled={!username}

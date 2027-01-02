@@ -3,8 +3,7 @@ use std::sync::Arc;
 
 use common::snowflake::Snowflake;
 
-use protocol::Message as _;
-use protocol::v1::{self, Envelope, envelope::Payload};
+use protocol::v1::{self, envelope::Payload};
 
 use super::models::{
     Conversation, ConversationRecord, Kind, MAX_GROUP_MEMBERS, MAX_GROUP_NAME_CHARS,
@@ -17,12 +16,14 @@ use crate::features::calls::service::CallService;
 use crate::features::safety::guard;
 use crate::features::safety::models::blocked_dm;
 use crate::features::safety::repository::BlockRepo;
-use crate::features::users::models::User;
 use crate::features::users::repository::UserRepo;
-use crate::features::users::service::normalize_username;
+use crate::features::users::service::find_user;
+use crate::notify;
 
 const MAX_NONCE_LEN: usize = 64;
 
+#[allow(clippy::too_many_arguments)]
+#[derive(derive_more::Constructor)]
 pub struct ConversationService {
     repo: Arc<dyn ConversationRepo>,
     reads: Arc<dyn ReadStateRepo>,
@@ -35,32 +36,9 @@ pub struct ConversationService {
 }
 
 impl ConversationService {
-    #[allow(clippy::too_many_arguments)]
-    pub fn new(
-        repo: Arc<dyn ConversationRepo>,
-        reads: Arc<dyn ReadStateRepo>,
-        unread: Arc<dyn UnreadCounter>,
-        users: Arc<dyn UserRepo>,
-        blocks: Arc<dyn BlockRepo>,
-        events: Arc<dyn EventBus>,
-        ids: Arc<Snowflake>,
-        calls: Arc<CallService>,
-    ) -> Self {
-        Self {
-            repo,
-            reads,
-            unread,
-            users,
-            blocks,
-            events,
-            ids,
-            calls,
-        }
-    }
-
     #[tracing::instrument(name = "conversations.open_dm", skip_all, fields(user.id = me))]
     pub async fn open_dm(&self, me: i64, username: &str) -> Result<Conversation, ApiError> {
-        let other = self.find_user(username).await?;
+        let other = find_user(&*self.users, username).await?;
 
         if other.id == me {
             return Err(ApiError::bad_request(
@@ -123,22 +101,13 @@ impl ConversationService {
             .unwrap_or(seq);
         let state = self.read_state(&conversation, stored).await?;
 
-        let push = Envelope {
-            id: 0,
-            payload: Some(Payload::ReadStateUpdated(v1::ReadStateUpdated {
-                conversation_id: conversation_id as u64,
-                last_read_seq: state.last_read_seq as u64,
-                unread_count: state.unread_count,
-            })),
-        };
+        let payload = Payload::ReadStateUpdated(v1::ReadStateUpdated {
+            conversation_id: conversation_id as u64,
+            last_read_seq: state.last_read_seq as u64,
+            unread_count: state.unread_count,
+        });
         // INVARIANT: only `me`. Sending this to other members would be a "seen" receipt.
-        if let Err(err) = self
-            .events
-            .publish_to_users(&[me], push.encode_to_vec().into())
-            .await
-        {
-            tracing::warn!(error = %err, "read state push failed");
-        }
+        notify!(self.events, &[me], payload, "read state push failed");
         Ok(state)
     }
 
@@ -175,7 +144,7 @@ impl ConversationService {
 
         let mut member_ids = vec![me];
         for username in usernames {
-            let user = self.find_user(username).await?;
+            let user = find_user(&*self.users, username).await?;
             if !member_ids.contains(&user.id) {
                 member_ids.push(user.id);
             }
@@ -223,7 +192,7 @@ impl ConversationService {
         username: &str,
     ) -> Result<Conversation, ApiError> {
         self.member_group(me, conversation_id).await?;
-        let new_user = self.find_user(username).await?;
+        let new_user = find_user(&*self.users, username).await?;
         self.check_can_add(me, new_user.id).await?;
 
         loop {
@@ -330,15 +299,6 @@ impl ConversationService {
         .await
     }
 
-    async fn find_user(&self, username: &str) -> Result<User, ApiError> {
-        let not_found = || ApiError::bad_request("user_not_found", "no user with that username");
-        let username = normalize_username(username).map_err(|_| not_found())?;
-        self.users
-            .find_by_username(&username)
-            .await?
-            .ok_or_else(not_found)
-    }
-
     async fn announce(
         &self,
         group: &ConversationRecord,
@@ -346,19 +306,10 @@ impl ConversationService {
     ) -> Result<Conversation, ApiError> {
         let conversation = self.with_members(vec![group.clone()]).await?.remove(0);
         if !notify.is_empty() {
-            let push = Envelope {
-                id: 0,
-                payload: Some(Payload::ConversationUpdated(v1::ConversationUpdated {
-                    conversation: Some((&conversation).into()),
-                })),
-            };
-            if let Err(err) = self
-                .events
-                .publish_to_users(notify, push.encode_to_vec().into())
-                .await
-            {
-                tracing::warn!(error = %err, "conversation push failed");
-            }
+            let payload = Payload::ConversationUpdated(v1::ConversationUpdated {
+                conversation: Some((&conversation).into()),
+            });
+            notify!(self.events, notify, payload, "conversation push failed");
         }
         Ok(conversation)
     }
@@ -402,7 +353,7 @@ impl ConversationService {
 }
 
 fn not_found() -> ApiError {
-    ApiError::bad_request("conversation_not_found", "conversation not found")
+    ApiError::conversation_not_found()
 }
 
 fn sort_newest_first(records: &mut [ConversationRecord]) {
@@ -429,87 +380,16 @@ mod tests {
     use std::sync::Mutex;
 
     use async_trait::async_trait;
-    use bytes::Bytes;
-    use chrono::Utc;
-    use futures::stream::BoxStream;
 
     use super::*;
     use crate::common::error::RepoError;
+    use crate::common::events::tests::FakeEvents;
+    use crate::features::conversations::tests::FakeConversations;
+    use crate::features::users::repository::tests::FakeUsers;
 
     const ANA: i64 = 1;
     const BOB: i64 = 2;
     const CAT: i64 = 3;
-
-    #[derive(Default)]
-    struct FakeRepo {
-        rows: Mutex<HashMap<i64, ConversationRecord>>,
-        nonces: Mutex<HashMap<(i64, String), i64>>,
-    }
-
-    #[async_trait]
-    impl ConversationRepo for FakeRepo {
-        async fn get_or_create_dm(
-            &self,
-            _: i64,
-            _: i64,
-            _: i64,
-        ) -> Result<ConversationRecord, RepoError> {
-            unimplemented!()
-        }
-        async fn list_for_user(&self, user: i64) -> Result<Vec<ConversationRecord>, RepoError> {
-            let rows = self.rows.lock().unwrap();
-            let mut out: Vec<_> = rows
-                .values()
-                .filter(|r| r.member_ids.contains(&user))
-                .cloned()
-                .collect();
-            out.sort_by_key(|r| std::cmp::Reverse(r.id));
-            Ok(out)
-        }
-        async fn get(&self, id: i64) -> Result<Option<ConversationRecord>, RepoError> {
-            Ok(self.rows.lock().unwrap().get(&id).cloned())
-        }
-        async fn next_seq(&self, _: i64) -> Result<i64, RepoError> {
-            unimplemented!()
-        }
-        async fn create_group(&self, group: &ConversationRecord) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().insert(group.id, group.clone());
-            Ok(())
-        }
-        async fn set_members(
-            &self,
-            id: i64,
-            expected: &[i64],
-            new_members: &[i64],
-        ) -> Result<bool, RepoError> {
-            let mut rows = self.rows.lock().unwrap();
-            let row = rows.get_mut(&id).unwrap();
-            if row.member_ids != expected {
-                return Ok(false);
-            }
-            row.member_ids = new_members.to_vec();
-            Ok(true)
-        }
-        async fn rename(&self, id: i64, name: &str) -> Result<(), RepoError> {
-            self.rows.lock().unwrap().get_mut(&id).unwrap().name = name.into();
-            Ok(())
-        }
-        async fn claim_group_nonce(
-            &self,
-            user: i64,
-            nonce: &str,
-            new_id: i64,
-        ) -> Result<(i64, bool), RepoError> {
-            let mut nonces = self.nonces.lock().unwrap();
-            match nonces.get(&(user, nonce.to_string())) {
-                Some(id) => Ok((*id, false)),
-                None => {
-                    nonces.insert((user, nonce.to_string()), new_id);
-                    Ok((new_id, true))
-                }
-            }
-        }
-    }
 
     #[derive(Default)]
     struct FakeReads(Mutex<HashMap<(i64, i64), i64>>);
@@ -548,51 +428,6 @@ mod tests {
         }
     }
 
-    struct FakeUsers;
-
-    #[async_trait]
-    impl UserRepo for FakeUsers {
-        async fn find_by_id(&self, id: i64) -> Result<Option<User>, RepoError> {
-            Ok(Some(user(id)))
-        }
-        async fn find_by_ids(&self, ids: &[i64]) -> Result<Vec<User>, RepoError> {
-            Ok(ids.iter().map(|id| user(*id)).collect())
-        }
-        async fn find_by_username(&self, name: &str) -> Result<Option<User>, RepoError> {
-            Ok([ANA, BOB, CAT]
-                .into_iter()
-                .map(user)
-                .find(|u| u.username.as_deref() == Some(name)))
-        }
-        async fn search_by_username_prefix(
-            &self,
-            _: &str,
-            _: &str,
-            _: i64,
-            _: i64,
-        ) -> Result<Vec<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_username(&self, _: i64, _: &str) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_profile(
-            &self,
-            _: i64,
-            _: crate::features::users::repository::ProfileUpdate<'_>,
-        ) -> Result<Option<User>, RepoError> {
-            unimplemented!()
-        }
-        async fn set_image(
-            &self,
-            _: i64,
-            _: crate::features::users::image::ProfileImage,
-            _: Option<&[u8]>,
-        ) -> Result<Option<(User, Option<Vec<u8>>)>, RepoError> {
-            unimplemented!()
-        }
-    }
-
     struct NoMedia;
 
     #[async_trait]
@@ -608,69 +443,32 @@ mod tests {
         }
     }
 
-    #[derive(Default)]
-    struct FakeEvents(Mutex<Vec<(i64, Envelope)>>);
-
-    #[async_trait]
-    impl EventBus for FakeEvents {
-        async fn publish_to_users(&self, ids: &[i64], payload: Bytes) -> anyhow::Result<()> {
-            let envelope = Envelope::decode(payload)?;
-            for id in ids {
-                self.0.lock().unwrap().push((*id, envelope.clone()));
-            }
-            Ok(())
-        }
-        async fn subscribe_user(&self, _: i64) -> anyhow::Result<BoxStream<'static, Bytes>> {
-            unimplemented!()
-        }
-    }
-
-    fn user(id: i64) -> User {
-        let name = match id {
-            ANA => "ana",
-            BOB => "bob",
-            _ => "cat",
-        };
-        User {
-            id,
-            username: Some(name.into()),
-            display_name: None,
-            bio: None,
-            custom_status: None,
-            avatar_hash: None,
-            banner_hash: None,
-            accent_color: None,
-            pronouns: None,
-            created_at: Utc::now(),
-        }
-    }
-
     struct Setup {
         service: ConversationService,
-        repo: Arc<FakeRepo>,
-        events: Arc<FakeEvents>,
+        repo: Arc<FakeConversations>,
+        events: Arc<FakeEvents<Payload>>,
         blocks: Arc<crate::features::safety::repository::MemoryBlockRepo>,
     }
 
     fn setup() -> Setup {
-        let repo = Arc::new(FakeRepo::default());
-        let events = Arc::new(FakeEvents::default());
+        let repo = Arc::new(FakeConversations::default());
+        let events = Arc::new(FakeEvents::new(Some));
         let blocks = Arc::new(crate::features::safety::repository::MemoryBlockRepo::default());
         let service = ConversationService::new(
             repo.clone(),
             Arc::new(FakeReads::default()),
             Arc::new(FakeCounter),
-            Arc::new(FakeUsers),
+            Arc::new(FakeUsers::new(&[(ANA, "ana"), (BOB, "bob"), (CAT, "cat")])),
             blocks.clone(),
             events.clone(),
             Arc::new(Snowflake::new(1)),
             Arc::new(crate::features::calls::service::CallService::new(
-                Arc::new(crate::features::calls::store::MemoryCallStore::default()),
                 repo.clone(),
                 blocks.clone(),
                 Arc::new(NoMedia),
                 events.clone(),
                 Arc::new(Snowflake::new(1)),
+                true,
             )),
         );
         Setup {
@@ -681,7 +479,7 @@ mod tests {
         }
     }
 
-    fn put(repo: &FakeRepo, id: i64, last_seq: i64, last_message_at: i64) {
+    fn put(repo: &FakeConversations, id: i64, last_seq: i64, last_message_at: i64) {
         repo.rows.lock().unwrap().insert(
             id,
             ConversationRecord {
@@ -758,7 +556,7 @@ mod tests {
         put(&t.repo, 10, 4, 1);
         t.service.mark_read(ANA, 10, 4).await.unwrap();
 
-        let pushes = t.events.0.lock().unwrap();
+        let pushes = t.events.sent.lock().unwrap();
         assert!(!pushes.is_empty());
         assert!(pushes.iter().all(|(to, _)| *to == ANA));
     }
@@ -778,7 +576,7 @@ mod tests {
             .create_group(ANA, "g", &names(), "n1")
             .await
             .unwrap();
-        let pushes_after_first = t.events.0.lock().unwrap().len();
+        let pushes_after_first = t.events.sent.lock().unwrap().len();
 
         let again = t
             .service
@@ -787,7 +585,7 @@ mod tests {
             .unwrap();
         assert_eq!(again.id, first.id);
         assert_eq!(t.repo.rows.lock().unwrap().len(), 1);
-        assert_eq!(t.events.0.lock().unwrap().len(), pushes_after_first);
+        assert_eq!(t.events.sent.lock().unwrap().len(), pushes_after_first);
 
         let other = t
             .service
@@ -839,8 +637,8 @@ mod tests {
             .create_group(ANA, "g", &names(), "")
             .await
             .unwrap();
-        for (_, env) in t.events.0.lock().unwrap().iter() {
-            if let Some(Payload::ConversationUpdated(u)) = &env.payload {
+        for (_, payload) in t.events.sent.lock().unwrap().iter() {
+            if let Payload::ConversationUpdated(u) = payload {
                 let c = u.conversation.as_ref().unwrap();
                 assert_eq!((c.unread_count, c.last_read_seq), (0, 0));
             }

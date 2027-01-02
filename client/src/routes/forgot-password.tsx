@@ -1,17 +1,14 @@
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Link, useNavigate, useSearch } from "@tanstack/react-router";
-import { CircleAlert } from "lucide-react";
 import { useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
 
-import { useForgotPassword, useLogin, useResetPassword } from "@/api/auth";
+import { useCredentials, useForgotPassword, useResetPassword } from "@/api/auth";
+import { AuthError } from "@/components/auth/AuthError";
 import { AuthShell } from "@/components/auth/AuthShell";
+import { EmailField, NewPasswordFields } from "@/components/auth/CredentialFields";
 import { Field } from "@/components/form/Field";
-import { PasswordInput } from "@/components/form/PasswordInput";
-import { PasswordRules } from "@/components/form/PasswordRules";
-import { PasswordStrength } from "@/components/form/PasswordStrength";
 import { SubmitButton } from "@/components/form/SubmitButton";
-import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Input } from "@/components/ui/input";
 import { type ForgotForm, forgotSchema, type ResetForm, resetSchema } from "@/schemas/auth";
 import { readWorkspaceSearch } from "@/schemas/workspace";
@@ -44,21 +41,6 @@ export function ForgotPasswordPage() {
   );
 }
 
-function Failure({ error }: { error: unknown }) {
-  if (!error) return null;
-  return (
-    <Alert
-      variant="destructive"
-      className="animate-in fade-in border-destructive/30 bg-destructive/10"
-    >
-      <CircleAlert />
-      <AlertDescription>
-        {error instanceof Error ? error.message : "Something went wrong."}
-      </AlertDescription>
-    </Alert>
-  );
-}
-
 function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   const forgot = useForgotPassword();
   const form = useForm<ForgotForm>({
@@ -71,20 +53,8 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
   );
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5">
-      <Failure error={forgot.error} />
-      <Field id="email" label="Email" error={errors.email?.message}>
-        <Input
-          id="email"
-          type="email"
-          autoComplete="email"
-          autoFocus
-          placeholder="you@example.com"
-          aria-invalid={!!errors.email}
-          aria-describedby={errors.email ? "email-error" : undefined}
-          className="h-11"
-          {...form.register("email")}
-        />
-      </Field>
+      <AuthError error={forgot.error} />
+      <EmailField register={form.register} error={errors.email} />
       <SubmitButton pending={forgot.isPending}>
         {forgot.isPending ? "Sending code" : "Send code"}
       </SubmitButton>
@@ -94,7 +64,7 @@ function EmailStep({ onSent }: { onSent: (email: string) => void }) {
 
 function ResetStep({ email, onRestart }: { email: string; onRestart: () => void }) {
   const reset = useResetPassword();
-  const login = useLogin();
+  const login = useCredentials("login");
   const navigate = useNavigate();
   const { invite } = useSearch({ from: "__root__", select: readWorkspaceSearch });
   const form = useForm<ResetForm>({
@@ -122,7 +92,7 @@ function ResetStep({ email, onRestart }: { email: string; onRestart: () => void 
 
   return (
     <form onSubmit={onSubmit} noValidate className="grid gap-5">
-      <Failure error={reset.error ?? login.error} />
+      <AuthError error={reset.error ?? login.error} />
       <Field
         id="code"
         label="Code"
@@ -150,26 +120,7 @@ function ResetStep({ email, onRestart }: { email: string; onRestart: () => void 
           {...form.register("code")}
         />
       </Field>
-      <Field id="new-password" label="New password" error={errors.next?.message}>
-        <PasswordInput
-          id="new-password"
-          autoComplete="new-password"
-          aria-invalid={!!errors.next}
-          aria-describedby={errors.next ? "new-password-error" : undefined}
-          {...form.register("next")}
-        />
-        <PasswordStrength password={next} />
-        {next && <PasswordRules password={next} />}
-      </Field>
-      <Field id="confirm-password" label="Confirm new password" error={errors.confirm?.message}>
-        <PasswordInput
-          id="confirm-password"
-          autoComplete="new-password"
-          aria-invalid={!!errors.confirm}
-          aria-describedby={errors.confirm ? "confirm-password-error" : undefined}
-          {...form.register("confirm")}
-        />
-      </Field>
+      <NewPasswordFields register={form.register} errors={errors} next={next} />
       <SubmitButton pending={reset.isPending || login.isPending}>
         {reset.isPending || login.isPending ? "Resetting" : "Reset password and log in"}
       </SubmitButton>

@@ -3,7 +3,7 @@ import { useState } from "react";
 import { cn } from "@/lib/utils";
 
 import { emojiKey, useEmojiIndex } from "./data";
-import { emojiUrl, useEmojiSet } from "./sets";
+import { emojiSet, emojiUrl } from "./sets";
 
 export function Emoji({
   emoji,
@@ -16,20 +16,19 @@ export function Emoji({
   className?: string;
   onUnavailable?: () => void;
 }) {
-  const set = useEmojiSet();
   const index = useEmojiIndex();
   const [failed, setFailed] = useState<string[]>([]);
   const entry = index?.byKey.get(emojiKey(emoji));
   const candidates = entry
     ? [
-        emojiUrl(set, entry.unicode, entry.hexcode),
+        emojiUrl(emojiSet, entry.unicode, entry.hexcode),
         emojiUrl("twemoji", entry.unicode, entry.hexcode),
       ]
     : [];
   const src = candidates.find((u): u is string => u !== null && !failed.includes(u));
   const title = entry?.shortcodes[0] ? `:${entry.shortcodes[0]}:` : entry?.label;
 
-  if (set === "native" || !src) {
+  if (emojiSet === "native" || !src) {
     return (
       <span
         role="img"

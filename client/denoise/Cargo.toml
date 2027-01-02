@@ -1,0 +1,26 @@
+[package]
+publish = false
+name = "riftnet-denoise"
+description = "DeepFilterNet 3 noise suppression compiled to WebAssembly for the voice AudioWorklet."
+version = "0.0.1"
+edition = "2024"
+license = "AGPL-3.0-only"
+
+# Built only for wasm32 by build.mjs, so it stays out of the main workspace.
+[workspace]
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+deep_filter = { git = "https://github.com/Rikorose/DeepFilterNet", rev = "7b14b895fe7fc42cab72b4a4c1e49c982bd6404b", default-features = false, features = ["tract", "default-model"] }
+ndarray = "0.15"
+# Only hash-map seeds need randomness here; "custom" avoids pulling in JS glue.
+getrandom = { version = "0.2", features = ["custom"] }
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

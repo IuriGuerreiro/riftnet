@@ -4,11 +4,14 @@ import { useNameFor } from "../features/session/useRealtime";
 import { myId, useCalls } from "../stores/calls";
 import { isParticipantMuted, participantVolume, useAudioSettings } from "./audioPreferences";
 import { VolumeControl } from "./AudioSettings";
+import { PeerTrustToggle } from "./PeerToPeer";
+import { VoiceEqControls } from "./VoiceEqControls";
 
 export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () => void }) {
   const prefs = useAudioSettings();
   const { deafened, speaking, toggleDeafen } = useCalls();
   const localUser = myId();
+  const bots = useCalls((s) => s.current?.bots);
   const nameFor = useNameFor();
   return (
     <Modal open title="Call mixer" onClose={onClose}>
@@ -31,8 +34,11 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
           checked={prefs.normalizeVoices}
           onChange={(event) => prefs.update({ normalizeVoices: event.currentTarget.checked })}
         />
-        Balance voice loudness
+        Automatic volume balancing
       </label>
+      <p className="text-xs text-muted-foreground">
+        Evens out quiet and loud speakers. Your volume and mute settings still apply.
+      </p>
       <label className="flex items-center gap-2 text-sm">
         <input
           type="checkbox"
@@ -69,6 +75,10 @@ export function CallMixer({ people, onClose }: { people: bigint[]; onClose: () =
                   Reset volume
                 </Button>
               </div>
+              <VoiceEqControls userId={id} name={nameFor(id)} />
+              {!bots?.some((b) => b.userId === id) && (
+                <PeerTrustToggle friend={id} name={nameFor(id)} />
+              )}
             </section>
           );
         })}

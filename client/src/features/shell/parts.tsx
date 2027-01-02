@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 export function SectionLabel({ children, action }: { children: ReactNode; action?: ReactNode }) {
@@ -20,28 +21,14 @@ export function CountPill({ count }: { count: number }) {
 }
 
 export function IconToggle({
-  label,
   on = false,
   danger = false,
-  disabled = false,
-  onClick,
-  children,
-}: {
-  label: string;
-  on?: boolean;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-  children: ReactNode;
-}) {
+  ...props
+}: IconButtonProps & { on?: boolean; danger?: boolean }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
+    <IconButton
+      {...props}
       aria-pressed={on}
-      title={label}
-      disabled={disabled}
-      onClick={onClick}
       className={cn(
         "grid size-7 shrink-0 place-items-center rounded-md transition-colors disabled:opacity-40",
         danger && on
@@ -50,8 +37,6 @@ export function IconToggle({
             ? "bg-brand/15 text-brand-text"
             : "text-muted-foreground hover:bg-white/[0.06] hover:text-foreground",
       )}
-    >
-      {children}
-    </button>
+    />
   );
 }

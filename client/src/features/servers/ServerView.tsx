@@ -1,20 +1,37 @@
-import { useInfiniteQuery, useMutation, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useNavigate, useSearch } from "@tanstack/react-router";
-import { Ban, Hash, Users } from "lucide-react";
+import { Ban, EllipsisVertical, Hash, Lock, UserMinus, Users } from "lucide-react";
 import { type ReactNode, useCallback, useEffect, useState } from "react";
 
 import { Button, ErrorText } from "@/components/form";
+import { IconButton } from "@/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 
 import { forgetServer, isServerUnavailable } from "../../api/server-access";
-import { joinServer, listServerMembers } from "../../api/servers";
+import { useServerRoles } from "../../api/server-roles";
+import {
+  channelCanPost,
+  channelIsPrivate,
+  joinServer,
+  type ServerMember,
+  type ServerSummary,
+  useServerMembers,
+} from "../../api/servers";
 import { readWorkspaceSearch } from "../../schemas/workspace";
 import { useAuth } from "../../stores/auth";
 import { useUi } from "../../stores/ui";
 import { PeoplePanel } from "../people/PeoplePanel";
 import { ChannelChat } from "./ChannelChat";
-import { BanMemberDialog } from "./ServerDialogs";
-import { type ServerSummary, useMyServers, useServerChannels } from "./useMyServers";
+import { can, heldRoles, memberColor, memberLook, outranks } from "./permissions";
+import { RemoveMemberDialog } from "./ServerDialogs";
+import { sidebarPrefs } from "./sidebarPrefs";
+import { useMyServers, useServerChannels } from "./useMyServers";
 
 export function ServerPanel() {
   const { server, invite } = useSearch({ from: "__root__", select: readWorkspaceSearch });
@@ -42,7 +59,7 @@ function JoinInvite({ token }: { token: string }) {
       queryClient.setQueryData<ServerSummary[]>(["servers", userId], (current) =>
         current?.some((item) => item.id === server.id)
           ? current
-          : [...(current ?? []), { ...server, is_owner: false }],
+          : [...(current ?? []), { ...server, is_owner: false, permissions: [], rank: 0 }],
       );
       void queryClient.invalidateQueries({ queryKey: ["servers", userId] });
       queryClient.setQueryData(["server-access", userId, server.id], true);
@@ -55,12 +72,12 @@ function JoinInvite({ token }: { token: string }) {
       <p className="text-sm text-fg-muted">Join to start chatting in its channels.</p>
       <ErrorText error={join.error} />
       <div className="flex flex-col gap-2">
-        <Button block disabled={join.isPending} onClick={() => join.mutate()}>
+        <Button className="w-full" disabled={join.isPending} onClick={() => join.mutate()}>
           {join.isPending ? "Joining…" : "Accept invite"}
         </Button>
         <Button
           variant="ghost"
-          block
+          className="w-full"
           disabled={join.isPending}
           onClick={() => void navigate({ search: {}, replace: true })}
         >
@@ -85,6 +102,19 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
     () => forgetServer(queryClient, userId, serverId),
     [queryClient, userId, serverId],
   );
+  const selectedId = selected?.id;
+  useEffect(() => {
+    if (selectedId && channels.isSuccess && !channels.isFetching)
+      sidebarPrefs(userId, serverId).remember(selectedId);
+  }, [userId, serverId, selectedId, channels.isSuccess, channels.isFetching]);
+  const lostChannel =
+    channel !== undefined && channel !== selectedId && channels.isSuccess && !channels.isFetching;
+  useEffect(() => {
+    if (lostChannel)
+      void navigate({ search: { server: serverId, channel: selectedId }, replace: true });
+  }, [lostChannel, selectedId, serverId, navigate]);
+  const { refetch: refetchChannels } = channels;
+  const refreshChannels = useCallback(() => void refetchChannels(), [refetchChannels]);
   const unavailable = !access.data || isServerUnavailable(channels.error);
   useEffect(() => {
     if (isServerUnavailable(channels.error)) loseAccess();
@@ -96,7 +126,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
         <p role="status" className="text-fg">
           This server is no longer available.
         </p>
-        <Button block onClick={() => void navigate({ search: {}, replace: true })}>
+        <Button className="w-full" onClick={() => void navigate({ search: {}, replace: true })}>
           Back to direct messages
         </Button>
       </CenteredCard>
@@ -108,7 +138,11 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-14 shrink-0 items-center gap-3 border-b border-border px-4">
           <span className="grid size-7 shrink-0 place-items-center rounded-[30%] bg-surface-2 ring-1 ring-white/[0.06] ring-inset">
-            <Hash className="size-4" />
+            {channelIsPrivate(selected, serverId) ? (
+              <Lock aria-label="Private channel" className="size-4" />
+            ) : (
+              <Hash className="size-4" />
+            )}
           </span>
           <div className="min-w-0 flex-1">
             <h1 className="truncate text-[15px] leading-tight font-semibold">
@@ -116,10 +150,8 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             </h1>
             {server && <p className="truncate text-xs text-muted-foreground">{server.name}</p>}
           </div>
-          <button
-            type="button"
-            aria-label={membersOpen ? "Hide members" : "Show members"}
-            title={membersOpen ? "Hide members" : "Show members"}
+          <IconButton
+            label={membersOpen ? "Hide members" : "Show members"}
             aria-pressed={membersOpen}
             onClick={toggleMembers}
             className={cn(
@@ -130,7 +162,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             )}
           >
             <Users className="size-[18px]" />
-          </button>
+          </IconButton>
         </header>
         {selected && !channels.isError ? (
           <ChannelChat
@@ -138,7 +170,9 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
             channelId={selected.id}
             serverId={serverId}
             name={selected.name}
+            canPost={channelCanPost(selected)}
             onUnavailable={loseAccess}
+            onChannelUnavailable={refreshChannels}
           />
         ) : (
           <div className="m-auto p-4 text-center text-sm text-fg-subtle">
@@ -153,11 +187,7 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
         )}
       </div>
       {membersOpen && channels.isSuccess && (
-        <ServerMemberList
-          serverId={serverId}
-          isOwner={server?.is_owner ?? false}
-          onUnavailable={loseAccess}
-        />
+        <ServerMemberList serverId={serverId} server={server} onUnavailable={loseAccess} />
       )}
     </section>
   );
@@ -165,26 +195,19 @@ function ServerWorkspace({ serverId }: { serverId: string }) {
 
 function ServerMemberList({
   serverId,
-  isOwner,
+  server,
   onUnavailable,
 }: {
   serverId: string;
-  isOwner: boolean;
+  server: ServerSummary | undefined;
   onUnavailable: () => void;
 }) {
-  const userId = useAuth((state) => state.user?.id);
-  const [banning, setBanning] = useState<{ id: string; name: string } | null>(null);
-  const members = useInfiniteQuery({
-    queryKey: ["server-members", userId, serverId],
-    queryFn: ({ pageParam }) => listServerMembers(serverId, pageParam),
-    initialPageParam: "0",
-    getNextPageParam: (page) => page.next_after_id ?? undefined,
-    retry: false,
-  });
+  const [removing, setRemoving] = useState<{ member: ServerMember; action: "kick" | "ban" }>();
+  const roles = useServerRoles(serverId).data;
+  const members = useServerMembers(serverId, "members");
   useEffect(() => {
     if (isServerUnavailable(members.error)) onUnavailable();
   }, [members.error, onUnavailable]);
-  const list = members.data?.pages.flatMap((page) => page.members) ?? [];
 
   if (members.isPending || members.isError)
     return (
@@ -211,20 +234,53 @@ function ServerMemberList({
   return (
     <>
       <PeoplePanel
-        people={list.map((m) => ({ id: m.id, name: m.name, owner: m.is_owner }))}
-        rowExtra={(p) =>
-          isOwner && !p.owner ? (
-            <button
-              type="button"
-              aria-label={`Ban ${p.name}`}
-              title="Ban"
-              onClick={() => setBanning({ id: p.id, name: p.name })}
-              className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/person:opacity-100 hover:bg-destructive/15 hover:text-destructive focus-visible:opacity-100"
-            >
-              <Ban className="size-3.5" />
-            </button>
-          ) : null
-        }
+        people={members.data.map((m) => ({
+          id: m.id,
+          name: m.name,
+          owner: m.is_owner,
+          role: m.is_owner
+            ? { name: "Owner", position: Number.MAX_SAFE_INTEGER }
+            : (heldRoles(m, roles ?? [])[0] ?? { name: "Members", position: 0 }),
+          color: memberColor(m, roles ?? []),
+          ...memberLook(m),
+        }))}
+        rowExtra={(p) => {
+          const member = members.data.find((m) => m.id === p.id);
+          if (!member || !outranks(server, member, roles)) return null;
+          const kick = can(server, "kick");
+          const ban = can(server, "ban");
+          if (!kick && !ban) return null;
+          return (
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <IconButton
+                  label={`Manage ${p.name}`}
+                  className="grid size-7 shrink-0 place-items-center rounded-md text-muted-foreground opacity-0 group-hover/person:opacity-100 hover:text-foreground focus-visible:opacity-100 data-[state=open]:opacity-100"
+                >
+                  <EllipsisVertical className="size-3.5" />
+                </IconButton>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                {kick && (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setRemoving({ member, action: "kick" })}
+                  >
+                    <UserMinus /> Kick
+                  </DropdownMenuItem>
+                )}
+                {ban && (
+                  <DropdownMenuItem
+                    variant="destructive"
+                    onSelect={() => setRemoving({ member, action: "ban" })}
+                  >
+                    <Ban /> Ban
+                  </DropdownMenuItem>
+                )}
+              </DropdownMenuContent>
+            </DropdownMenu>
+          );
+        }}
         footer={
           members.hasNextPage && (
             <button
@@ -238,12 +294,11 @@ function ServerMemberList({
           )
         }
       />
-      {banning && (
-        <BanMemberDialog
+      {removing && (
+        <RemoveMemberDialog
           serverId={serverId}
-          member={banning}
-          onUnavailable={onUnavailable}
-          onClose={() => setBanning(null)}
+          {...removing}
+          onClose={() => setRemoving(undefined)}
         />
       )}
     </>

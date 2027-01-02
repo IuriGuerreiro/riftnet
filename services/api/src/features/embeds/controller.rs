@@ -1,5 +1,3 @@
-use std::time::Duration;
-
 use axum::Json;
 use axum::extract::{Query, State};
 use serde::Deserialize;
@@ -18,10 +16,8 @@ pub async fn preview(
     State(state): State<AppState>,
     Query(query): Query<PreviewQuery>,
 ) -> Result<Json<EmbedPreview>, ApiError> {
-    state.limiter.check(
-        &format!("embed_preview:user:{}", auth.user_id),
-        120,
-        Duration::from_secs(60),
-    )?;
+    state
+        .limiter
+        .per_minute("embed_preview:user", auth.user_id, 120)?;
     Ok(Json(state.embeds.preview(&query.url).await?))
 }

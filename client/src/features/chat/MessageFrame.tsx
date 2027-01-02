@@ -2,13 +2,21 @@ import { type ComponentProps, type ReactNode } from "react";
 
 import { Avatar } from "@/components/Avatar";
 import { ProfileTrigger } from "@/features/profile/ProfileTrigger";
+import { readableNameColor } from "@/lib/color";
 import { formatClock, formatStamp } from "@/lib/time";
 import { cn } from "@/lib/utils";
+import { useProfile } from "@/stores/profiles";
+
+export interface MemberLook {
+  nickname?: string;
+  nameColor?: string;
+}
 
 export function MessageFrame({
   head,
   authorId,
   authorName,
+  member,
   time,
   quote,
   badge,
@@ -20,12 +28,15 @@ export function MessageFrame({
   head: boolean;
   authorId: bigint;
   authorName: string;
+  member?: MemberLook;
   time: Date;
   quote?: ReactNode;
   badge?: ReactNode;
   active?: boolean;
   children: ReactNode;
 } & ComponentProps<"div">) {
+  const profile = useProfile(authorId);
+  const nameColor = profile ? profile.nameColor : member?.nameColor;
   return (
     <div
       {...props}
@@ -43,6 +54,7 @@ export function MessageFrame({
             <ProfileTrigger
               userId={authorId}
               label={authorName}
+              nickname={member?.nickname}
               className="mt-0.5 block rounded-full"
             >
               <Avatar userId={authorId} size="md" />
@@ -62,6 +74,8 @@ export function MessageFrame({
             <div className="flex items-baseline gap-2">
               <ProfileTrigger
                 userId={authorId}
+                nickname={member?.nickname}
+                style={{ color: readableNameColor(nameColor) }}
                 className="text-[15px] font-semibold text-foreground hover:underline"
               >
                 {authorName}
@@ -89,6 +103,14 @@ export function MessageText({ className, children }: { className?: string; child
     >
       {children}
     </div>
+  );
+}
+
+export function BotBadge() {
+  return (
+    <span className="rounded bg-brand/15 px-1 text-[10px] font-semibold text-brand uppercase">
+      Bot
+    </span>
   );
 }
 

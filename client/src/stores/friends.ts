@@ -4,6 +4,7 @@ import { http } from "../api/http";
 import type { Friend, FriendsList, FriendState as JsonFriendState } from "../api/types";
 import type { WsClient } from "../api/ws";
 import { FriendState, type FriendUpdated } from "../gen/v1/friends_pb";
+import { withRequestError } from "./request";
 
 interface FriendsStore {
   list: FriendsList;
@@ -51,14 +52,13 @@ export const useFriends = create<FriendsStore>()((set, get) => {
     upsert(user.id, state ? { user, state, since: new Date().toISOString() } : null);
   }
 
-  async function run<T>(action: () => Promise<T>): Promise<T | undefined> {
-    try {
-      const result = await action();
-      set({ error: null });
-      return result;
-    } catch (e) {
-      set({ error: (e as Error).message });
-    }
+  const run = withRequestError(set);
+
+  async function remove(userId: string, path: string) {
+    await run(async () => {
+      await http<undefined>(path, { method: "DELETE" });
+      upsert(userId, null);
+    });
   }
 
   return {
@@ -89,18 +89,7 @@ export const useFriends = create<FriendsStore>()((set, get) => {
       if (entry) upsert(userId, entry);
     },
 
-    deleteRequest: async (userId) => {
-      const done = await run(() =>
-        http<undefined>(`/friends/requests/${userId}`, { method: "DELETE" }).then(() => true),
-      );
-      if (done) upsert(userId, null);
-    },
-
-    removeFriend: async (userId) => {
-      const done = await run(() =>
-        http<undefined>(`/friends/${userId}`, { method: "DELETE" }).then(() => true),
-      );
-      if (done) upsert(userId, null);
-    },
+    deleteRequest: (userId) => remove(userId, `/friends/requests/${userId}`),
+    removeFriend: (userId) => remove(userId, `/friends/${userId}`),
   };
 });

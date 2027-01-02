@@ -1,15 +1,10 @@
-import { create, fromBinary, toBinary } from "@bufbuild/protobuf";
+import { create } from "@bufbuild/protobuf";
 
 import {
   ListConversationsSchema,
   OpenDmSchema,
 } from "../../../client/src/gen/v1/conversations_pb.ts";
-import {
-  AuthenticateSchema,
-  type Envelope,
-  EnvelopeSchema,
-  PingSchema,
-} from "../../../client/src/gen/v1/envelope_pb.ts";
+import { type Envelope, PingSchema } from "../../../client/src/gen/v1/envelope_pb.ts";
 import {
   AddReactionSchema,
   DeleteMessageSchema,
@@ -19,46 +14,32 @@ import {
   SendMessageSchema,
   SyncSchema,
 } from "../../../client/src/gen/v1/messages_pb.ts";
-
-const HTTP = process.env.API_HTTP ?? "http://127.0.0.1:7100";
-const WS = HTTP.replace(/^http/, "ws") + "/ws";
-let failed = 0;
-const check = (name: string, ok: boolean, extra = "") => {
-  console.log(`${ok ? "✓" : "✗"} ${name}${extra ? ` (${extra})` : ""}`);
-  if (!ok) failed++;
-};
-
-async function listen(token: string, wsUrl = WS) {
-  const ws = new WebSocket(wsUrl);
-  ws.binaryType = "arraybuffer";
-  const pushes: Envelope[] = [];
-  await new Promise<void>((res) => {
-    ws.onopen = () =>
-      ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id: 1n, payload: auth(token) })));
-    ws.onmessage = (ev) => {
-      const env = fromBinary(EnvelopeSchema, new Uint8Array(ev.data as ArrayBuffer));
-      if (env.payload.case === "authOk") res();
-      else if (env.id === 0n) pushes.push(env);
-    };
-  });
-  return { pushes, stop: () => ws.close() };
-}
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+import {
+  auth,
+  check,
+  connect,
+  decode,
+  finish,
+  newUser,
+  openSocket,
+  send as sendFrame,
+  sleep,
+  WS,
+  wsUrl,
+} from "./client.ts";
 
 function talk(
   payloads: Envelope["payload"][],
   want: number,
 ): Promise<{ replies: Envelope[]; closeCode?: number }> {
   return new Promise((resolve) => {
-    const ws = new WebSocket(WS);
-    ws.binaryType = "arraybuffer";
+    const ws = openSocket();
     const replies: Envelope[] = [];
     ws.onopen = () => {
-      for (const [i, payload] of payloads.entries())
-        ws.send(toBinary(EnvelopeSchema, create(EnvelopeSchema, { id: BigInt(i + 1), payload })));
+      for (const [i, payload] of payloads.entries()) sendFrame(ws, BigInt(i + 1), payload);
     };
     ws.onmessage = (ev) => {
-      const env = fromBinary(EnvelopeSchema, new Uint8Array(ev.data as ArrayBuffer));
+      const env = decode(ev);
       if (env.id === 0n && env.payload.case !== "error") return;
       replies.push(env);
       if (replies.length >= want) {
@@ -70,35 +51,10 @@ function talk(
   });
 }
 
-async function newUser(prefix: string) {
-  const tag = `${prefix}${Date.now().toString(36)}${Math.floor(Math.random() * 1e4)}`;
-  const res = await fetch(`${HTTP}/auth/register`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      email: `${tag}@test.local`,
-      password: "Password1!",
-      device: { name: "smoke", platform: "web" },
-    }),
-  });
-  const { access_token } = (await res.json()) as { access_token: string };
-  const named = await fetch(`${HTTP}/me/username`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json", Authorization: `Bearer ${access_token}` },
-    body: JSON.stringify({ username: tag }),
-  });
-  check(`register + username ${tag}`, res.ok && named.ok);
-  return { token: access_token, username: tag };
-}
-
 const alice = await newUser("alice");
 const bob = await newUser("bob");
 const access_token = alice.token;
 
-const auth = (accessToken: string) => ({
-  case: "authenticate" as const,
-  value: create(AuthenticateSchema, { accessToken }),
-});
 const ping = { case: "ping" as const, value: create(PingSchema) };
 
 let r = await talk([auth(access_token), ping], 2);
@@ -272,10 +228,10 @@ check("no nonce → bad_nonce", errCode(r.replies[3]) === "bad_nonce");
 
 const created = (e: Envelope) =>
   e.payload.case === "messageCreated" ? e.payload.value.message : undefined;
-const WS2 = process.env.API_HTTP_2 ? process.env.API_HTTP_2.replace(/^http/, "ws") + "/ws" : WS;
-const bobLive = await listen(bob.token, WS2);
-const alicePhone = await listen(alice.token);
-const carolLive = await listen(carol.token);
+const WS2 = process.env.API_HTTP_2 ? wsUrl(process.env.API_HTTP_2) : WS;
+const bobLive = await connect(bob.token, WS2);
+const alicePhone = await connect(alice.token);
+const carolLive = await connect(carol.token);
 r = await talk([auth(alice.token), send(dm, "live?", "live-1")], 2);
 await sleep(300);
 const sent = ack(r.replies[1])?.message;
@@ -328,7 +284,7 @@ const deleteMsg = (conversationId: bigint, messageId: bigint) => ({
 const first = s0?.messages[0],
   bobs = s0?.messages[2];
 if (!first || !bobs) throw new Error("sync gave too few messages");
-const bobLive2 = await listen(bob.token);
+const bobLive2 = await connect(bob.token);
 r = await talk(
   [
     auth(alice.token),
@@ -397,7 +353,7 @@ const react = (conversationId: bigint, messageId: bigint, emoji: string, add = t
         case: "removeReaction" as const,
         value: create(RemoveReactionSchema, { conversationId, messageId, emoji }),
       };
-const bobLive3 = await listen(bob.token);
+const bobLive3 = await connect(bob.token);
 r = await talk([auth(alice.token), react(dm, first.id, "👍"), react(dm, first.id, "👍")], 3);
 const ra = r.replies[1]?.payload,
   rb = r.replies[2]?.payload;
@@ -426,4 +382,4 @@ check(
     true && sr.lastSeq === 17n,
 );
 
-process.exit(failed ? 1 : 0);
+finish();

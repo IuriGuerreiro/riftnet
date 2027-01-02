@@ -2,23 +2,20 @@
 
 ## Name
 
-**Riftnet** (`riftnet.app`) is the public brand. **Adept** remains the internal codename.
-
-The Adept codename means someone skilled at their craft. Built for gamers, game coaches, and squads who want fast comms and 60fps screen sharing without a bloated client.
+- **Riftnet** (`riftnet.app`) is the product name used across the web app, desktop app, website, and documentation.
+- Production Docker Compose stacks retain the historical `discord2-prod` and `discord2-media` project names so existing volumes stay intact.
 
 ## Tone
 
-Sharp, confident, and direct. Confident enough for a coach sending a session link to a student, with a dry anti-bloat edge aimed at heavier chat apps without relying on meme slang.
-
-**Rule:** the edge only works if the app is solid.
+Direct, sharp, and grounded. Confident enough for a coach sending a session link to a student, with a practical anti-bloat attitude and no meme filler. The tone only works if the app backs it up.
 
 ## Taglines
 
 - Gamers and coaches: "Play, coach, and share your screen at 60fps. Free."
-- Dev / open source early adopters: "Fast, light, and yours."
+- Developers and open-source early adopters: "Fast, light, and yours."
 
-## Ideas
+## Marketing ideas
 
-- In-app RAM counter showing live memory footprint.
-- Side-by-side video: 720p30 vs 60fps source quality.
-- Direct VOD and replay file sharing with no size caps.
+- Live in-app RAM counter.
+- Side-by-side comparison of 720p30 vs 1080p60 screen sharing.
+- Direct VOD and replay sharing once peer-to-peer file transfers ship.

@@ -1,11 +1,10 @@
 use anyhow::Context;
 use async_trait::async_trait;
-use scylla::statement::Consistency;
 use scylla::statement::batch::{Batch, BatchType};
 
 use super::scylla_message_repo::{Row, ScyllaMessageRepo, attachment_blobs, to_message};
 use crate::common::error::RepoError;
-use crate::common::scylla::lwt_applied;
+use crate::common::scylla as db;
 use crate::features::messages::models::{ChangeKind, Message, MessageChange, bucket_at, bucket_of};
 
 const SEQ_GRACE_MS: u64 = 10_000;
@@ -63,46 +62,38 @@ impl MessageRepo for ScyllaMessageRepo {
         nonce: &str,
         new_id: i64,
     ) -> Result<(i64, bool), RepoError> {
-        let insert_reply = self
-            .session
-            .execute_unpaged(
-                &self.claim_nonce,
-                (conversation_id, author_id, nonce, new_id),
-            )
-            .await
-            .context("claim nonce")?
-            .into_rows_result()
-            .context("claim nonce")?;
-        let is_first_send = lwt_applied(&insert_reply).context("claim nonce")?;
+        let is_first_send = db::apply(
+            &self.session,
+            &self.claim_nonce,
+            (conversation_id, author_id, nonce, new_id),
+        )
+        .await
+        .context("claim nonce")?;
         if is_first_send {
             return Ok((new_id, true));
         }
 
-        let mut read_nonce = self.get_nonce.clone();
-        read_nonce.set_consistency(Consistency::Serial);
-        let (id,) = self
-            .session
-            .execute_unpaged(&read_nonce, (conversation_id, author_id, nonce))
-            .await
-            .context("read nonce")?
-            .into_rows_result()
-            .context("read nonce")?
-            .first_row::<(i64,)>()
-            .context("read nonce")?;
+        let id = db::serial_id(
+            &self.session,
+            &self.get_nonce,
+            (conversation_id, author_id, nonce),
+        )
+        .await
+        .context("read nonce")?;
         Ok((id, false))
     }
 
     #[tracing::instrument(name = "db SELECT messages", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "SELECT", db.collection.name = "messages"))]
     async fn get(&self, conversation_id: i64, id: i64) -> Result<Option<Message>, RepoError> {
-        let row = self
-            .session
-            .execute_unpaged(&self.get_message, (conversation_id, bucket_of(id), id))
-            .await
-            .context("get message")?
-            .into_rows_result()
-            .context("get message")?
-            .maybe_first_row::<Row>()
-            .context("get message")?;
+        let row = db::rows(
+            &self.session,
+            &self.get_message,
+            (conversation_id, bucket_of(id), id),
+        )
+        .await
+        .context("get message")?
+        .maybe_first_row::<Row>()
+        .context("get message")?;
         Ok(row.map(to_message))
     }
 
@@ -146,13 +137,13 @@ impl MessageRepo for ScyllaMessageRepo {
         let mut out = Vec::with_capacity(limit);
         for bucket in (oldest_bucket..=newest_bucket).rev() {
             let want = (limit - out.len()) as i32;
-            let rows = self
-                .session
-                .execute_unpaged(&self.history, (conversation_id, bucket, before, want))
-                .await
-                .context("history")?
-                .into_rows_result()
-                .context("history")?;
+            let rows = db::rows(
+                &self.session,
+                &self.history,
+                (conversation_id, bucket, before, want),
+            )
+            .await
+            .context("history")?;
             for row in rows.rows::<Row>().context("history")? {
                 out.push(to_message(row.context("history")?));
             }
@@ -181,13 +172,13 @@ impl MessageRepo for ScyllaMessageRepo {
             let mut before = i64::MAX;
             loop {
                 let want = (limit - out.len()) as i32;
-                let rows = self
-                    .session
-                    .execute_unpaged(&self.history, (conversation_id, bucket, before, want))
-                    .await
-                    .context("sync")?
-                    .into_rows_result()
-                    .context("sync")?;
+                let rows = db::rows(
+                    &self.session,
+                    &self.history,
+                    (conversation_id, bucket, before, want),
+                )
+                .await
+                .context("sync")?;
                 let mut got = 0;
                 for row in rows.rows::<Row>().context("sync")? {
                     let message = to_message(row.context("sync")?);
@@ -214,23 +205,20 @@ impl MessageRepo for ScyllaMessageRepo {
 
     #[tracing::instrument(name = "db UPDATE messages", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "UPDATE", db.collection.name = "messages"))]
     async fn edit(&self, m: &Message, change_seq: i64) -> Result<bool, RepoError> {
-        let reply = self
-            .session
-            .execute_unpaged(
-                &self.edit_message,
-                (
-                    &m.content,
-                    m.edited_at,
-                    m.conversation_id,
-                    bucket_of(m.id),
-                    m.id,
-                ),
-            )
-            .await
-            .context("edit message")?
-            .into_rows_result()
-            .context("edit message")?;
-        if !lwt_applied(&reply).context("edit message")? {
+        if !db::apply(
+            &self.session,
+            &self.edit_message,
+            (
+                &m.content,
+                m.edited_at,
+                m.conversation_id,
+                bucket_of(m.id),
+                m.id,
+            ),
+        )
+        .await
+        .context("edit message")?
+        {
             return Ok(false);
         }
         self.session
@@ -294,16 +282,13 @@ impl MessageRepo for ScyllaMessageRepo {
         after_seq: i64,
         limit: usize,
     ) -> Result<Vec<MessageChange>, RepoError> {
-        let rows = self
-            .session
-            .execute_unpaged(
-                &self.changes_since,
-                (conversation_id, after_seq, limit as i32),
-            )
-            .await
-            .context("changes since")?
-            .into_rows_result()
-            .context("changes since")?;
+        let rows = db::rows(
+            &self.session,
+            &self.changes_since,
+            (conversation_id, after_seq, limit as i32),
+        )
+        .await
+        .context("changes since")?;
         let mut out = Vec::new();
         for row in rows.rows::<(i64, i64, i8)>().context("changes since")? {
             let (seq, message_id, kind) = row.context("changes since")?;
@@ -320,12 +305,8 @@ impl MessageRepo for ScyllaMessageRepo {
 
     #[tracing::instrument(name = "db SELECT deleted_messages", skip_all, err(Display), fields(otel.kind = "client", db.system = "scylladb", db.operation = "SELECT", db.collection.name = "deleted_messages"))]
     async fn was_deleted(&self, conversation_id: i64, id: i64) -> Result<bool, RepoError> {
-        let row = self
-            .session
-            .execute_unpaged(&self.was_deleted, (conversation_id, id))
+        let row = db::rows(&self.session, &self.was_deleted, (conversation_id, id))
             .await
-            .context("was deleted")?
-            .into_rows_result()
             .context("was deleted")?
             .maybe_first_row::<(i64,)>()
             .context("was deleted")?;

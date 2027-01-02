@@ -1,27 +1,34 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { useNavigate } from "@tanstack/react-router";
-import { Ban, ChevronDown, Hash, LogOut, Plus, Settings, UserPlus } from "lucide-react";
+import { ChevronDown, FolderPlus, LogOut, Plus, Settings, UserPen, UserPlus } from "lucide-react";
 import { useState } from "react";
 
+import { useServerImage } from "@/api/server-images";
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { SectionLabel } from "@/features/shell/parts";
 import { cn } from "@/lib/utils";
 
 import { forgetServer } from "../../api/server-access";
+import { type ServerChannel } from "../../api/servers";
 import { useAuth } from "../../stores/auth";
-import { BansDialog, ChannelDialog, InviteDialog, LeaveServerDialog } from "./ServerDialogs";
-import { type ServerChannel, useMyServers, useServerChannels } from "./useMyServers";
+import { ChannelDialog } from "./ChannelDialog";
+import { CategoryDialog, ChannelList } from "./ChannelList";
+import { can } from "./permissions";
+import { InviteDialog, LeaveServerDialog, NicknameDialog } from "./ServerDialogs";
+import { ServerSettings } from "./ServerSettings";
+import { settingsTabs } from "./settingsTabs";
+import { useMyServers, useServerChannels } from "./useMyServers";
 
 type Dialog =
   | { kind: "invite" }
-  | { kind: "bans" }
+  | { kind: "settings" }
   | { kind: "leave" }
-  | { kind: "channel"; channel?: ServerChannel };
+  | { kind: "nickname" }
+  | { kind: "category" }
+  | { kind: "channel"; channel?: ServerChannel; category?: string };
 
 export function ServerSidebar({
   serverId,
@@ -32,13 +39,15 @@ export function ServerSidebar({
 }) {
   const servers = useMyServers();
   const server = servers.data?.find((item) => item.id === serverId);
+  const banner = useServerImage(serverId, "banner", server?.banner_hash);
+
   const { channels } = useServerChannels(serverId);
-  const navigate = useNavigate({ from: "/" });
+
   const queryClient = useQueryClient();
   const userId = useAuth((state) => state.user?.id);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const selected = channels.data?.find((c) => c.id === channelId) ?? channels.data?.[0];
-  const owner = server?.is_owner ?? false;
+  const manageChannels = can(server, "manage_channels");
   const close = () => setDialog(null);
 
   return (
@@ -47,28 +56,51 @@ export function ServerSidebar({
         <DropdownMenuTrigger asChild>
           <button
             type="button"
-            className="mx-2 flex h-11 shrink-0 items-center gap-2 rounded-lg px-2 text-left hover:bg-accent/60"
+            className={cn(
+              "relative isolate mx-2 flex shrink-0 items-center gap-2 overflow-hidden rounded-lg px-2 text-left",
+              banner.src
+                ? "aspect-[5/2] items-end px-3 pb-2.5 text-white hover:brightness-110"
+                : "h-11 hover:bg-accent/60",
+            )}
           >
+            {banner.src && (
+              <>
+                <img {...banner} alt="" className="absolute inset-0 -z-20 size-full object-cover" />
+                <span className="absolute inset-0 -z-10 bg-linear-to-t from-black/90 via-black/25 to-transparent" />
+              </>
+            )}
             <span className="min-w-0 flex-1 truncate text-[15px] font-semibold">
               {server?.name ?? "Server"}
             </span>
-            <ChevronDown className="size-4 text-muted-foreground" />
+            <ChevronDown className="size-4 my-0.5 opacity-80" />
           </button>
         </DropdownMenuTrigger>
         <DropdownMenuContent className="w-56">
-          {owner ? (
-            <>
-              <DropdownMenuItem onSelect={() => setDialog({ kind: "invite" })}>
-                <UserPlus /> Invite people
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setDialog({ kind: "channel" })}>
-                <Plus /> Create channel
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setDialog({ kind: "bans" })}>
-                <Ban /> Banned members
-              </DropdownMenuItem>
-            </>
-          ) : (
+          {can(server, "invite") && (
+            <DropdownMenuItem onSelect={() => setDialog({ kind: "invite" })}>
+              <UserPlus /> Invite people
+            </DropdownMenuItem>
+          )}
+          {manageChannels && (
+            <DropdownMenuItem onSelect={() => setDialog({ kind: "channel" })}>
+              <Plus /> Create channel
+            </DropdownMenuItem>
+          )}
+          {manageChannels && (
+            <DropdownMenuItem onSelect={() => setDialog({ kind: "category" })}>
+              <FolderPlus />
+              Create category
+            </DropdownMenuItem>
+          )}
+          <DropdownMenuItem onSelect={() => setDialog({ kind: "nickname" })}>
+            <UserPen /> Change nickname
+          </DropdownMenuItem>
+          {settingsTabs(server).length > 0 && (
+            <DropdownMenuItem onSelect={() => setDialog({ kind: "settings" })}>
+              <Settings /> Server settings
+            </DropdownMenuItem>
+          )}
+          {!server?.is_owner && (
             <DropdownMenuItem variant="destructive" onSelect={() => setDialog({ kind: "leave" })}>
               <LogOut /> Leave server
             </DropdownMenuItem>
@@ -77,23 +109,6 @@ export function ServerSidebar({
       </DropdownMenu>
 
       <nav aria-label="Channels" className="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-        <SectionLabel
-          action={
-            owner && (
-              <button
-                type="button"
-                aria-label="Create channel"
-                title="Create channel"
-                onClick={() => setDialog({ kind: "channel" })}
-                className="rounded p-0.5 hover:text-foreground"
-              >
-                <Plus className="size-3.5" />
-              </button>
-            )
-          }
-        >
-          Text channels
-        </SectionLabel>
         {channels.isPending && (
           <div className="space-y-2 px-2 pt-1">
             <div className="h-6 w-3/4 animate-pulse rounded bg-surface-2" />
@@ -109,48 +124,31 @@ export function ServerSidebar({
             Couldn't load channels. Retry
           </button>
         )}
-        <ul className="space-y-0.5">
-          {channels.data?.map((channel) => {
-            const active = channel.id === selected?.id;
-            return (
-              <li key={channel.id} className="group/ch relative">
-                <button
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() =>
-                    void navigate({ search: { server: serverId, channel: channel.id } })
-                  }
-                  className={cn(
-                    "flex h-9 w-full items-center gap-2 rounded-lg px-2 text-left text-sm transition-colors",
-                    active
-                      ? "bg-accent font-semibold text-foreground"
-                      : "text-muted-foreground hover:bg-accent/60 hover:text-foreground",
-                  )}
-                >
-                  <Hash className="size-4 shrink-0 opacity-60" />
-                  <span className="min-w-0 flex-1 truncate">{channel.name}</span>
-                </button>
-                {owner && (
-                  <button
-                    type="button"
-                    aria-label={`Edit #${channel.name}`}
-                    title="Edit channel"
-                    onClick={() => setDialog({ kind: "channel", channel })}
-                    className="absolute top-1.5 right-1.5 grid size-6 place-items-center rounded-md bg-surface-3 text-muted-foreground opacity-0 group-hover/ch:opacity-100 hover:text-foreground focus-visible:opacity-100"
-                  >
-                    <Settings className="size-3.5" />
-                  </button>
-                )}
-              </li>
-            );
-          })}
-        </ul>
+        {channels.data && (
+          <ChannelList
+            serverId={serverId}
+            channels={channels.data}
+            selected={selected?.id}
+            manage={manageChannels}
+            onEdit={(channel) => setDialog({ kind: "channel", channel })}
+            onCreate={(category) => setDialog({ kind: "channel", category })}
+          />
+        )}
       </nav>
 
-      {dialog?.kind === "invite" && <InviteDialog serverId={serverId} onClose={close} />}
-      {dialog?.kind === "bans" && <BansDialog serverId={serverId} onClose={close} />}
+      {dialog?.kind === "category" && (
+        <CategoryDialog serverId={serverId} action={{ kind: "create" }} close={close} />
+      )}
+      {dialog?.kind === "invite" && server && <InviteDialog server={server} onClose={close} />}
+      {dialog?.kind === "nickname" && server && <NicknameDialog server={server} onClose={close} />}
+      {dialog?.kind === "settings" && server && <ServerSettings server={server} onClose={close} />}
       {dialog?.kind === "channel" && (
-        <ChannelDialog serverId={serverId} channel={dialog.channel} onClose={close} />
+        <ChannelDialog
+          categoryId={dialog.category}
+          serverId={serverId}
+          channel={dialog.channel}
+          onClose={close}
+        />
       )}
       {dialog?.kind === "leave" && server && (
         <LeaveServerDialog

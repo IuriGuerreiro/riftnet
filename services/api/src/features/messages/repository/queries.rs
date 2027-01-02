@@ -7,6 +7,9 @@ pub const GET_NONCE: &str = "SELECT message_id FROM message_nonces \
 pub const INSERT_MESSAGE: &str = "INSERT INTO messages \
      (conversation_id, bucket, id, seq, author_id, content, encryption, attachments, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)";
 
+pub const INSERT_CHANNEL_MESSAGE: &str = "INSERT INTO messages \
+     (conversation_id, bucket, id, seq, author_id, content, encryption, attachments, reply_to) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS";
+
 pub const GET_MESSAGE: &str = "SELECT conversation_id, id, seq, author_id, content, encryption, edited_at, attachments, reply_to \
      FROM messages WHERE conversation_id = ? AND bucket = ? AND id = ?";
 

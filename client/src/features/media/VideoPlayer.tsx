@@ -12,34 +12,23 @@ import {
 } from "lucide-react";
 import { type PointerEvent, useEffect, useRef, useState } from "react";
 
+import { IconButton, type IconButtonProps } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 
 import { formatBytes, formatTime } from "./format";
 
 const SPEEDS = [1, 1.5, 2, 0.5];
 
-function ControlButton({
-  label,
-  onClick,
-  children,
-}: {
-  label: string;
-  onClick: () => void;
-  children: React.ReactNode;
-}) {
+function ControlButton({ onClick, ...props }: IconButtonProps & { onClick: () => void }) {
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label}
+    <IconButton
+      {...props}
       onClick={(e) => {
         e.stopPropagation();
         onClick();
       }}
       className="grid size-8 shrink-0 place-items-center rounded-md text-white/85 transition-colors hover:bg-white/10 hover:text-white"
-    >
-      {children}
-    </button>
+    />
   );
 }
 
