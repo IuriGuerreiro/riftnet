@@ -144,8 +144,7 @@ async fn socket() -> WebSocketStream<TcpStream> {
         .0
 }
 
-// A syntactically valid envelope reaches token verification only if the
-// transport accepts it. The gateway reports a receive failure as "closed".
+// INVARIANT: Only envelopes accepted by the transport reach token verification.
 fn auth_message(size: usize) -> Vec<u8> {
     let envelope = |len| Envelope {
         id: 1,
@@ -183,8 +182,7 @@ async fn websocket_frame_limit_is_inclusive_at_64_kib() {
         .unwrap();
     assert_gateway_error(ws, "invalid_token").await;
 
-    // Send only a masked binary frame header. Rejection before the payload
-    // arrives proves the frame limit works independently of message assembly.
+    // INVARIANT: The frame header alone must trigger rejection before message assembly.
     let mut ws = socket().await;
     let mut header = vec![0x82, 0xff];
     header.extend_from_slice(&((WS_LIMIT + 1) as u64).to_be_bytes());
