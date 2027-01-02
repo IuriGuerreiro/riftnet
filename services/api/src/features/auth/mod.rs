@@ -41,11 +41,6 @@ pub fn routes() -> Router<AppState> {
             "/auth/oauth/{provider}/callback",
             get(controller::oauth_callback),
         )
-        .route(
-            "/auth/email/change/send",
-            post(controller::send_email_change),
-        )
-        .route("/auth/email/change", post(controller::change_email))
         .route("/auth/email/verify", post(controller::verify_email))
         .route(
             "/auth/email/verify/send",

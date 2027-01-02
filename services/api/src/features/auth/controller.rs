@@ -6,10 +6,9 @@ use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Redirect, Response};
 
 use super::dto::{
-    ChangeEmailRequest, ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest,
-    OAuthCallbackQuery, OAuthExchangeRequest, OAuthNonceDto, OAuthStartQuery, OAuthTokenRequest,
-    ProvidersDto, RefreshRequest, ResetPasswordRequest, RevokedSessions, SendEmailChangeRequest,
-    SessionDto, VerifyEmailRequest,
+    ChangePasswordRequest, CredentialsRequest, ForgotPasswordRequest, OAuthCallbackQuery,
+    OAuthExchangeRequest, OAuthNonceDto, OAuthStartQuery, OAuthTokenRequest, ProvidersDto,
+    RefreshRequest, ResetPasswordRequest, RevokedSessions, SessionDto, VerifyEmailRequest,
 };
 use super::models::Account;
 use super::service::Session;
@@ -121,44 +120,6 @@ pub async fn account(
     State(state): State<AppState>,
 ) -> Result<Json<Account>, ApiError> {
     Ok(Json(state.auth.account(auth.user_id).await?))
-}
-
-pub async fn send_email_change(
-    auth: AuthUser,
-    State(state): State<AppState>,
-    Json(req): Json<SendEmailChangeRequest>,
-) -> Result<StatusCode, ApiError> {
-    let user = auth.user_id;
-    state
-        .limiter
-        .check(&format!("email-change:user:{user}"), 5, HOUR)?;
-    state.limiter.check(
-        &format!("email-change:to:{}", rate_key_email(&req.email)),
-        3,
-        FIFTEEN_MINUTES,
-    )?;
-    state
-        .auth
-        .send_email_change(user, auth.device_id, &req.email, &req.current_password)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub async fn change_email(
-    auth: AuthUser,
-    State(state): State<AppState>,
-    Json(req): Json<ChangeEmailRequest>,
-) -> Result<StatusCode, ApiError> {
-    state.limiter.check(
-        &format!("email-change:confirm:{}", auth.user_id),
-        10,
-        MINUTE,
-    )?;
-    state
-        .auth
-        .change_email(auth.user_id, auth.device_id, &req.email, &req.code)
-        .await?;
-    Ok(StatusCode::NO_CONTENT)
 }
 
 pub async fn send_verification(

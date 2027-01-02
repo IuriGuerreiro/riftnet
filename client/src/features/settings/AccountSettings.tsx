@@ -6,11 +6,9 @@ import { useForm, useWatch } from "react-hook-form";
 import {
   type DeviceSession,
   useAccount,
-  useChangeEmail,
   useChangePassword,
   useRevokeOtherSessions,
   useRevokeSession,
-  useSendEmailChange,
   useSendVerification,
   useSessions,
   useVerifyEmail,
@@ -29,7 +27,6 @@ import {
   type ChangePasswordForm,
   changePasswordSchema,
   codeSchema,
-  loginSchema,
   setPasswordSchema,
 } from "@/schemas/auth";
 import { useAuth } from "@/stores/auth";
@@ -63,8 +60,6 @@ export function AccountSettings() {
 
 function EmailStatus() {
   const account = useAccount();
-  const [editing, setEditing] = useState(false);
-  const [changed, setChanged] = useState(false);
   const send = useSendVerification();
   const verify = useVerifyEmail();
   const [code, setCode] = useState("");
@@ -104,19 +99,6 @@ function EmailStatus() {
                 Not verified
               </span>
             ))}
-          {!editing && a.has_password && (
-            <Button
-              className="ml-auto"
-              size="sm"
-              variant="secondary"
-              onClick={() => {
-                setChanged(false);
-                setEditing(true);
-              }}
-            >
-              {a.email ? "Change email" : "Add email"}
-            </Button>
-          )}
           {(a.providers ?? []).map((p) => (
             <span
               key={p}
@@ -128,26 +110,7 @@ function EmailStatus() {
           ))}
         </div>
       )}
-      {a && !a.has_password && (
-        <p className="text-[13px] text-muted-foreground">
-          To change your email, set a password first.
-        </p>
-      )}
-      {changed && (
-        <p role="status" className="text-sm text-success">
-          Email updated. Use your new address next time you sign in.
-        </p>
-      )}
-      {editing && (
-        <ChangeEmail
-          onClose={(done) => {
-            setEditing(false);
-            setChanged(done);
-            setCode("");
-          }}
-        />
-      )}
-      {!editing && a && !a.email_verified && a.email && (
+      {a && !a.email_verified && a.email && (
         <div className="grid max-w-md gap-3">
           <p className="text-sm text-muted-foreground">
             {send.isSuccess
@@ -183,114 +146,6 @@ function EmailStatus() {
         </div>
       )}
     </section>
-  );
-}
-
-function ChangeEmail({ onClose }: { onClose: (done: boolean) => void }) {
-  const send = useSendEmailChange();
-  const confirm = useChangeEmail();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [code, setCode] = useState("");
-  const [problem, setProblem] = useState<string>();
-  const pending = send.isPending || confirm.isPending;
-  return (
-    <form
-      className="grid max-w-md gap-3"
-      noValidate
-      onSubmit={(event) => {
-        event.preventDefault();
-        if (pending) return;
-        setProblem(undefined);
-        if (send.isSuccess) {
-          const parsed = codeSchema.safeParse(code);
-          if (!parsed.success) {
-            setProblem(parsed.error.issues[0]?.message);
-            return;
-          }
-          confirm.mutate({ email, code: parsed.data }, { onSuccess: () => onClose(true) });
-        } else {
-          const parsed = loginSchema.safeParse({ email: email.trim(), password });
-          if (!parsed.success) {
-            setProblem(parsed.error.issues[0]?.message);
-            return;
-          }
-          send.mutate(parsed.data, {
-            onSuccess: () => {
-              setPassword("");
-              setEmail(parsed.data.email);
-            },
-          });
-        }
-      }}
-    >
-      {send.isSuccess ? (
-        <>
-          <p role="status" className="break-words text-sm text-muted-foreground">
-            Enter the 6-digit code sent to <strong className="text-foreground">{email}</strong>. It
-            expires in 15 minutes.
-          </p>
-          <Field id="change-code" label="Verification code">
-            <Input
-              id="change-code"
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              maxLength={6}
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-            />
-          </Field>
-        </>
-      ) : (
-        <>
-          <Field id="new-email" label="New email">
-            <Input
-              id="new-email"
-              type="email"
-              autoComplete="email"
-              disabled={pending}
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-            />
-          </Field>
-          <Field id="email-password" label="Current password">
-            <PasswordInput
-              id="email-password"
-              autoComplete="current-password"
-              disabled={pending}
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-            />
-          </Field>
-          <p className="text-xs text-muted-foreground">
-            Your sign-in address stays the same until you verify the new one.
-          </p>
-        </>
-      )}
-      <ErrorText error={problem ?? send.error ?? confirm.error} />
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" disabled={pending}>
-          {send.isSuccess ? "Confirm email" : "Send code"}
-        </Button>
-        {send.isSuccess && (
-          <Button
-            variant="secondary"
-            disabled={pending}
-            onClick={() => {
-              send.reset();
-              confirm.reset();
-              setCode("");
-              setProblem(undefined);
-            }}
-          >
-            Start over
-          </Button>
-        )}
-        <Button variant="ghost" disabled={pending} onClick={() => onClose(false)}>
-          Cancel
-        </Button>
-      </div>
-    </form>
   );
 }
 
